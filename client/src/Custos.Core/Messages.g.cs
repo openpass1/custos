@@ -2677,4 +2677,19 @@ static partial class Messages
 
     /// <summary>The verification interval for stored backups exceeds the calendar range.</summary>
     public static string ForecastStoredOutOfRange => Get(nameof(ForecastStoredOutOfRange));
+
+    /// <summary>Check the file signature, the independently obtained publisher fingerprint and the installed version of the...</summary>
+    public static string TemplateNotTrusted => Get(nameof(TemplateNotTrusted));
+
+    /// <summary>Check the local files, databases, destinations and schedule selected for this template.</summary>
+    public static string TemplateBindingsInvalid => Get(nameof(TemplateBindingsInvalid));
+
+    /// <summary>The review has expired or the selection has changed. Check the template and local choices again.</summary>
+    public static string TemplateChanged => Get(nameof(TemplateChanged));
+
+    /// <summary>A different publisher has already used this template ID here. The existing task was left unchanged.</summary>
+    public static string TemplateAnotherPublisher => Get(nameof(TemplateAnotherPublisher));
+
+    /// <summary>The check could not finish. Verify access to the selected resources and try again.</summary>
+    public static string TemplateCheckUnavailable => Get(nameof(TemplateCheckUnavailable));
 }

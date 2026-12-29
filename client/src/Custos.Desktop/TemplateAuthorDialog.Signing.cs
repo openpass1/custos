@@ -1,6 +1,5 @@
 using System.Text;
 using Avalonia.Platform.Storage;
-using Custos.Core.Model;
 using Custos.Core.Templates;
 using Custos.Gui;
 
@@ -16,49 +15,10 @@ internal sealed partial class TemplateAuthorDialog
 
     private void ShowReview(byte[] payload, TextItem text)
     {
-        var template = TemplateDocument.Read(payload);
-        Items.Add(new InfoItem("description", template.Title,
-            Strings.Format(DesktopStrings.TemplateIdentity, template.Id, template.Revision, template.MinimumClient)));
-        if (template.Sources.Count > 0)
-        {
-            Items.Add(new InfoItem("folder", Strings.PageSources, string.Join(Environment.NewLine, template.Sources.Select(source =>
-                $"{source.Slot} · {(source.Kind == SourceKinds.File ? Strings.SourceFile
-                    : source.Recursive ? DesktopStrings.TemplateTree : DesktopStrings.TemplateFlat)}"))));
-            var rules = template.Filters;
-            Items.Add(new InfoItem("description", Strings.FiltersHeading, string.Join(Environment.NewLine,
-                $"{Strings.FilterInclude} {List(rules.Include)}",
-                $"{Strings.FilterExclude} {List(rules.Exclude)}",
-                $"{Strings.FilterExcludeDirs} {List(rules.ExcludeDirs)}",
-                $"{Strings.SkipHidden} — {Flag(rules.SkipHidden)}",
-                $"{Strings.SkipSystem} — {Flag(rules.SkipSystem)}",
-                $"{Strings.SkipTemp} — {Flag(rules.SkipTemp)}")));
-            if (template.Sources.Any(s => s.Kind == SourceKinds.File))
-            {
-                Items.Add(new NoteItem(DesktopStrings.TemplateDirect, Tone.Caution));
-            }
-        }
-        if (template.Databases.Count > 0)
-        {
-            Items.Add(new InfoItem("database", Strings.PageDatabases, string.Join(Environment.NewLine,
-                template.Databases.Select(db => $"{db.Slot} · {DbEngines.Title(db.Engine)}"))));
-        }
-        if (template.Consistency == "quiesce")
-        {
-            Items.Add(new NoteItem(DesktopStrings.TemplateQuiesce, Tone.Warning));
-        }
-        Items.Add(new InfoItem("check", DesktopStrings.TemplateRestore, string.Join(" → ", template.RestoreSteps.Select(step =>
-            step switch
-            {
-                "files" => DesktopStrings.TemplateFiles,
-                "database" => Strings.PageDatabases,
-                _ => DesktopStrings.TemplateVerify,
-            }))));
+        TemplateSummary.AddTo(Items, TemplateDocument.Read(payload));
         Items.Add(new InfoItem("lock", DesktopStrings.TemplateLocal, DesktopStrings.TemplatePrivate));
         Items.Add(new NoteItem(DesktopStrings.TemplatePublic, Tone.Caution));
         Items.Add(text);
-
-        static string Flag(bool value) => value ? Strings.Yes : Strings.No;
-        static string List(IReadOnlyList<string> masks) => masks.Count > 0 ? string.Join(", ", masks) : "—";
     }
 
     private void ChooseKey(byte[] payload, Action back, bool existing = false)

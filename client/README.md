@@ -1224,8 +1224,12 @@ The signature protects integrity. Anyone with the file can read its contents. Fo
 arrange a pause in writes with the application owner.
 
 Share the `.custos-template` file and send the full publisher fingerprint separately over a trusted channel.
-Keep your `.custos-key` and password private. The recipient wizard is under development. Task import below
-uses a separate file format.
+Keep your `.custos-key` and password private.
+
+Recipients can review a template offline from **Create ▾**. After verifying the publisher, a local administrator
+chooses paths, databases, accounts and destinations. The service may create a folder and a temporary file
+to test access. Confirmation saves a disabled task. Configure encryption and retention before enabling it.
+Test a restore from each destination after the first backup. Task import below uses a separate file format.
 
 ## Moving tasks: export and import
 

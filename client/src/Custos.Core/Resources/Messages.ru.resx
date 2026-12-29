@@ -2698,4 +2698,19 @@
   <data name="ForecastStoredOutOfRange" xml:space="preserve">
     <value>Интервал проверки хранящихся копий выходит за пределы календаря.</value>
   </data>
+  <data name="TemplateNotTrusted" xml:space="preserve">
+    <value>Проверьте подпись файла, полученный отдельно отпечаток издателя и установленную версию службы.</value>
+  </data>
+  <data name="TemplateBindingsInvalid" xml:space="preserve">
+    <value>Проверьте местные файлы, базы данных, назначения и расписание, выбранные для этого шаблона.</value>
+  </data>
+  <data name="TemplateChanged" xml:space="preserve">
+    <value>Срок подтверждения истёк или состав копии изменился. Проверьте шаблон и местные настройки заново.</value>
+  </data>
+  <data name="TemplateAnotherPublisher" xml:space="preserve">
+    <value>Шаблон с этим идентификатором уже установлен от другого издателя. Существующее задание осталось без изменений.</value>
+  </data>
+  <data name="TemplateCheckUnavailable" xml:space="preserve">
+    <value>Не удалось завершить проверку. Проверьте доступ к выбранным ресурсам и попробуйте ещё раз.</value>
+  </data>
 </root>

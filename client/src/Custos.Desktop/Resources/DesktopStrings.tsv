@@ -576,3 +576,64 @@ TemplateKeyChanged	The key changed before signing. Open your key again and verif
 TemplateExists	This name is taken. Choose a new name. Existing files are never replaced.	Это имя занято. Выберите другое. Существующие файлы сохранятся без изменений.
 TemplateWriteFailed	Choose a new file in a local folder where you can write.	Выберите новый файл в доступной для записи локальной папке.
 TemplateFailed	Could not complete this step. Check the details and local files.	Не удалось завершить шаг. Проверьте введённые данные и локальные файлы.
+
+# Receiving a signed template
+TemplateOpen	Open a backup template…	Открыть шаблон копирования…
+TemplateCreated	Disabled task created. Test a restore after the first backup.	Создано выключенное задание. После первой копии проверьте восстановление.
+TemplateOpenHeading	1 of 5 · Open a signed template	1 из 5 · Откройте подписанный шаблон
+TemplateChooseFile	Choose file…	Выбрать файл…
+TemplateOffline	Choose a .custos-template file. CUSTOS can verify the signature and show the rules offline. It won’t open the sources, change settings or run a backup.	Выберите файл .custos-template. CUSTOS проверит подпись и покажет правила даже без подключения к службе. Источники и настройки останутся без изменений, копирование не запустится.
+TemplatePublisher	Publisher key fingerprint (SHA-256)	Отпечаток ключа издателя (SHA-256)
+TemplateDigest	Description hash (SHA-256)	Хеш описания (SHA-256)
+TemplateTrustHint	Get the full 64-character fingerprint from the publisher through a separate trusted channel. Enter that value to continue. Do not copy the fingerprint from the template.	Получите у издателя полный отпечаток из 64 знаков по другому доверенному каналу. Для продолжения введите полученное значение. Не копируйте отпечаток из шаблона.
+TemplateExpectedPublisher	Fingerprint received separately	Отпечаток из независимого источника
+TemplateReviewReceived	2 of 5 · Review the rules and publisher	2 из 5 · Проверьте правила и издателя
+TemplateConfigure	Set up on this computer	Настроить на этом компьютере
+TemplateSignatureOk	Signature verified. Confirm the publisher separately.	Подпись верна. Личность издателя нужно проверить отдельно.
+TemplateReadOnly	To set up a task, connect to the service as a local administrator and reopen the template.	Чтобы создать задание, подключитесь к службе с правами локального администратора и откройте шаблон заново.
+TemplateRecipientAccess	Your administrator session ended. Reconnect and reopen the template.	Сеанс администратора завершён. Подключитесь к службе и откройте шаблон заново.
+TemplateUnknownSave	Could not confirm that the task was saved. Check the task list before trying again.	Нет подтверждения о сохранении. Проверьте список заданий перед следующей попыткой.
+TemplateUnsupportedVersion	This template needs a compatible version of CUSTOS. Check your installation.	Для шаблона нужна совместимая версия CUSTOS. Проверьте установленную версию.
+TemplateCapability	This installation does not support all the features required by this template.	Установленная версия не поддерживает все возможности, нужные этому шаблону.
+TemplateUntrusted	The fingerprints do not match. Confirm the full SHA-256 fingerprint with the publisher through a separate trusted channel.	Отпечатки не совпадают. Уточните полный отпечаток SHA-256 у издателя по другому доверенному каналу.
+TemplateBadPackage	Could not open the signed template. Check the file, format and signature. The size limit is 96 KiB.	Не удалось открыть подписанный шаблон. Проверьте файл, формат и подпись. Размер файла ограничен 96 КиБ.
+TemplatePickFailed	Could not open the picker. Enter the full path manually.	Не удалось открыть окно выбора. Введите полный путь вручную.
+TemplateInputs	3 of 5 · Match the inputs to your data	3 из 5 · Подберите источники для каждого входа
+TemplateTaskName	Task name on this computer	Имя задания на этом компьютере
+TemplateBindingHelp	Choose your own sources for the named inputs. The signed selection rules stay fixed. Use full paths without variables. Only folder inputs accept network shares.	Для каждого входа выберите свой источник. Подписанные правила отбора сохранятся. Указывайте полные пути без переменных. Сетевой путь можно указать только для папки.
+TemplateBindingProblem	Check the task name and all required inputs.	Проверьте имя задания и заполните все обязательные входы.
+TemplateSourceProblem	Choose a full local path without variables. For a folder you can also use a network share.	Укажите полный локальный путь без переменных. Для папки также подойдёт путь к сетевому ресурсу.
+TemplateDatabaseProblem	Check the database type, connection, account and selected names.	Проверьте тип базы, подключение, учётную запись и выбранные имена.
+TemplateDatabaseList	Enter the exact database or schema names, one per line.	Укажите точные имена баз данных или схем, по одному в строке.
+TemplateDatabaseNames	Enter at least one name. Remove duplicates, control characters, * and ?.	Введите хотя бы одно имя. Уберите повторы, управляющие символы, * и ?.
+TemplateDatabasePath	Choose a full local path without variables or network shares.	Укажите полный локальный путь без переменных и сетевых ресурсов.
+TemplateDatabaseAccount	Select a saved database account suitable for this connection.	Выберите сохранённую учётную запись базы данных, подходящую для этого подключения.
+TemplateDatabaseHost	Enter the database server address without a login, password or connection string.	Укажите адрес сервера базы данных без логина, пароля и строки подключения.
+TemplateDatabaseCreate	Adding an account saves it in CUSTOS immediately, even if you cancel this wizard. Existing accounts stay unchanged.	При добавлении учётная запись сразу сохранится в CUSTOS, даже если вы отмените мастер. Существующие учётные записи останутся без изменений.
+TemplateDatabaseLocal	Use local socket authentication on Linux	Подключаться через локальный сокет Linux
+TemplateDatabaseLoopback	For a local socket use localhost, 127.0.0.1 or ::1. MySQL and MariaDB also require port 3306.	Для локального сокета укажите localhost, 127.0.0.1 или ::1. Для MySQL и MariaDB нужен порт 3306.
+TemplateTargets	4 of 5 · Choose destinations and schedule	4 из 5 · Выберите назначения и расписание
+TemplateTargetProblem	Check the destination details, account and server fingerprint.	Проверьте параметры назначения, учётную запись и отпечаток сервера.
+TemplateCloudZip	This cloud drive requires ZIP. All destinations will receive ZIP archives.	Для облачного диска нужен ZIP. Во все назначения будут записываться ZIP-архивы.
+TemplateScheduleProblem	Check the schedule. Mixed file and database backups require manual starts without catch-up.	Проверьте расписание. Совместное копирование файлов и баз запускается вручную без запуска пропущенных заданий.
+TemplateManual	This task must start manually. Pause writes to files and databases for the entire backup. CUSTOS cannot pause them for you.	Задание запускается только вручную. На всё время копирования приостановите запись в файлы и базы данных. CUSTOS не сделает это автоматически.
+TemplatePauseConsent	I will pause writes to files and databases during each backup	На время каждой копии я приостановлю запись в файлы и базы данных
+TemplateRoles	CUSTOS also copies server-wide users and roles to _users.sql. This file may include privileges and password hashes beyond the selected databases.	В файл _users.sql также попадут пользователи и роли всего сервера. Там могут быть права доступа и хеши паролей за пределами выбранных баз.
+TemplateRolesConsent	I authorize copying server-wide users and roles	Разрешаю копировать пользователей и роли всего сервера
+TemplateServiceCheck	Service check	Проверка службой
+TemplateCheckHelp	The service reads source metadata and database catalogs. It may create folders and write and delete test files in each destination. Choose storage that permits deletion. WORM, S3 Object Lock and unknown S3 lock status block writes and task creation. Remote file name limits are checked during backup. Each check can take up to 5 minutes.	Служба читает метаданные источников и каталог баз данных. В каждом назначении она может создать папку, записать и удалить тестовые файлы. Выбирайте хранилища, где разрешено удаление. При WORM, S3 Object Lock или неизвестном статусе блокировки S3 запись и создание задания недоступны. На удалённых хранилищах ограничения имён проверяются при копировании. Каждая проверка занимает до 5 минут.
+TemplateCheckConsent	I authorize checking these sources, databases and destinations, including test writes and deletion	Разрешаю проверить выбранные источники, базы и назначения, записать и удалить тестовые файлы
+TemplateCheck	Check and preview	Проверить и показать план
+TemplateReviewPlan	5 of 5 · Review the service’s plan	5 из 5 · Проверьте план службы
+TemplatePlan	Service report	Результат проверки службы
+TemplateIncompletePlan	The service could not approve this plan. Go back, check the inputs and try again.	Служба не подтвердила план. Вернитесь назад, проверьте параметры и повторите проверку.
+TemplateDisabled	This plan is valid for 10 minutes. The service will repeat the check before saving. If the selection changes, review a new plan. The new task will stay disabled. No backup will run now.	План действует 10 минут. Перед сохранением служба повторит проверку. Если состав изменится, понадобится новый план. Задание останется выключенным. Копирование сейчас не запустится.
+TemplateApplyConsent	I reviewed the plan and authorize another check and creation of a disabled task	Я проверил план и разрешаю повторную проверку и создание выключенного задания
+TemplateApply	Save disabled	Сохранить выключенным
+TemplateChanged	The configuration changed. Choose your sources, accounts and destinations again, then request a new plan.	Настройки изменились. Заново выберите источники, учётные записи и назначения, затем запросите новый план.
+TemplateAccountPending	Waiting for updated account details from the service. Try again in a moment.	Ожидаем обновления списка учётных записей от службы. Повторите попытку через несколько секунд.
+TemplateDestinationHelp	Enter a path without variables. The service will check this destination after you approve the checks in the wizard. Choose storage without write protection or retention locks.	Укажите путь без переменных. Служба проверит назначение после вашего согласия в мастере. Выберите хранилище без запрета записи и удаления.
+TemplateDefaults	CUSTOS checks each full backup. Encryption, automatic deletion, volume snapshots and copying file permissions are off. Protect the destination and check free space regularly.	CUSTOS проверяет каждую полную копию. Шифрование, автоудаление, снимки томов и перенос прав на файлы выключены. Защитите хранилище и регулярно проверяйте свободное место.
+TemplatePlainConnection	This connection has no transport encryption. Others on the network may see data or login details. Use SFTP, FTPS or HTTPS if available.	Передача идёт без шифрования. Другие участники сети могут увидеть данные или реквизиты доступа. По возможности используйте SFTP, FTPS или HTTPS.
+TemplateSftpKey	Enter the SFTP host key fingerprint from a trusted source. Use the OpenSSH format with SHA256: followed by 43 characters.	Введите отпечаток ключа SFTP-сервера из доверенного источника. Подойдёт формат OpenSSH с префиксом SHA256: и 43 знаками после него.
+TemplateTlsKey	For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 hexadecimal digits, optionally separated by colons. Otherwise leave this blank.	Для сертификата, которому система не доверяет, введите отпечаток SHA-256 из доверенного источника. Нужны 64 шестнадцатеричные цифры, допустимы разделители в виде двоеточий. В остальных случаях оставьте поле пустым.

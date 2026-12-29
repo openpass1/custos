@@ -283,6 +283,9 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool CanImportTasks => !_demo && CanEdit;
 
+    // A signed description can be read locally, even while the service is offline.
+    public bool CanOpenTemplate => ShowsTaskManagement && !_demo;
+
     private bool IsLocalLinuxAdmin => Core.CustosEdition.IsLinux && !_demo && CanEdit && _monitor.Status.Hello?.IsAdmin == true;
 
     public bool CanAnalyzeStorage => IsLocalLinuxAdmin;

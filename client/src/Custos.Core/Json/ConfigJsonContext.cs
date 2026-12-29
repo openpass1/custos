@@ -31,6 +31,10 @@ public sealed class TasksFile
 
     public List<TaskDefinition> Tasks { get; set; } = [];
 
+    /// <summary>Local installation records, never part of a task, an export or a Monitor snapshot.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<TemplateTaskLink>? TemplateLinks { get; set; }
+
     /// <summary>Keeps new, literal wildcard masks out of the one-time repair for old Cobian imports.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CobianMasksRepaired { get; set; }
@@ -38,6 +42,9 @@ public sealed class TasksFile
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 }
+
+/// <summary>TaskRevision is the original local revision, even after subsequent local edits.</summary>
+public sealed record TemplateTaskLink(Guid TemplateId, string Publisher, string Digest, int Revision, string TaskId, int TaskRevision);
 
 /// <summary><c>config\credentials.json</c>.</summary>
 public sealed class CredentialsFile

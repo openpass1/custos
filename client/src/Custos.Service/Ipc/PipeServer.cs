@@ -74,6 +74,10 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         // The passwords stored here leave the service only this way, encrypted with a password of the person's choice.
         PipeProtocol.Methods.TasksExport,
         PipeProtocol.Methods.TaskPreview,
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        PipeProtocol.Methods.TemplatePreview,
+        PipeProtocol.Methods.TemplateApply,
+#endif
 
         // A new version of the program runs as SYSTEM.
         PipeProtocol.Methods.ProgramCheck,
@@ -417,13 +421,17 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     : method is AnalysisRequest.Method or ApplicationRequest.Method or ApplicationWizardRequest.Method or ApplicationPresetRequest.Method
                         or ProfileRequest.Method or AgentService.ServiceSettingsMethod ? Messages.NotAllowed
 #endif
-                    : method is PipeProtocol.Methods.HelperWorkspace or PipeProtocol.Methods.TaskPreview ? Messages.NotAllowed
+                    : method is PipeProtocol.Methods.HelperWorkspace or PipeProtocol.Methods.TaskPreview
+                        or PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
             }
             else if (protectedMethod && !connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow))
             {
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+                connection.Templates.Invalidate();
+#endif
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.PasswordRequired, Messages.PasswordRequired);
             }
             else if (method == PipeProtocol.Methods.PasswordSet)
@@ -438,6 +446,12 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             {
                 response = method switch
                 {
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+                    PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply =>
+                        connection.Templates.Handle(agent, info.Version, identity.User, requestId, request,
+                            () => agent.ProgramPasswordHash == passwordHash && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow),
+                            connection.Closing),
+#endif
 #if CUSTOS_LINUX
                     AgentService.ServiceSettingsMethod => Ok(requestId, agent.ChangeServiceSettings(
                         request.GetData(Custos.Core.Json.ConfigJsonContext.Default.JsonElement), identity.User)),
@@ -603,6 +617,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     private static OkResult Lock(Connection connection)
     {
         connection.Password.Close();
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        connection.Templates.Invalidate();
+#endif
         return OkResult.Instance;
     }
 
@@ -672,6 +689,10 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
         /// <summary>Cancelled when the connection is being closed or the service stops.</summary>
         public CancellationToken Closing { get; }
+
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        public AgentService.TemplateSession Templates { get; } = new();
+#endif
 
         /// <summary>Who is connected; null until the interface has said hello.</summary>
         public ClientIdentity? Identity

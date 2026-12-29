@@ -22,6 +22,8 @@
 | [F3](../server/tests/Unit/ScheduleTest.php "testDaylightSavingTime") Настроить расписание и пропущенные запуски | нет | да | да | да | да | да | — |
 | [F4](../server/tests/Integration/WebTest.php "testSavedTaskTestButtonTracksAcknowledgementProgressAndFilteredTotals") Запросить новую проверку путей сохранённого задания | да | да | да | да | да | да | — |
 | [F10](../client/tests/Custos.Linux.Tests/TaskPreviewTests.cs "Selection_matches_the_restored_files_and_keeps_examples_private") Состав проверенного задания с примерами и объяснением исключений, только для местного администратора | да | да | да | да | да | запрет | — |
+| [F11](../client/tests/Custos.Core.Tests/TemplateFilesTests.cs "A_new_template_publishes_the_reviewed_utf8_and_only_the_public_key") Создать подписанный переносимый шаблон из правил копирования | нет | да | да | нет | нет | запрет | — |
+| [F12](../client/tests/Custos.Linux.Tests/TemplateInstallationTests.cs "Only_the_reviewing_administrator_can_install_the_unchanged_selection_once") Проверить местные привязки шаблона и сохранить новое выключенное задание | нет | да | да | нет | нет | запрет | — |
 | [F5](../client/tests/Custos.Linux.Tests/TaskPathsCliTests.cs "Inapplicable_modes_refuse_on_and_allow_clearing_an_old_preference") Включить сокращение несовместимых имён | да | да | да | да | да | да | — |
 | [F6](../client/tests/Custos.Core.Tests/AgentTests.cs "A_task_is_queued_only_once_and_deleted_tasks_are_dropped") Запустить и остановить обычную копию | да | да | да | да | да | да | — |
 | [F7](../client/tests/Custos.Linux.Tests/TaskPauseCliTests.cs "Pause_and_resume_target_only_the_selected_running_task") Поставить обычную копию на паузу и продолжить | да | да | да | да | да | да | — |
@@ -161,6 +163,8 @@
 | F3 | — | — | `task.schedule` | — |
 | F4 | `test` | `tasks.test` | `task.test` | — |
 | F10 | — | `tasks.preview` | — | — |
+| F11 | — | — | — | — |
+| F12 | — | `templates.preview templates.apply` | — | — |
 | F5 | `paths` | — | — | — |
 | F6 | `run stop` | `tasks.run tasks.run_all runs.stop runs.stop_all` | `task.run task.stop` | — |
 | F7 | `pause resume` | `runs.pause runs.resume` | `task.pause task.resume` | — |

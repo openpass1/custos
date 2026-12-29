@@ -36,6 +36,7 @@ internal abstract class FormDialog : Window
     private bool _busy;
     private bool _allowOk = true;
     private bool _result;
+    private bool _accessLost;
 
     protected FormDialog(string title, double width = 640, bool sizable = false)
     {
@@ -93,7 +94,7 @@ internal abstract class FormDialog : Window
         Opened += (_, _) => TitleBar.Paint(this);
         ActualThemeVariantChanged += (_, _) => TitleBar.Paint(this);
 #endif
-        Closing += (_, e) => e.Cancel = _busy;
+        Closing += (_, e) => e.Cancel = _busy && !_accessLost;
     }
 
     /// <summary>The pieces of the dialog, top to bottom.</summary>
@@ -180,8 +181,20 @@ internal abstract class FormDialog : Window
     /// <summary>Closes the dialog as done with the main button.</summary>
     protected void Done()
     {
+        if (_accessLost)
+        {
+            return;
+        }
         _result = true;
         _busy = false;
+        Close();
+    }
+
+    /// <summary>A revoked owner must be able to dismiss a credentials form even while a request is pending.</summary>
+    internal void CloseOnAccessLoss()
+    {
+        _accessLost = true;
+        IsEnabled = false;
         Close();
     }
 

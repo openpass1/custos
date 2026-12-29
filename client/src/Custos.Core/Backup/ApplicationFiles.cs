@@ -22,6 +22,8 @@ internal static class ApplicationFiles
 
     internal static void RequireDirectory(string path) => _ = close(Pin(path, directory: true));
 
+    internal static void RequireRegularFile(string path) => _ = close(Pin(path, directory: false));
+
     private static unsafe int Pin(string path, bool directory)
     {
         if (!OperatingSystem.IsLinux() || !Path.IsPathFullyQualified(path) || path.Contains('\0'))
