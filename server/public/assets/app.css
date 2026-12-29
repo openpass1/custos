@@ -1728,7 +1728,8 @@ body.wall:has(.wall-offline:not([hidden])) progress { opacity: .6; }
     body.wall [data-live] { display: grid; grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr) max-content; align-items: center; }
     body.wall [data-part="board"], [data-wall-deck], .wall-topline { display: contents; }
     .wall-head { grid-area: 1 / 1 / 2 / 3; padding-right: var(--wall-gap); display: grid; grid-template-columns: auto auto; grid-template-columns: subgrid; }
-    .wall-brand { max-width: 24vw; }
+    .wall-brand { max-width: 24vw; display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .wall-brand img { vertical-align: middle; margin-inline-end: .5em; }
     .wall-offline { font-size: .95em; padding: .3em .6em; }
     .wall-title { grid-area: 1 / 3; padding-inline-start: var(--wall-gap); border-inline-start: 1px solid var(--md-outline-variant); }
     .wall-updated { grid-area: 1 / 4; }
