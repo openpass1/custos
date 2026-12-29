@@ -101,7 +101,7 @@ public sealed class FileContentSelectionTests : IDisposable
                 var set = Assert.Single(sets, s => s.Header.SetName == run.SetName);
                 string destination = _temp.Combine("Recovered", name, content);
                 var restored = new RestoreEngine(_log).Run(
-                    new RestoreRequest { Sets = sets, Set = set, TargetFolder = destination },
+                    new RestoreRequest { Sets = sets, Set = set, TargetFolder = destination, Access = new ArchiveAccess(_platform.Archives, null) },
                     TestContext.Current.CancellationToken);
                 Assert.Equal(RunStatuses.Success, restored.Status);
                 Assert.Equal(content, File.ReadAllText(Path.Combine(destination, "Data", "a.txt")));
