@@ -21,11 +21,13 @@ public sealed partial class BackupEngine
             run.Cancellation.ThrowIfCancellationRequested();
             before[file.OriginalPath] = MixedSourceDigest(run, context, file, buffer);
         }
+        _progress.CurrentFile = null;
         run.MixedSourceHashes = before;
     }
 
     private string MixedSourceDigest(RunContext run, SourceContext context, ScannedFile file, byte[] buffer)
     {
+        _progress.CurrentFile = file.OriginalPath;
         int retries = Math.Clamp(run.Task.Copy.ReadRetries, 0, 5);
         for (int attempt = 0; ; attempt++)
         {
@@ -36,6 +38,7 @@ public sealed partial class BackupEngine
                 using var hash = new HashingStream();
                 while (hash.Length <= file.Size)
                 {
+                    Report(force: false);
                     run.Pause.WaitWhilePaused(run.Cancellation);
                     run.Cancellation.ThrowIfCancellationRequested();
                     int read = input.Read(buffer, 0, buffer.Length);
@@ -75,6 +78,7 @@ public sealed partial class BackupEngine
         // mount policy, application link checks, snapshot mapping and source credentials.
         var filter = new FileFilter(run.Task.Filters);
         var excluded = ExcludedDestinations(run);
+        byte[]? buffer = null;
         for (int i = 0; i < run.Sources.Count; i++)
         {
             var context = run.Sources[i];
@@ -90,6 +94,18 @@ public sealed partial class BackupEngine
             {
                 throw new BackupException(Messages.MixedSourceChanged);
             }
+
+            // An incremental file inherited from an earlier set has no copy pass.
+            // Compare it to the digest captured during selection, before the dump.
+            foreach (var file in scan.Files)
+            {
+                if (file.ComparedSha256 is { } known && !before.ContainsKey(file.OriginalPath)
+                    && MixedSourceDigest(run, context, file, buffer ??= new byte[BufferSize]) != known)
+                {
+                    throw new BackupException(Messages.MixedSourceChanged);
+                }
+            }
         }
+        _progress.CurrentFile = null;
     }
 }

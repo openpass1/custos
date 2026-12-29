@@ -9,11 +9,12 @@ namespace Custos.Core.Tests;
 public sealed class MixedCaptureTests
 {
     [Theory]
-    [InlineData(ArchiveFormats.None, false)]
-    [InlineData(ArchiveFormats.None, true)]
-    [InlineData(ArchiveFormats.Zip, false)]
-    [InlineData(ArchiveFormats.SevenZip, false)]
-    public void Files_changed_during_a_database_export_cannot_displace_the_last_usable_set(string format, bool add)
+    [InlineData(ArchiveFormats.None, false, false)]
+    [InlineData(ArchiveFormats.None, false, true)]
+    [InlineData(ArchiveFormats.None, true, false)]
+    [InlineData(ArchiveFormats.Zip, false, false)]
+    [InlineData(ArchiveFormats.SevenZip, false, false)]
+    public void Files_changed_during_a_database_export_cannot_displace_the_last_usable_set(string format, bool add, bool incremental)
     {
         SevenZipCheck.SkipUnlessAvailable(format);
         using var temp = new TempFolder();
@@ -27,7 +28,7 @@ public sealed class MixedCaptureTests
         Sql(database, "CREATE TABLE files(content TEXT); INSERT INTO files VALUES('alpha');");
         var task = new TaskDefinition
         {
-            Name = "Docs", BackupType = BackupTypes.Full,
+            Name = "Docs", BackupType = incremental ? BackupTypes.Incremental : BackupTypes.Full,
             Sources = [new TaskSource { Path = temp.Combine("Data") }],
             DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = database }],
             Destinations = [new TaskDestination { Path = temp.Combine("One") }, new TaskDestination { Path = temp.Combine("Two") }],
