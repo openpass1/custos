@@ -49,7 +49,7 @@ internal sealed class TaskTransferDialog : FormDialog
         Items.Add(new NoteItem(Strings.TransferWarning, Tone.Warning));
         Items.Add(new NoteItem(Strings.ImportFileNote));
         Items.Add(new LabelItem(Strings.Format(Strings.ImportFileFound, plan.Items.Count), strong: true));
-        ShowTasks(plan.Items.Select(i => (i.Task, i)), snapshot.Credentials.Concat(plan.File.Credentials));
+        ShowTasks(plan.Items.Select(i => (i.Task, (ImportItem?)i)), snapshot.Credentials.Concat(plan.File.Credentials));
         if (allowAccounts)
         {
             Extra = OfferExtra(plan.SpareAccounts);

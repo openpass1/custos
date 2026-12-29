@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using Avalonia.Controls;
 using Custos.Core;
 using Custos.Core.Agent;
