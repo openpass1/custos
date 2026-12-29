@@ -654,8 +654,9 @@ public sealed class DialogTests
         Assert.Equal("Older", form.SetList.Items[1].SubItems[2].Text);
         Assert.False(Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreDumpsFolder).Visible);
         Assert.True(Sta.Find<Button>(form).Single(b => b.Text == Strings.RestoreStart).Enabled);
-        string prompt = Strings.RestoreQuestion(partial, null, Core.Backup.RestoreExisting.Overwrite);
+        string prompt = Strings.RestoreQuestion(partial, null, null, Core.Backup.RestoreExisting.Overwrite);
         Assert.Contains(Core.Messages.RestoreSetIncomplete, prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(Strings.RestoreSkipDumps, prompt, StringComparison.Ordinal);
         Assert.Contains(Strings.Format(Strings.RestoreConfirmOriginalOverwrite, "Partial"), prompt, StringComparison.Ordinal);
 
         form.ShowStatus(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, Warnings = 1 } });
@@ -714,6 +715,9 @@ public sealed class DialogTests
         var note = Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreDumpsNote);
         Assert.True(note.Visible);
         Assert.True(Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreDumpsFolder).Visible);
+        var set = Assert.IsType<Core.Ipc.RestoreSetInfo>(form.SetList.Items[0].Tag);
+        Assert.Contains(Strings.RestoreSkipDumps, Strings.RestoreQuestion(set, null, null, Core.Backup.RestoreExisting.Skip), StringComparison.Ordinal);
+        Assert.Contains(@"D:\Dump\db", Strings.RestoreQuestion(set, null, @"D:\Dump", Core.Backup.RestoreExisting.Skip), StringComparison.Ordinal);
 
         form.SetList.Items[1].Selected = true;
         Sta.Pump();

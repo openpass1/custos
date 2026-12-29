@@ -40,7 +40,7 @@ internal sealed class RestoreDialog : FormDialog
         [Strings.RestoreExistingSkip, Strings.RestoreExistingOverwrite, Strings.RestoreExistingOlder], 0, 420);
 
     private readonly TextItem _dumps;
-    private readonly NoteItem _dumpsNote = new(DesktopStrings.RestoreDumpsNote) { IsVisible = false };
+    private readonly NoteItem _dumpsNote = new(Strings.RestoreDumpsNote) { IsVisible = false };
     private readonly ProgressItem _progress = new() { IsVisible = false };
     private readonly NoteItem _goesOn = new(Strings.RestoreGoesOn) { IsVisible = false };
     private readonly NoteItem _result = new(string.Empty) { IsVisible = false };
@@ -181,7 +181,7 @@ internal sealed class RestoreDialog : FormDialog
             _ => RestoreExisting.Skip,
         };
         bool expectedIncomplete = set.IsIncomplete;
-        string question = Strings.RestoreQuestion(set, target, existing);
+        string question = Strings.RestoreQuestion(set, target, dumps, existing);
         if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: expectedIncomplete)
             || Chosen() != set || set.IsIncomplete != expectedIncomplete || _running || _searching)
         {
@@ -322,7 +322,7 @@ internal sealed class RestoreDialog : FormDialog
 
         // Dumps go into «db» of the other folder; to the original places they need a folder of their own.
         bool dumps = set is { HasDumpFiles: true };
-        _dumpsNote.Text = remote ? Strings.RestoreRemoteNote : DesktopStrings.RestoreDumpsNote;
+        _dumpsNote.Text = remote ? Strings.RestoreRemoteNote : Strings.RestoreDumpsNote;
         _dumpsNote.IsVisible = dumps || remote;
         _dumps.IsVisible = dumps && _toOriginal.On;
         _dumps.IsEnabled = idle;

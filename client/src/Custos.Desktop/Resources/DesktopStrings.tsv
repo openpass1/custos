@@ -304,7 +304,6 @@ DbTestFile	Check file	Проверить файл
 DbTestSchemas	Connected to Oracle {0}. Available schemas: {1}.	Установлено подключение к Oracle {0}. Доступно схем: {1}.
 DbTestSingle	Opened the database. Version {0}.	База открыта. Версия {0}.
 DbFindNothing	No servers found. Choose the database engine and tools folder manually.	Серверы не найдены. Выберите СУБД и укажите папку с утилитами вручную.
-RestoreDumpsNote	Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.	Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.
 DbToolsFound	Tools found, server status unknown	Найдены утилиты, состояние сервера неизвестно
 DbToolsMissing	Choose the tools folder	Укажите папку с утилитами
 # ---- SSH snapshot source, managed by the local service

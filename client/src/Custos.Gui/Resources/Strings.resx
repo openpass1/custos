@@ -2023,7 +2023,10 @@ Update now? The service downloads the 64-bit installer from the official 7-Zip p
     <value>Database dumps to:</value>
   </data>
   <data name="RestoreDumpsNote" xml:space="preserve">
-    <value>The set has database dumps. They are restored as .sql files into the folder «db» with README.txt on how to load them; CUSTOS does not load them into a server. Without a folder they are not restored.</value>
+    <value>Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.</value>
+  </data>
+  <data name="RestoreSkipDumps" xml:space="preserve">
+    <value>No folder was selected for database dumps. CUSTOS will skip the databases.</value>
   </data>
   <data name="CardDatabases" xml:space="preserve">
     <value>Databases</value>

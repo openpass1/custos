@@ -686,7 +686,8 @@ DbFindNote	Running servers come first, with the address they listen on. Pick one
 DbRunning	running	работает
 DbNotRunning	not running	не запущен
 RestoreDumpsFolder	Database dumps to:	Дампы баз в папку:
-RestoreDumpsNote	The set has database dumps. They are restored as .sql files into the folder «db» with README.txt on how to load them; CUSTOS does not load them into a server. Without a folder they are not restored.	В наборе есть дампы баз данных. Они восстанавливаются файлами .sql в папку «db» вместе с README.txt о том, как загрузить их в сервер; сам CUSTOS в сервер их не загружает. Без папки дампы не восстанавливаются.
+RestoreDumpsNote	Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.	Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.
+RestoreSkipDumps	No folder was selected for database dumps. CUSTOS will skip the databases.	Папка для дампов не указана. CUSTOS пропустит базы данных.
 CardDatabases	Databases	Базы данных
 RestoreRemoteNote	A copy of a Linux server is restored into a folder only: a tar for each folder of the server and the database dumps, with README.txt on how to put them back on a server.	Копия Linux-сервера восстанавливается только в папку: по tar на каждую папку сервера и дампы баз вместе с README.txt о том, как вернуть их на сервер.
 DatabasesRemoteNote	The task takes a Linux server: its databases are set in the window of the server on the page «Sources».	Задание забирает Linux-сервер: его базы настраиваются в окне сервера на странице «Источники».

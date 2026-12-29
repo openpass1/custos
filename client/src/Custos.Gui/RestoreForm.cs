@@ -449,7 +449,7 @@ internal sealed class RestoreForm : Form
             _ => RestoreExisting.Skip,
         };
         bool expectedIncomplete = set.IsIncomplete;
-        string question = Strings.RestoreQuestion(set, target, existing);
+        string question = Strings.RestoreQuestion(set, target, dumps, existing);
         if (!Ui.Confirm(this, question) || _sets.SelectedItems.Count != 1
             || _sets.SelectedItems[0].Tag != set || set.IsIncomplete != expectedIncomplete)
         {

@@ -887,9 +887,6 @@ static partial class DesktopStrings
     /// <summary>No servers found. Choose the database engine and tools folder manually.</summary>
     public static string DbFindNothing => Get(nameof(DbFindNothing));
 
-    /// <summary>Select a folder to restore database files under db with README.txt. Import the files using the database too...</summary>
-    public static string RestoreDumpsNote => Get(nameof(RestoreDumpsNote));
-
     /// <summary>Tools found, server status unknown</summary>
     public static string DbToolsFound => Get(nameof(DbToolsFound));
 

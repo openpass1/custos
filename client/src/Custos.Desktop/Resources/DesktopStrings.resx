@@ -897,9 +897,6 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="DbFindNothing" xml:space="preserve">
     <value>No servers found. Choose the database engine and tools folder manually.</value>
   </data>
-  <data name="RestoreDumpsNote" xml:space="preserve">
-    <value>Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.</value>
-  </data>
   <data name="DbToolsFound" xml:space="preserve">
     <value>Tools found, server status unknown</value>
   </data>

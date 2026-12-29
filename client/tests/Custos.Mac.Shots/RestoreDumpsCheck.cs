@@ -4,7 +4,6 @@ using Avalonia.VisualTree;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
-using Custos.Desktop;
 using Custos.Gui;
 using Custos.Mac.Gui;
 
@@ -31,7 +30,7 @@ internal static partial class Program
         var folder = Radio(Strings.RestoreToFolder);
         var target = restore.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == "/Users/Shared/Restored");
         var dumps = restore.GetVisualDescendants().OfType<TextBox>().Single(box => box.PlaceholderText == "/Users/Shared/Dumps");
-        var note = restore.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == DesktopStrings.RestoreDumpsNote);
+        var note = restore.GetVisualDescendants().OfType<TextBlock>().Single(block => block.Text == Strings.RestoreDumpsNote);
         sets.SelectedIndex = 0;
         original.IsChecked = true;
         Pump();
@@ -40,7 +39,7 @@ internal static partial class Program
         {
             Failures.Add("restore: SQLite needs an optional separate dump folder in original-place mode");
         }
-        CheckQuestion(MacStrings.RestoreSkipDumps);
+        CheckQuestion(Strings.RestoreSkipDumps);
 
         dumps.Text = "relative";
         start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

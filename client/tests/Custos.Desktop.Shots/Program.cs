@@ -784,7 +784,7 @@ internal static class Program
         Pump();
         if (!dialog.SetItems[0].Title.StartsWith(Core.Messages.RestoreSetIncompleteLabel, StringComparison.Ordinal)
             || dialog.SetItems[1].Title.Contains(Core.Messages.RestoreSetIncompleteLabel, StringComparison.Ordinal)
-            || dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Text == DesktopStrings.RestoreDumpsNote))
+            || dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Text == Strings.RestoreDumpsNote))
         {
             throw new InvalidOperationException("Only the incomplete set should be marked. A failed dump without a file cannot be offered.");
         }

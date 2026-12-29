@@ -1985,8 +1985,11 @@ static partial class Strings
     /// <summary>Database dumps to:</summary>
     public static string RestoreDumpsFolder => Get(nameof(RestoreDumpsFolder));
 
-    /// <summary>The set has database dumps. They are restored as .sql files into the folder «db» with README.txt on how to ...</summary>
+    /// <summary>Select a folder to restore database files under db with README.txt. Import the files using the database too...</summary>
     public static string RestoreDumpsNote => Get(nameof(RestoreDumpsNote));
+
+    /// <summary>No folder was selected for database dumps. CUSTOS will skip the databases.</summary>
+    public static string RestoreSkipDumps => Get(nameof(RestoreSkipDumps));
 
     /// <summary>Databases</summary>
     public static string CardDatabases => Get(nameof(CardDatabases));

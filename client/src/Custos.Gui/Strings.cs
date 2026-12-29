@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Resources;
 using Custos.Core.Backup;
+using Custos.Core.Databases;
 using Custos.Core.Ipc;
 using Custos.Core.Text;
 
@@ -27,12 +28,20 @@ internal static partial class Strings
     public static string RestoreChoice(RestoreSetInfo set, string title) =>
         set.IsIncomplete ? Core.Messages.RestoreSetIncompleteLabel + " · " + title : title;
 
-    public static string RestoreQuestion(RestoreSetInfo set, string? target, RestoreExisting existing)
+    public static string RestoreQuestion(RestoreSetInfo set, string? target, string? dumps, RestoreExisting existing)
     {
         string question = target is null
             ? Format(existing == Core.Backup.RestoreExisting.Skip ? RestoreConfirmOriginal : RestoreConfirmOriginalOverwrite, set.Header.SetName)
             : Format(RestoreConfirmFolder, set.Header.SetName, target);
-        return set.IsIncomplete ? Core.Messages.RestoreSetIncomplete + Environment.NewLine + Environment.NewLine + question : question;
+        string separator = Environment.NewLine + Environment.NewLine;
+        if (set.HasDumpFiles && !RestoreEngine.IsRemote(set.Header))
+        {
+            question += separator + ((dumps ?? target) is { } folder
+                ? RestoreDumpsFolder + " " + Path.Combine(folder, DbTools.SetFolder)
+                : RestoreSkipDumps);
+        }
+
+        return set.IsIncomplete ? Core.Messages.RestoreSetIncomplete + separator + question : question;
     }
 
     public static string RestoreSummary(RestoreResult result)

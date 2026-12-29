@@ -6,11 +6,9 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Custos.Core.Backup;
-using Custos.Core.Databases;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
-using Custos.Desktop;
 using Custos.Gui;
 
 namespace Custos.Mac.Gui;
@@ -35,7 +33,7 @@ internal sealed class RestoreWindow : Window
     private readonly TextBox _target = Ui.TextBox(null, "/Users/Shared/Restored", multiline: true);
     private readonly TextBox _dumps = Ui.TextBox(null, "/Users/Shared/Dumps", multiline: true);
     private readonly Control _dumpsRow;
-    private readonly TextBlock _dumpsNote = Ui.Note(DesktopStrings.RestoreDumpsNote);
+    private readonly TextBlock _dumpsNote = Ui.Note(Strings.RestoreDumpsNote);
     private readonly TextBlock _targetError = Ui.Error();
     private readonly ComboBox _existing;
     private readonly TextBlock _state = new() { TextWrapping = TextWrapping.Wrap };
@@ -288,17 +286,10 @@ internal sealed class RestoreWindow : Window
             return;
         }
 
-        string question = Strings.RestoreQuestion(set, request.TargetFolder, request.Existing);
-        if (set.HasDumpFiles && !RestoreEngine.IsRemote(set.Header))
-        {
-            question += "\n\n" + ((request.DumpsFolder ?? request.TargetFolder) is { } folder
-                ? Strings.RestoreDumpsFolder + " " + Path.Combine(folder, DbTools.SetFolder)
-                : MacStrings.RestoreSkipDumps);
-        }
-
+        string question = Strings.RestoreQuestion(set, request.TargetFolder, request.DumpsFolder, request.Existing);
         if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: request.ExpectedIncomplete == true) || _sets.SelectedItem != set
-            || BuildStartRequest() is not { } current || current.ExpectedIncomplete != request.ExpectedIncomplete || current.TargetFolder != request.TargetFolder
-            || current.DumpsFolder != request.DumpsFolder || current.Existing != request.Existing)
+            || BuildStartRequest() is not { } current || current.ExpectedIncomplete != request.ExpectedIncomplete
+            || current.TargetFolder != request.TargetFolder || current.DumpsFolder != request.DumpsFolder || current.Existing != request.Existing)
         {
             return;
         }
