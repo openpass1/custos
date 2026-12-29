@@ -2722,4 +2722,142 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="TemplateChangeBusy" xml:space="preserve">
     <value>The task is running, being checked or queued. Wait for it to finish and review the plan again.</value>
   </data>
+  <data name="RecoveryTarget" xml:space="preserve">
+    <value>To restore with a receipt, select an existing empty local folder without links and disable file replacement. On Linux, use a separate folder owned by root with permissions 0700. Protect every parent directory from writes by other users.</value>
+  </data>
+  <data name="RecoveryOriginalNetwork" xml:space="preserve">
+    <value>CUSTOS cannot check original network paths automatically. Choose a separate local folder for the restore.</value>
+  </data>
+  <data name="RecoveryUnverified" xml:space="preserve">
+    <value>CUSTOS could not confirm that the backup is complete and matches the receipt.</value>
+  </data>
+  <data name="RecoveryReceiptMissing" xml:space="preserve">
+    <value>This backup has no complete chain of saved receipts. Choose another restore point or verify the source before using ordinary restore.</value>
+  </data>
+  <data name="RecoveryPreviewBusy" xml:space="preserve">
+    <value>The backup contents cannot be checked right now. Wait for the restore to finish and try again.</value>
+  </data>
+  <data name="RecoveryGuideTitle" xml:space="preserve">
+    <value>CUSTOS recovery plan</value>
+  </data>
+  <data name="RecoveryGuidePreview" xml:space="preserve">
+    <value>This preview has not written any files. It contains local paths and database names. Keep it private.</value>
+  </data>
+  <data name="RecoveryGuidePoint" xml:space="preserve">
+    <value>Task {0} · set {1} · backup started {2} · {3}</value>
+  </data>
+  <data name="RecoveryGuideVerified" xml:space="preserve">
+    <value>The manifests in the chain match the receipt. Use only a receipt that a trusted administrator saved separately from the backup. CUSTOS checks file and dump contents during protected restore.</value>
+  </data>
+  <data name="RecoveryGuideUnchecked" xml:space="preserve">
+    <value>The manifests have not been checked against an independent receipt. Verify the source before restoring. This preview cannot confirm the integrity of the backup.</value>
+  </data>
+  <data name="RecoveryGuideCounts" xml:space="preserve">
+    <value>Regular files selected {0} · files to skip {1} · conflicts {2}</value>
+  </data>
+  <data name="RecoveryGuideConflict" xml:space="preserve">
+    <value>Some entries cannot be restored. Resolve the conflicts and generate a new plan before proceeding.</value>
+  </data>
+  <data name="RecoveryGuideSkipWarning" xml:space="preserve">
+    <value>Skipped entries will remain as they are. Treat them as unverified, even if a file with the same name already exists.</value>
+  </data>
+  <data name="RecoveryGuideChain" xml:space="preserve">
+    <value>Backup chain in restore order ({0})</value>
+  </data>
+  <data name="RecoveryGuideFolder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="RecoveryGuideSources" xml:space="preserve">
+    <value>Original paths -&gt; paths inside the set ({0})</value>
+  </data>
+  <data name="RecoveryGuideRoot" xml:space="preserve">
+    <value>root of the set</value>
+  </data>
+  <data name="RecoveryGuideTarget" xml:space="preserve">
+    <value>Restore files to {0}</value>
+  </data>
+  <data name="RecoveryGuideSkip" xml:space="preserve">
+    <value>Keep existing files.</value>
+  </data>
+  <data name="RecoveryGuideReplace" xml:space="preserve">
+    <value>Replace existing files. Check the target folder carefully.</value>
+  </data>
+  <data name="RecoveryGuideOlder" xml:space="preserve">
+    <value>Replace only files older than the copies in the backup.</value>
+  </data>
+  <data name="RecoveryGuideExamples" xml:space="preserve">
+    <value>File examples · set and path in the set -&gt; intended destination</value>
+  </data>
+  <data name="RecoveryGuideCopy" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RecoveryGuideOmit" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="RecoveryGuideUnavailable" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="RecoveryGuideOmitted" xml:space="preserve">
+    <value>Additional entries not shown — {0}.</value>
+  </data>
+  <data name="RecoveryGuideShortened" xml:space="preserve">
+    <value>[shortened]</value>
+  </data>
+  <data name="RecoveryGuidePrivate" xml:space="preserve">
+    <value>[address or credentials hidden]</value>
+  </data>
+  <data name="RecoveryGuideDumps" xml:space="preserve">
+    <value>Database exports ({0}) · skipped {1} · unavailable {2} · path in the set -&gt; intended destination</value>
+  </data>
+  <data name="RecoveryGuideIncompleteDumps" xml:space="preserve">
+    <value>Incomplete exports to be saved for inspection ({0}). Do not import them.</value>
+  </data>
+  <data name="RecoveryGuidePendingDumps" xml:space="preserve">
+    <value>Exports with unknown completion status ({0}). CUSTOS can check these only during the restore. Do not import them until the check succeeds.</value>
+  </data>
+  <data name="RecoveryGuideIncompleteDump" xml:space="preserve">
+    <value>Incomplete · do not import</value>
+  </data>
+  <data name="RecoveryGuidePendingDump" xml:space="preserve">
+    <value>Completion unconfirmed</value>
+  </data>
+  <data name="RecoveryGuideDumpFolder" xml:space="preserve">
+    <value>Look for restored dumps in the db subfolder of {0}. Only use files reported as successfully restored.</value>
+  </data>
+  <data name="RecoveryGuideNoDumpFolder" xml:space="preserve">
+    <value>No folder selected for database exports. CUSTOS will not restore any dumps.</value>
+  </data>
+  <data name="RecoveryGuideRoles" xml:space="preserve">
+    <value>Users, roles and grants</value>
+  </data>
+  <data name="RecoveryGuideFileCheck" xml:space="preserve">
+    <value>Checking the restored files</value>
+  </data>
+  <data name="RecoveryGuideFileSteps" xml:space="preserve">
+    <value>Use an empty local folder away from production data. Allow only trusted people to access it until the restore is complete. Check free space and access rights. Review the restore log, file counts, errors and omissions. Compare known checksums and open sample documents read-only. Do not execute restored programs or scripts.</value>
+  </data>
+  <data name="RecoveryGuideRetry" xml:space="preserve">
+    <value>If there are errors or unexpected omissions, keep the backup intact and retry in a new empty folder. Do not put an incomplete result into service.</value>
+  </data>
+  <data name="RecoveryGuideImport" xml:space="preserve">
+    <value>Manual database recovery on an isolated test system</value>
+  </data>
+  <data name="RecoveryGuideIsolation" xml:space="preserve">
+    <value>Use a separate test instance with compatible tools and no access to production systems. Review scripts and target names before importing. A backup can contain executable code.</value>
+  </data>
+  <data name="RecoveryGuideRoleWarning" xml:space="preserve">
+    <value>Role exports may contain password hashes and elevated privileges. Review grants first. Recreate only necessary roles and preserve the test administrator account.</value>
+  </data>
+  <data name="RecoveryGuidePostgres" xml:space="preserve">
+    <value>PostgreSQL · Prepare the required owners and roles. Create an empty database with createdb and load the SQL file using psql with ON_ERROR_STOP enabled.</value>
+  </data>
+  <data name="RecoveryGuideMysql" xml:space="preserve">
+    <value>MySQL / MariaDB · Check which database the SQL script selects. Create an empty database, verify its character set and load the file using mysql or mariadb.</value>
+  </data>
+  <data name="RecoveryGuideUnknownDb" xml:space="preserve">
+    <value>Unknown database format. Identify the engine and compatible restore tools before using this file.</value>
+  </data>
+  <data name="RecoveryGuideValidate" xml:space="preserve">
+    <value>Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent records and access rights. Test the application read-only against the restored data. Check that files and databases agree before switching over.</value>
+  </data>
 </root>

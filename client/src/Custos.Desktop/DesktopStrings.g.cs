@@ -1996,4 +1996,70 @@ static partial class DesktopStrings
 
     /// <summary>This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backu...</summary>
     public static string TemplateChangeDeadline => Get(nameof(TemplateChangeDeadline));
+
+    /// <summary>CUSTOS recovery receipt</summary>
+    public static string RecoveryReceipt => Get(nameof(RecoveryReceipt));
+
+    /// <summary>Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A rece...</summary>
+    public static string RecoveryHelp => Get(nameof(RecoveryHelp));
+
+    /// <summary>Export receipt for this restore point…</summary>
+    public static string RecoveryExport => Get(nameof(RecoveryExport));
+
+    /// <summary>Receipt saved. Keep it separate from the backup and protect it from changes.</summary>
+    public static string RecoveryExported => Get(nameof(RecoveryExported));
+
+    /// <summary>Open a trusted receipt…</summary>
+    public static string RecoveryOpen => Get(nameof(RecoveryOpen));
+
+    /// <summary>Receipt for {0} · sets in chain {1} · last manifest SHA-256 {2}</summary>
+    public static string RecoveryLoaded => Get(nameof(RecoveryLoaded));
+
+    /// <summary>Select the restore point and open its receipt again. Protected restore stays locked until you review the in...</summary>
+    public static string RecoveryReopen => Get(nameof(RecoveryReopen));
+
+    /// <summary>Remove receipt and return to ordinary restore</summary>
+    public static string RecoveryRemove => Get(nameof(RecoveryRemove));
+
+    /// <summary>Recovery instructions</summary>
+    public static string RecoveryPlan => Get(nameof(RecoveryPlan));
+
+    /// <summary>Preview instructions without writing files</summary>
+    public static string RecoveryPreview => Get(nameof(RecoveryPreview));
+
+    /// <summary>Choose an existing empty local folder without links. On Linux it must be owned by root with mode 0700 and a...</summary>
+    public static string RecoveryLimits => Get(nameof(RecoveryLimits));
+
+    /// <summary>Save instructions as text…</summary>
+    public static string RecoverySave => Get(nameof(RecoverySave));
+
+    /// <summary>Instructions saved. Keep local paths and database names private.</summary>
+    public static string RecoverySaved => Get(nameof(RecoverySaved));
+
+    /// <summary>Save the file elsewhere to keep the restore folder empty.</summary>
+    public static string RecoveryKeepEmpty => Get(nameof(RecoveryKeepEmpty));
+
+    /// <summary>I trust the source of this separate receipt and have reviewed the instructions and warnings.</summary>
+    public static string RecoveryConsent => Get(nameof(RecoveryConsent));
+
+    /// <summary>Restore with receipt</summary>
+    public static string RecoveryStart => Get(nameof(RecoveryStart));
+
+    /// <summary>Reconnect as a local administrator and reopen Restore. If you already requested a restore, check its status...</summary>
+    public static string RecoveryAccess => Get(nameof(RecoveryAccess));
+
+    /// <summary>Choose a new local file in an accessible folder without links. Use .custos-receipt for receipts and .txt fo...</summary>
+    public static string RecoveryFileError => Get(nameof(RecoveryFileError));
+
+    /// <summary>The service returned invalid or oversized instructions. Do not start recovery. Request a new preview.</summary>
+    public static string RecoveryInvalidPlan => Get(nameof(RecoveryInvalidPlan));
+
+    /// <summary>The selection and receipt exceed the service request size limit. Check the paths and the receipt.</summary>
+    public static string RecoveryTooLarge => Get(nameof(RecoveryTooLarge));
+
+    /// <summary>The operation failed. Check the restore point and local file permissions.</summary>
+    public static string RecoveryFailed => Get(nameof(RecoveryFailed));
+
+    /// <summary>The service did not confirm the start. Check the restore status and destination folder before retrying.</summary>
+    public static string RecoveryUnknownStart => Get(nameof(RecoveryUnknownStart));
 }

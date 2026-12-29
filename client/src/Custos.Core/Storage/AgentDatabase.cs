@@ -20,7 +20,8 @@ public sealed partial class AgentDatabase : IFileStateStore
     // v11 binds new application runs to the approving revision and plan, including unfinished runs.
     // v12 compares file contents even when the size and last-write time stayed the same.
     // v13 records accepted schedule slots until cancellation or a durable run start.
-    private const int SchemaVersion = 13;
+    // v14 keeps per-destination manifest receipts with the local run, outside reports and history projections.
+    private const int SchemaVersion = 14;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -235,24 +236,25 @@ public sealed partial class AgentDatabase : IFileStateStore
 
     // ---- History -----------------------------------------------------------------------------------------------
 
-    public void SaveRun(RunRecord run, string? protectedApplicationReceipts = null, TaskDefinition? applicationTask = null)
+    public void SaveRun(RunRecord run, string? protectedApplicationReceipts = null, TaskDefinition? applicationTask = null,
+        IReadOnlyList<RecoveryReceipt>? recoveryReceipts = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         using var connection = Open();
-        SaveRun(connection, null, run, protectedApplicationReceipts, applicationTask);
+        SaveRun(connection, null, run, protectedApplicationReceipts, applicationTask, recoveryReceipts);
     }
 
     private static void SaveRun(SqliteConnection connection, SqliteTransaction? transaction, RunRecord run,
-        string? protectedApplicationReceipts, TaskDefinition? applicationTask)
+        string? protectedApplicationReceipts, TaskDefinition? applicationTask, IReadOnlyList<RecoveryReceipt>? recoveryReceipts = null)
     {
         using var command = Command(connection, """
             INSERT OR REPLACE INTO runs (run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by,
                 started_at, finished_at, status, source_files, source_bytes, files_processed, bytes_written, errors,
                 warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes, application_receipts,
-                application_binding)
+                application_binding, recovery_receipts)
             VALUES ($run, $task, $name, $type, $trigger, $scheduled, $by, $started, $finished, $status, $sfiles, $sbytes,
                 $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume, $receipts,
-                $binding)
+                $binding, $recovery)
             """, transaction);
         var p = command.Parameters;
         p.AddWithValue("$run", run.RunId);
@@ -281,6 +283,8 @@ public sealed partial class AgentDatabase : IFileStateStore
         p.AddWithValue("$receipts", (object?)protectedApplicationReceipts ?? DBNull.Value);
         p.AddWithValue("$binding", applicationTask?.Id == run.TaskId && ApplicationBinding(applicationTask) is { } binding
             ? binding : DBNull.Value);
+        p.AddWithValue("$recovery", protectedApplicationReceipts is null && applicationTask?.Application is null
+            && RecoveryColumn(run, recoveryReceipts) is { } receipts ? receipts : DBNull.Value);
         command.ExecuteNonQuery();
     }
 
@@ -771,6 +775,7 @@ public sealed partial class AgentDatabase : IFileStateStore
         AddColumnIfMissing("task_state", "source_mounts");
         AddColumnIfMissing("runs", "application_receipts");
         AddColumnIfMissing("runs", "application_binding");
+        AddColumnIfMissing("runs", "recovery_receipts");
         AddColumnIfMissing("file_state", "sha256");
         AddColumnIfMissing("task_state", "shared_write");
 

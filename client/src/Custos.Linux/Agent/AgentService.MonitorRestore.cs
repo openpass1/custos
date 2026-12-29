@@ -191,7 +191,7 @@ internal sealed partial class AgentService
                 DestinationId = destination.ToString("D"),
                 TargetFolder = MonitorRestoreFiles.Output(id),
                 Existing = RestoreExisting.Skip,
-            }, ServerUser, managed);
+            }, ServerUser, managed, preparation: cancellationToken);
         }
         catch (AgentRequestException ex)
         {

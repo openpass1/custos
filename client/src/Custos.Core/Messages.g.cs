@@ -2701,4 +2701,142 @@ static partial class Messages
 
     /// <summary>The task is running, being checked or queued. Wait for it to finish and review the plan again.</summary>
     public static string TemplateChangeBusy => Get(nameof(TemplateChangeBusy));
+
+    /// <summary>To restore with a receipt, select an existing empty local folder without links and disable file replacement...</summary>
+    public static string RecoveryTarget => Get(nameof(RecoveryTarget));
+
+    /// <summary>CUSTOS cannot check original network paths automatically. Choose a separate local folder for the restore.</summary>
+    public static string RecoveryOriginalNetwork => Get(nameof(RecoveryOriginalNetwork));
+
+    /// <summary>CUSTOS could not confirm that the backup is complete and matches the receipt.</summary>
+    public static string RecoveryUnverified => Get(nameof(RecoveryUnverified));
+
+    /// <summary>This backup has no complete chain of saved receipts. Choose another restore point or verify the source befo...</summary>
+    public static string RecoveryReceiptMissing => Get(nameof(RecoveryReceiptMissing));
+
+    /// <summary>The backup contents cannot be checked right now. Wait for the restore to finish and try again.</summary>
+    public static string RecoveryPreviewBusy => Get(nameof(RecoveryPreviewBusy));
+
+    /// <summary>CUSTOS recovery plan</summary>
+    public static string RecoveryGuideTitle => Get(nameof(RecoveryGuideTitle));
+
+    /// <summary>This preview has not written any files. It contains local paths and database names. Keep it private.</summary>
+    public static string RecoveryGuidePreview => Get(nameof(RecoveryGuidePreview));
+
+    /// <summary>Task {0} · set {1} · backup started {2} · {3}</summary>
+    public static string RecoveryGuidePoint => Get(nameof(RecoveryGuidePoint));
+
+    /// <summary>The manifests in the chain match the receipt. Use only a receipt that a trusted administrator saved separat...</summary>
+    public static string RecoveryGuideVerified => Get(nameof(RecoveryGuideVerified));
+
+    /// <summary>The manifests have not been checked against an independent receipt. Verify the source before restoring. Thi...</summary>
+    public static string RecoveryGuideUnchecked => Get(nameof(RecoveryGuideUnchecked));
+
+    /// <summary>Regular files selected {0} · files to skip {1} · conflicts {2}</summary>
+    public static string RecoveryGuideCounts => Get(nameof(RecoveryGuideCounts));
+
+    /// <summary>Some entries cannot be restored. Resolve the conflicts and generate a new plan before proceeding.</summary>
+    public static string RecoveryGuideConflict => Get(nameof(RecoveryGuideConflict));
+
+    /// <summary>Skipped entries will remain as they are. Treat them as unverified, even if a file with the same name alread...</summary>
+    public static string RecoveryGuideSkipWarning => Get(nameof(RecoveryGuideSkipWarning));
+
+    /// <summary>Backup chain in restore order ({0})</summary>
+    public static string RecoveryGuideChain => Get(nameof(RecoveryGuideChain));
+
+    /// <summary>Folder</summary>
+    public static string RecoveryGuideFolder => Get(nameof(RecoveryGuideFolder));
+
+    /// <summary>Original paths -&gt; paths inside the set ({0})</summary>
+    public static string RecoveryGuideSources => Get(nameof(RecoveryGuideSources));
+
+    /// <summary>root of the set</summary>
+    public static string RecoveryGuideRoot => Get(nameof(RecoveryGuideRoot));
+
+    /// <summary>Restore files to {0}</summary>
+    public static string RecoveryGuideTarget => Get(nameof(RecoveryGuideTarget));
+
+    /// <summary>Keep existing files.</summary>
+    public static string RecoveryGuideSkip => Get(nameof(RecoveryGuideSkip));
+
+    /// <summary>Replace existing files. Check the target folder carefully.</summary>
+    public static string RecoveryGuideReplace => Get(nameof(RecoveryGuideReplace));
+
+    /// <summary>Replace only files older than the copies in the backup.</summary>
+    public static string RecoveryGuideOlder => Get(nameof(RecoveryGuideOlder));
+
+    /// <summary>File examples · set and path in the set -&gt; intended destination</summary>
+    public static string RecoveryGuideExamples => Get(nameof(RecoveryGuideExamples));
+
+    /// <summary>Restore</summary>
+    public static string RecoveryGuideCopy => Get(nameof(RecoveryGuideCopy));
+
+    /// <summary>Skip</summary>
+    public static string RecoveryGuideOmit => Get(nameof(RecoveryGuideOmit));
+
+    /// <summary>Unavailable</summary>
+    public static string RecoveryGuideUnavailable => Get(nameof(RecoveryGuideUnavailable));
+
+    /// <summary>Additional entries not shown — {0}.</summary>
+    public static string RecoveryGuideOmitted => Get(nameof(RecoveryGuideOmitted));
+
+    /// <summary>[shortened]</summary>
+    public static string RecoveryGuideShortened => Get(nameof(RecoveryGuideShortened));
+
+    /// <summary>[address or credentials hidden]</summary>
+    public static string RecoveryGuidePrivate => Get(nameof(RecoveryGuidePrivate));
+
+    /// <summary>Database exports ({0}) · skipped {1} · unavailable {2} · path in the set -&gt; intended destination</summary>
+    public static string RecoveryGuideDumps => Get(nameof(RecoveryGuideDumps));
+
+    /// <summary>Incomplete exports to be saved for inspection ({0}). Do not import them.</summary>
+    public static string RecoveryGuideIncompleteDumps => Get(nameof(RecoveryGuideIncompleteDumps));
+
+    /// <summary>Exports with unknown completion status ({0}). CUSTOS can check these only during the restore. Do not import...</summary>
+    public static string RecoveryGuidePendingDumps => Get(nameof(RecoveryGuidePendingDumps));
+
+    /// <summary>Incomplete · do not import</summary>
+    public static string RecoveryGuideIncompleteDump => Get(nameof(RecoveryGuideIncompleteDump));
+
+    /// <summary>Completion unconfirmed</summary>
+    public static string RecoveryGuidePendingDump => Get(nameof(RecoveryGuidePendingDump));
+
+    /// <summary>Look for restored dumps in the db subfolder of {0}. Only use files reported as successfully restored.</summary>
+    public static string RecoveryGuideDumpFolder => Get(nameof(RecoveryGuideDumpFolder));
+
+    /// <summary>No folder selected for database exports. CUSTOS will not restore any dumps.</summary>
+    public static string RecoveryGuideNoDumpFolder => Get(nameof(RecoveryGuideNoDumpFolder));
+
+    /// <summary>Users, roles and grants</summary>
+    public static string RecoveryGuideRoles => Get(nameof(RecoveryGuideRoles));
+
+    /// <summary>Checking the restored files</summary>
+    public static string RecoveryGuideFileCheck => Get(nameof(RecoveryGuideFileCheck));
+
+    /// <summary>Use an empty local folder away from production data. Allow only trusted people to access it until the resto...</summary>
+    public static string RecoveryGuideFileSteps => Get(nameof(RecoveryGuideFileSteps));
+
+    /// <summary>If there are errors or unexpected omissions, keep the backup intact and retry in a new empty folder. Do not...</summary>
+    public static string RecoveryGuideRetry => Get(nameof(RecoveryGuideRetry));
+
+    /// <summary>Manual database recovery on an isolated test system</summary>
+    public static string RecoveryGuideImport => Get(nameof(RecoveryGuideImport));
+
+    /// <summary>Use a separate test instance with compatible tools and no access to production systems. Review scripts and ...</summary>
+    public static string RecoveryGuideIsolation => Get(nameof(RecoveryGuideIsolation));
+
+    /// <summary>Role exports may contain password hashes and elevated privileges. Review grants first. Recreate only necess...</summary>
+    public static string RecoveryGuideRoleWarning => Get(nameof(RecoveryGuideRoleWarning));
+
+    /// <summary>PostgreSQL · Prepare the required owners and roles. Create an empty database with createdb and load the SQL...</summary>
+    public static string RecoveryGuidePostgres => Get(nameof(RecoveryGuidePostgres));
+
+    /// <summary>MySQL / MariaDB · Check which database the SQL script selects. Create an empty database, verify its charact...</summary>
+    public static string RecoveryGuideMysql => Get(nameof(RecoveryGuideMysql));
+
+    /// <summary>Unknown database format. Identify the engine and compatible restore tools before using this file.</summary>
+    public static string RecoveryGuideUnknownDb => Get(nameof(RecoveryGuideUnknownDb));
+
+    /// <summary>Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent r...</summary>
+    public static string RecoveryGuideValidate => Get(nameof(RecoveryGuideValidate));
 }

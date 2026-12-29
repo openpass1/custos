@@ -1548,7 +1548,7 @@ public sealed partial class BackupEngine
 
                     using var writer = store.BeginWrite(store.Combine(target.WriteFolder, SetManifest.FileName), TempSuffix, StoreWriteMode.Stream);
                     writer.Durable = true;
-                    SetManifest.Write(writer.Stream, header, files ?? ManifestFiles(run, target: target));
+                    target.RecoverySha256 = WriteRecoveryManifest(run, writer.Stream, header, files ?? ManifestFiles(run, target: target));
                     writer.Commit();
                 }
 
@@ -1932,6 +1932,9 @@ public sealed partial class BackupEngine
     private static void FinishResult(RunContext run)
     {
         var result = run.Result;
+        // Before aggregating destination errors this captures cancellation or a run-wide failure,
+        // including a source mount that disappeared during the final checks.
+        bool allowReceipts = RunStatuses.IsSuccessful(result.Status);
         if ((run.Request.Snapshot is not null || run.Task.Application is not null) && !run.SetsFinished)
         {
             // Staging checks precede the final rename. Only published sets may be recorded as verified.
@@ -1954,6 +1957,10 @@ public sealed partial class BackupEngine
         {
             bool invalid = run.DbErrors > 0 || result.Verify.Checks.Any(check =>
                 !check.Ok && check.DestinationId == target.Destination.Id && (check.RunId == run.Request.RunId || result.NothingToDo));
+            if (allowReceipts && !invalid && target.Completed && !target.Failed)
+            {
+                AddRecoveryReceipt(run, target);
+            }
             result.Destinations.Add(new DestinationResult
             {
                 DestinationId = target.Destination.Id,
@@ -2235,6 +2242,8 @@ public sealed partial class BackupEngine
         /// <summary>The manifest packed into the archive; set when the writer gets to it.</summary>
         public SetManifestHeader? Header { get; set; }
 
+        public string? ArchiveRecoverySha256 { get; set; }
+
         /// <summary>Completed local archive entries, counting each stored path even for overlapping sources.</summary>
         public int ArchivedFiles { get; set; }
 
@@ -2317,6 +2326,8 @@ public sealed partial class BackupEngine
         public bool Completed { get; set; }
 
         public StoredSet? NewSet { get; set; }
+
+        public string? RecoverySha256 { get; set; }
 
         /// <summary>Sets of the task in this destination after retention, the new one included.</summary>
         public List<StoredSet> Kept { get; set; } = [];

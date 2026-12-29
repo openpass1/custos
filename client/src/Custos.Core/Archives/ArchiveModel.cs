@@ -59,6 +59,9 @@ public sealed class ArchiveEntry
     /// <summary>Path inside the archive with "\" separators.</summary>
     public required string Path { get; init; }
 
+    /// <summary>ZIP normalization drops leading separators. A rooted entry cannot stand in for a receipted relative path.</summary>
+    internal bool HadLeadingSeparator { get; init; }
+
     public bool IsFolder { get; init; }
 
     public long Size { get; init; }

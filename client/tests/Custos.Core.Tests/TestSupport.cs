@@ -9,9 +9,24 @@ namespace Custos.Core.Tests;
 /// <summary>A folder under the temp directory, deleted with everything inside on dispose.</summary>
 internal sealed class TempFolder : IDisposable
 {
-    public TempFolder()
+    public TempFolder(bool physicalRoot = false)
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "custos-tests", Guid.NewGuid().ToString("N"));
+        string root = System.IO.Path.GetTempPath();
+        if (physicalRoot && !OperatingSystem.IsWindows())
+        {
+            // macOS may supply TMPDIR below /var -> /private/var. Only resolve
+            // the fixture root, never links set up inside a test or a user path.
+            string physical = "/";
+            foreach (string part in root.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string path = System.IO.Path.Combine(physical, part);
+                physical = Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+            }
+
+            root = physical;
+        }
+
+        Path = System.IO.Path.Combine(root, "custos-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 

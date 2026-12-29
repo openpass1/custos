@@ -51,6 +51,11 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         PipeProtocol.Methods.HelperWorkspace,
         PipeProtocol.Methods.RestoreList,
         PipeProtocol.Methods.RestoreStart,
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        PipeProtocol.Methods.RecoveryExport,
+        PipeProtocol.Methods.RecoveryPreview,
+        PipeProtocol.Methods.RecoveryStart,
+#endif
         PipeProtocol.Methods.RestoreStatus,
         PipeProtocol.Methods.RestoreStop,
 
@@ -403,6 +408,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             await agent.Ready.WaitAsync(connection.Closing).ConfigureAwait(false);
             bool forbidden = !identity.IsAdmin && (AdminOnlyMethods.Contains(method) || (AdminMethods.Contains(method) && !agent.AllUsersMayEdit));
             bool protectedMethod = !forbidden && NeedsPassword(method);
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+            long session = connection.Password.Session;
+#endif
             string? passwordHash = protectedMethod || method == PipeProtocol.Methods.PasswordState ? agent.ProgramPasswordHash : null;
             if (forbidden)
             {
@@ -449,9 +457,14 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 response = method switch
                 {
 #if !CUSTOS_MAC && !CUSTOS_LEGACY
+                    PipeProtocol.Methods.RecoveryExport or PipeProtocol.Methods.RecoveryPreview or PipeProtocol.Methods.RecoveryStart =>
+                        agent.HandleRecovery(identity.User, requestId, request,
+                            () => !connection.Closing.IsCancellationRequested && agent.ProgramPasswordHash == passwordHash
+                                && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow, session),
+                            connection.Closing),
                     PipeProtocol.Methods.TemplateStatus or PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply =>
                         connection.Templates.Handle(agent, info.Version, identity.User, requestId, request,
-                            () => agent.ProgramPasswordHash == passwordHash && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow),
+                            () => agent.ProgramPasswordHash == passwordHash && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow, session),
                             connection.Closing),
 #endif
 #if CUSTOS_LINUX

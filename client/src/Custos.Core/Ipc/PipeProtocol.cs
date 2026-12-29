@@ -147,6 +147,15 @@ public static class PipeProtocol
         /// <see cref="PasswordRequest"/> (null = remove) → <see cref="OkResult"/>.</summary>
         public const string PasswordSet = "password.set";
 
+        /// <summary>Local administrators. Export recorded evidence for one destination.</summary>
+        public const string RecoveryExport = "restore.receipt";
+
+        /// <summary>Local administrators. Plan file and database recovery without writing the output.</summary>
+        public const string RecoveryPreview = "restore.preview";
+
+        /// <summary>Local administrators. Recover using an independently retained manifest chain.</summary>
+        public const string RecoveryStart = "restore.checked";
+
         /// <summary>Administrators only, always. Sets to restore: <see cref="RestoreListRequest"/> → <see cref="RestoreListResult"/>.</summary>
         public const string RestoreList = "restore.list";
 

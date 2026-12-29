@@ -235,6 +235,11 @@ jobs:
           CUSTOS_PANEL_SFTP_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.WorkspaceSftpLabTests -failSkips
           CUSTOS_PANEL_TASK_LAB=1 dotnet tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll -class Custos.Linux.Tests.PanelTaskTestTests -failSkips
 
+      - name: Exchange signed templates and recover two revisions from local storage and OpenSSH
+        if: matrix.core
+        working-directory: client
+        run: bash tools/ci-template-exchange.sh
+
       - name: Verify panel grants and CLI passwords for connections, cloud accounts and restores as root and nobody
         if: matrix.core
         working-directory: client
@@ -254,6 +259,10 @@ jobs:
             dotnet Custos.Linux.Tests.dll -class Custos.Linux.Tests.TemplateInstallationTests -failSkips)
           sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_TEMPLATE_INSTALL_LAB=1 \
             dotnet "$tests" -class Custos.Linux.Tests.TemplateInstallationTests -failSkips
+          (cd "$unprivileged" && sudo -u nobody env "HOME=$unprivileged/home" "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_RECOVERY_RECEIPT_LAB=user \
+            dotnet Custos.Linux.Tests.dll -class Custos.Linux.Tests.RecoveryReceiptTests -failSkips)
+          sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_RECOVERY_RECEIPT_LAB=1 \
+            dotnet "$tests" -class Custos.Linux.Tests.RecoveryReceiptTests -failSkips
           (cd "$unprivileged" && sudo -u nobody env "HOME=$unprivileged/home" "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_CONNECTION_CLI_LAB=user \
             dotnet Custos.Linux.Tests.dll -class Custos.Linux.Tests.ConnectionCliTests -failSkips)
           sudo env "PATH=$PATH" "DOTNET_ROOT=${DOTNET_ROOT:-}" CUSTOS_CONNECTION_CLI_LAB=1 \

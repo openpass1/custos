@@ -108,6 +108,7 @@
 | [R4](../client/tests/Custos.Mac.Shots/Program.cs "Restore") Остановить конкретное восстановление | да | да | да | да | да | да | — |
 | [R5](../client/tests/Custos.Linux.Tests/RestoreExportFilesTests.cs "Pickup_appears_only_after_separate_consent_and_the_archive_matches_the_receipt") Выдать результат восстановления группе через папку Linux | — | — | — | — | — | часть | — |
 | [R6](../client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests.cs "Transfer_wordpress_and_dovecot_between_disposable_servers") Автоматически вернуть приложение в эксплуатацию | нет | нет | нет | нет | — | нет | — |
+| [R7](../client/tests/Custos.Linux.Tests/RecoveryReceiptTests.cs "Only_an_administrator_can_export_and_restore_the_recorded_copy_for_each_date_and_destination") Выгрузить квитанцию, получить инструкцию и вернуть данные в пустую папку с проверкой цепочки | нет | да | да | нет | нет | запрет | — |
 | [O1](../server/tests/Integration/AgentApiTest.php "testHeartbeatRefreshesTheOsAndOlderAgentsKeepTheLastReport") Показать связь, версию, ход задания и состояние очереди | да | да | да | да | да | да | — |
 | [O2](../client/tests/Custos.Core.Tests/MonitorTests.cs "A_failed_run_sends_its_whole_log_and_a_good_one_only_the_tail") Показать историю и журнал запуска | да | да | да | да | да | часть | — |
 | [O3](../client/tests/Custos.Linux.Tests/ServiceSettingsTests.cs "Settings_require_an_administrator_and_preserve_local_permissions") Настроить службу, сроки хранения журналов и истории | часть | да | да | да | да | часть | — |
@@ -187,6 +188,7 @@
 | P5 | `profile` | `linux.profile` | — | — |
 | R1 R2 R3 | `restore` | `restore.list restore.start restore.status restore.application.list restore.application` | `restore.list restore.start restore.status` | — |
 | R4 | — | `restore.stop` | `restore.stop` | — |
+| R7 | — | `restore.receipt restore.preview restore.checked` | — | — |
 | R5 R6 | — | — | `restore.export` | — |
 | O1 | `status version help` | `hello agent.snapshot` | — | — |
 | O2 | `history log` | `log.recent history.get runs.log` | `log.fetch` | — |

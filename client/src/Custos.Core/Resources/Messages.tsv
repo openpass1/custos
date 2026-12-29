@@ -924,3 +924,51 @@ TemplateCheckUnavailable	The check could not finish. Verify access to the select
 TemplateRevisionConflict	This revision has different contents. Ask the publisher for a newer revision.	Содержимое этой редакции отличается от ранее принятого. Запросите у издателя новую редакцию.
 TemplateRevisionDowngrade	This revision is older than or equal to the highest accepted revision. Ask the publisher for a newer one.	Номер редакции не превышает наибольший принятый номер. Запросите у издателя более новую редакцию.
 TemplateChangeBusy	The task is running, being checked or queued. Wait for it to finish and review the plan again.	Задание выполняется, проверяется или стоит в очереди. Дождитесь завершения и повторите просмотр.
+
+# Recovery receipts and the local restore plan
+RecoveryTarget	To restore with a receipt, select an existing empty local folder without links and disable file replacement. On Linux, use a separate folder owned by root with permissions 0700. Protect every parent directory from writes by other users.	Для восстановления по квитанции укажите существующую пустую локальную папку без ссылок и запретите замену файлов. В Linux нужна отдельная папка с владельцем root и правами 0700. Защитите все родительские каталоги от записи посторонними пользователями.
+RecoveryOriginalNetwork	CUSTOS cannot check original network paths automatically. Choose a separate local folder for the restore.	Для исходных сетевых путей автоматическая проверка недоступна. Выберите отдельную локальную папку восстановления.
+RecoveryUnverified	CUSTOS could not confirm that the backup is complete and matches the receipt.	Нельзя подтвердить полноту копии и соответствие квитанции.
+RecoveryReceiptMissing	This backup has no complete chain of saved receipts. Choose another restore point or verify the source before using ordinary restore.	Для этой копии нет полной цепочки сохранённых квитанций. Выберите другую точку или выполните обычное восстановление после проверки источника.
+RecoveryPreviewBusy	The backup contents cannot be checked right now. Wait for the restore to finish and try again.	Проверка состава недоступна. Дождитесь окончания восстановления и повторите попытку.
+RecoveryGuideTitle	CUSTOS recovery plan	План восстановления CUSTOS
+RecoveryGuidePreview	This preview has not written any files. It contains local paths and database names. Keep it private.	При подготовке плана файлы не записывались. В тексте есть местные пути и имена баз данных. Храните его в закрытом месте.
+RecoveryGuidePoint	Task {0} · set {1} · backup started {2} · {3}	Задание {0} · набор {1} · начало копирования {2} · {3}
+RecoveryGuideVerified	The manifests in the chain match the receipt. Use only a receipt that a trusted administrator saved separately from the backup. CUSTOS checks file and dump contents during protected restore.	Манифесты цепочки совпадают с квитанцией. Используйте только квитанцию, которую доверенный администратор сохранил отдельно от копии. Содержимое файлов и дампов CUSTOS проверит при восстановлении по квитанции.
+RecoveryGuideUnchecked	The manifests have not been checked against an independent receipt. Verify the source before restoring. This preview cannot confirm the integrity of the backup.	Манифесты не сверялись с отдельной квитанцией. Проверьте источник перед восстановлением. Этот план не подтверждает целостность копии.
+RecoveryGuideCounts	Regular files selected {0} · files to skip {1} · conflicts {2}	Выбрано обычных файлов {0} · будет пропущено файлов {1} · конфликтов {2}
+RecoveryGuideConflict	Some entries cannot be restored. Resolve the conflicts and generate a new plan before proceeding.	Часть данных восстановить нельзя. Устраните конфликты и получите новый план перед продолжением.
+RecoveryGuideSkipWarning	Skipped entries will remain as they are. Treat them as unverified, even if a file with the same name already exists.	На месте пропущенных файлов останутся прежние данные. Считайте их непроверенными, даже если имена файлов совпадают.
+RecoveryGuideChain	Backup chain in restore order ({0})	Цепочка наборов в порядке восстановления ({0})
+RecoveryGuideFolder	Folder	Папка
+RecoveryGuideSources	Original paths -> paths inside the set ({0})	Исходные пути -> пути внутри набора ({0})
+RecoveryGuideRoot	root of the set	корень набора
+RecoveryGuideTarget	Restore files to {0}	Куда вернуть файлы — {0}
+RecoveryGuideSkip	Keep existing files.	Оставить существующие файлы.
+RecoveryGuideReplace	Replace existing files. Check the target folder carefully.	Заменить существующие файлы. Внимательно проверьте папку назначения.
+RecoveryGuideOlder	Replace only files older than the copies in the backup.	Заменить только файлы, которые старше своих копий.
+RecoveryGuideExamples	File examples · set and path in the set -> intended destination	Примеры файлов · набор и путь в наборе -> место восстановления
+RecoveryGuideCopy	Restore	Восстановить
+RecoveryGuideOmit	Skip	Пропустить
+RecoveryGuideUnavailable	Unavailable	Недоступно
+RecoveryGuideOmitted	Additional entries not shown — {0}.	Не показано записей — {0}.
+RecoveryGuideShortened	[shortened]	[сокращено]
+RecoveryGuidePrivate	[address or credentials hidden]	[адрес или данные доступа скрыты]
+RecoveryGuideDumps	Database exports ({0}) · skipped {1} · unavailable {2} · path in the set -> intended destination	Выгрузки баз данных ({0}) · пропущено {1} · недоступно {2} · путь в наборе -> место восстановления
+RecoveryGuideIncompleteDumps	Incomplete exports to be saved for inspection ({0}). Do not import them.	Неполных выгрузок для разбора ошибок — {0}. Не импортируйте их.
+RecoveryGuidePendingDumps	Exports with unknown completion status ({0}). CUSTOS can check these only during the restore. Do not import them until the check succeeds.	Выгрузок без отметки о завершении — {0}. Проверить их полноту можно только при восстановлении. До успешной проверки не импортируйте их.
+RecoveryGuideIncompleteDump	Incomplete · do not import	Неполная выгрузка · не импортировать
+RecoveryGuidePendingDump	Completion unconfirmed	Завершение выгрузки не подтверждено
+RecoveryGuideDumpFolder	Look for restored dumps in the db subfolder of {0}. Only use files reported as successfully restored.	После восстановления ищите дампы в подпапке db внутри {0}. Используйте только файлы, которые удалось восстановить без ошибок.
+RecoveryGuideNoDumpFolder	No folder selected for database exports. CUSTOS will not restore any dumps.	Не выбрана папка для выгрузок баз данных. Дампы не будут восстановлены.
+RecoveryGuideRoles	Users, roles and grants	Пользователи, роли и права
+RecoveryGuideFileCheck	Checking the restored files	Проверка восстановленных файлов
+RecoveryGuideFileSteps	Use an empty local folder away from production data. Allow only trusted people to access it until the restore is complete. Check free space and access rights. Review the restore log, file counts, errors and omissions. Compare known checksums and open sample documents read-only. Do not execute restored programs or scripts.	Выберите пустую локальную папку отдельно от рабочих данных. До конца восстановления доступ к ней должен быть только у доверенных лиц. Проверьте свободное место и права доступа. После восстановления сверьте журнал, количество файлов, ошибки и пропуски. Сравните известные контрольные суммы и откройте несколько документов только для чтения. Не запускайте восстановленные программы и сценарии.
+RecoveryGuideRetry	If there are errors or unexpected omissions, keep the backup intact and retry in a new empty folder. Do not put an incomplete result into service.	При ошибках или неожиданных пропусках сохраните исходную копию без изменений и повторите восстановление в новой пустой папке. Не используйте неполный результат в работе.
+RecoveryGuideImport	Manual database recovery on an isolated test system	Ручное восстановление баз данных на изолированном стенде
+RecoveryGuideIsolation	Use a separate test instance with compatible tools and no access to production systems. Review scripts and target names before importing. A backup can contain executable code.	Подготовьте отдельный тестовый экземпляр с совместимыми утилитами без доступа к рабочим системам. Перед импортом проверьте сценарии и имена целевых баз. Копия может содержать исполняемый код.
+RecoveryGuideRoleWarning	Role exports may contain password hashes and elevated privileges. Review grants first. Recreate only necessary roles and preserve the test administrator account.	Выгрузка ролей может содержать хеши паролей и расширенные права. Сначала проверьте права. Создайте только нужные роли и сохраните доступ администратора стенда.
+RecoveryGuidePostgres	PostgreSQL · Prepare the required owners and roles. Create an empty database with createdb and load the SQL file using psql with ON_ERROR_STOP enabled.	PostgreSQL · Подготовьте нужных владельцев и роли. Создайте пустую базу через createdb и загрузите SQL-файл через psql с включённым ON_ERROR_STOP.
+RecoveryGuideMysql	MySQL / MariaDB · Check which database the SQL script selects. Create an empty database, verify its character set and load the file using mysql or mariadb.	MySQL / MariaDB · Проверьте, какую базу выбирает SQL-сценарий. Создайте пустую базу, сверьте кодировку и загрузите файл через mysql или mariadb.
+RecoveryGuideUnknownDb	Unknown database format. Identify the engine and compatible restore tools before using this file.	Неизвестный формат базы. До работы с файлом определите СУБД и подходящие утилиты восстановления.
+RecoveryGuideValidate	Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent records and access rights. Test the application read-only against the restored data. Check that files and databases agree before switching over.	Изучите журнал импорта и выполните проверку целостности средствами СУБД. Сверьте схемы, количество строк, последние записи и права доступа. Проверьте приложение на восстановленных данных в режиме чтения. До переключения убедитесь, что файлы и базы согласованы.

@@ -35,6 +35,19 @@ public sealed partial class LocalStore : DestinationStore
 
     public override string Root { get; }
 
+    /// <summary>Restore list and selection may have different private mount points for the same share.</summary>
+    public string RestoreLocation(string location)
+    {
+        ArgumentNullException.ThrowIfNull(location);
+        if (ExpectedVolumeRoot is null || NetworkLocation is null)
+        {
+            return location;
+        }
+        string root = NetworkLocation.Replace('\\', '/').TrimEnd('/');
+        string relative = Path.GetRelativePath(Root, location);
+        return relative == "." ? root : root + "/" + relative;
+    }
+
     public override string? Account => _session.Account;
 
     public override string CacheKey => OpenConfinedFile is null ? "file" : "confined-file";

@@ -1235,6 +1235,19 @@ Use the original key to sign the next revision. Recipients can open the new file
 their local paths and accounts. Open the currently installed file for a one-step rollback of the rules.
 Both operations disable the task. Existing backups stay intact. Task import below uses a separate file format.
 
+### Check recovery before losing a computer
+
+In the standard Windows x64 or Linux desktop client, select **Restore** by task. Export a separate
+`.custos-receipt` for each date and destination you need. Keep receipts away from the backup media,
+protect them from changes and test each copy before the service history expires. A receipt is unsigned.
+Only accept one from a trusted source.
+
+On another computer, open the folder or storage account, select the date and load the receipt.
+Use an empty local folder protected from other writers. On Linux use a root-owned folder with mode
+0700 and protected parents. Preview checks the manifests. Restore checks individual files before
+publishing them. If recovery stops, previously verified files can remain. Check the log before using them.
+Older sets and archives with missing hashes may only support ordinary restore.
+
 ## Moving tasks: export and import
 
 Use `custos-tasks-<computer>-<date>.json` to migrate tasks after a reinstall or to another trusted computer.

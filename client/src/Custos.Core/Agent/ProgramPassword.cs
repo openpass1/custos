@@ -76,18 +76,20 @@ public sealed class PasswordGate
     private readonly Lock _lock = new();
     private string? _hash;
     private DateTimeOffset _until = DateTimeOffset.MinValue;
+    private long _session;
+
+    /// <summary>A long operation must not inherit a later approval on the same connection.</summary>
+    public long Session
+    {
+        get { lock (_lock) { return _session; } }
+    }
 
     /// <summary>Whether changes may be made now; without a program password (<paramref name="hash"/> null) always.</summary>
-    public bool IsOpen(string? hash, DateTimeOffset now)
+    public bool IsOpen(string? hash, DateTimeOffset now, long? session = null)
     {
-        if (hash is null)
-        {
-            return true;
-        }
-
         lock (_lock)
         {
-            return _hash == hash && now < _until;
+            return (session is null || session == _session) && (hash is null || _hash == hash && now < _until);
         }
     }
 
@@ -96,6 +98,7 @@ public sealed class PasswordGate
     {
         lock (_lock)
         {
+            _session++;
             _hash = hash;
             _until = hash is null ? DateTimeOffset.MinValue : now + ProgramPassword.UnlockTime;
         }
@@ -117,6 +120,7 @@ public sealed class PasswordGate
     {
         lock (_lock)
         {
+            _session++;
             _hash = null;
             _until = DateTimeOffset.MinValue;
         }
