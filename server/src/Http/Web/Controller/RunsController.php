@@ -36,7 +36,7 @@ final class RunsController extends Controller
         $total = (int) $sums['n'];
         $page = $this->page();
         $runs = $db->all(
-            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name
+            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name, a.running, a.last_heartbeat_at
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
@@ -45,6 +45,10 @@ final class RunsController extends Controller
              LIMIT ? OFFSET ?",
             [...$params, self::PER_PAGE, ($page - 1) * self::PER_PAGE]
         );
+        $now = time();
+        foreach ($runs as $i => $run) {
+            $runs[$i]['display_status'] = $this->app->monitor()->runStatus($run, $run, $now);
+        }
         $task = $filter['agent'] !== '' && $filter['task'] !== ''
             ? $this->app->tasks()->find(strtolower($filter['agent']), strtolower($filter['task']))
             : null;
@@ -71,7 +75,7 @@ final class RunsController extends Controller
         [$filter, $where, $params] = $this->filter();
         $sqlWhere = $where === [] ? '' : 'WHERE ' . implode(' AND ', $where);
         $rows = $this->app->db()->all(
-            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name
+            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name, a.running, a.last_heartbeat_at
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
@@ -89,6 +93,7 @@ final class RunsController extends Controller
         self::csvLine($out, array_map(fn($c) => $this->t('csv.' . $c), $columns));
         $local = fn(?string $utc) => $utc === null ? '' : (new \DateTimeImmutable($utc, new \DateTimeZone('UTC')))
             ->setTimezone(new \DateTimeZone($this->app->config->timezone()))->format('Y-m-d H:i:s');
+        $now = time();
         foreach ($rows as $r) {
             self::csvLine($out, [
                 self::csvText(Agents::name($r)),
@@ -96,7 +101,7 @@ final class RunsController extends Controller
                 $local($r['started_at']),
                 $local($r['finished_at']),
                 (string) ($r['duration_s'] ?? ''),
-                self::csvText($this->t('status.' . $r['status'])),
+                self::csvText($this->t('status.' . $this->app->monitor()->runStatus($r, $r, $now))),
                 $r['backup_type'] === null ? '' : self::csvText($this->t('backup.' . $r['backup_type'])),
                 $r['trigger_type'] === null ? '' : self::csvText($this->t('trigger.' . $r['trigger_type'])),
                 $local($r['scheduled_for']),
@@ -161,7 +166,15 @@ final class RunsController extends Controller
             $where[] = 'r.task_id = ?';
             $params[] = strtolower($filter['task']);
         }
-        if (in_array($filter['status'], [...Reports::FINAL_STATUSES, 'running'], true)) {
+        if (in_array($filter['status'], ['running', 'no_finish'], true)) {
+            // The totals query has no agent join. Use the same heartbeat and run identity as Monitor::runStatus.
+            $negate = $filter['status'] === 'no_finish' ? 'NOT ' : '';
+            $where[] = "r.status = 'running' AND $negate EXISTS (
+                SELECT 1 FROM agents live WHERE live.id = r.agent_id AND live.last_heartbeat_at >= ?
+                    AND JSON_UNQUOTE(JSON_EXTRACT(live.running, '$.task_id')) = r.task_id
+                    AND JSON_UNQUOTE(JSON_EXTRACT(live.running, '$.run_id')) = r.id)";
+            $params[] = Time::db(time() - $this->app->monitor()->freshSeconds());
+        } elseif (in_array($filter['status'], Reports::FINAL_STATUSES, true)) {
             $where[] = 'r.status = ?';
             $params[] = $filter['status'];
         }
@@ -194,11 +207,22 @@ final class RunsController extends Controller
         }
         $db = $this->app->db();
         $definition = json_decode((string) $run['task_data'], true) ?? [];
+        $run['display_status'] = $this->app->monitor()->runStatus($run, $run, time());
+        $destinations = $db->all('SELECT * FROM run_destinations WHERE run_id = ? ORDER BY set_name', [$run['id']]);
+        // Legacy agents can omit the result of a destination. Compare only to this run's known revision.
+        if ($run['finished_at'] !== null && !$run['private_log']) {
+            $reported = array_column($destinations, 'destination_id');
+            foreach (array_column($definition['destinations'] ?? [], 'id') as $destination) {
+                if (is_string($destination) && !in_array(strtolower($destination), $reported, true)) {
+                    $destinations[] = ['destination_id' => strtolower($destination), 'status' => null, 'bytes' => null];
+                }
+            }
+        }
         $log = $db->one('SELECT LENGTH(log_gz) AS size, source, received_at FROM run_logs WHERE run_id = ?', [$run['id']]);
         return $this->render('runs/show', [
             'section' => 'runs',
             'run' => $run,
-            'destinations' => $db->all('SELECT * FROM run_destinations WHERE run_id = ? ORDER BY set_name', [$run['id']]),
+            'destinations' => $destinations,
             'destinationInfo' => $this->destinationInfo($definition),
             'localRestore' => $run['current_task'] && ApplicationTasks::hasLocalRestoreGuide($definition),
             'log' => $log,
@@ -277,7 +301,8 @@ final class RunsController extends Controller
             'SELECT r.*, t.name AS task_name,
                     (r.task_revision = t.revision AND t.deleted = 0) AS current_task,
                     CASE WHEN r.task_revision = t.revision THEN t.data ELSE v.data END AS task_data,
-                    a.hostname, a.display_name, a.edition, a.settings, a.workspace_managed, a.workspace, a.status AS agent_status
+                    a.hostname, a.display_name, a.edition, a.settings, a.workspace_managed, a.workspace, a.status AS agent_status,
+                    a.running, a.last_heartbeat_at
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id

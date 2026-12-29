@@ -38,7 +38,7 @@ final class WallController extends Controller
         $settings = $this->app->settings();
         $cronLast = $settings->get('cron_last_run');
         $machines = $this->machines($board);
-        $soft = ['offline' => 0, 'stale' => 0, 'anomaly' => 0];
+        $soft = ['offline' => 0, 'stale' => 0, 'anomaly' => 0, 'aborted' => 0, 'copies' => 0, 'warning' => 0, 'error' => 0];
         foreach ($machines as $machine) {
             foreach ($machine['marks'] as $kind => $number) {
                 $soft[$kind] += $number;
@@ -112,6 +112,17 @@ final class WallController extends Controller
             }
             if (!$task['enabled']) {
                 continue;
+            }
+            if (!empty($task['copy_issues'])) {
+                $machines[$id]['marks']['copies'] = ($machines[$id]['marks']['copies'] ?? 0) + $task['copy_issues'];
+            }
+            if ($task['last_attempt_status'] === 'aborted') {
+                $machines[$id]['marks']['aborted'] = ($machines[$id]['marks']['aborted'] ?? 0) + 1;
+            } elseif (empty($task['copy_issues']) && in_array('warning', $task['flags'], true)) {
+                $machines[$id]['marks']['warning'] = ($machines[$id]['marks']['warning'] ?? 0) + 1;
+            }
+            if (!isset($task['problems']['error']) && in_array('error', $task['flags'], true)) {
+                $machines[$id]['marks']['error'] = ($machines[$id]['marks']['error'] ?? 0) + 1;
             }
             $machines[$id]['task_count']++;
             if ($task['last_success_at'] !== null && ($machines[$id]['last_success'] === null || $task['last_success_at'] > $machines[$id]['last_success'])) {

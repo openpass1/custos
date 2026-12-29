@@ -14,18 +14,18 @@ final class Analytics
 {
     public const HEATMAP_DAYS = 30;
     /** Results of a day from the worst down; a day without any of them is empty. */
-    public const DAY_ORDER = ['error', 'missed', 'warning', 'missed_offline', 'success'];
+    public const DAY_ORDER = ['error', 'missed', 'warning', 'missed_offline', 'aborted', 'no_finish', 'success'];
     public const CHART_DAYS = 90;
     public const CHART_RUNS = 200;
 
-    public function __construct(private readonly Db $db)
+    public function __construct(private readonly Db $db, private readonly Monitor $monitor)
     {
     }
 
     /**
      * The heat map: one row per approved machine and a row for all of them, one cell per day in the site time zone.
      * A cell is the worst result of the day: failed runs, missed slots, runs with warnings, slots missed while the
-     * machine was off, successful runs. Aborted runs and runs still going do not count.
+     * machine was off, interrupted attempts, missing final reports, successful runs. Live runs do not count.
      *
      * @return array{days: list<string>, total: array<string, array>, rows: list<array{agent: array, cells: array<string, array>}>}
      *         days as "Y-m-d", oldest first; a cell is {worst: ?string, counts: array<string, int>}
@@ -57,12 +57,15 @@ final class Analytics
         // Runs of tasks that still exist (a deleted task keeps its history until the retention period, but its day
         // would stay red forever on a map nobody can fix).
         foreach ($this->db->all(
-            "SELECT r.agent_id, r.started_at, r.status FROM runs r
+            "SELECT r.agent_id, r.task_id, r.id, r.started_at, r.status FROM runs r
              JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
-             WHERE r.started_at >= ? AND r.status IN ('success', 'warning', 'error')",
+             WHERE r.started_at >= ?",
             [$since]
         ) as $run) {
-            $add($run['agent_id'], $run['started_at'], $run['status']);
+            $status = $this->monitor->runStatus($run, $agents[$run['agent_id']] ?? [], $now);
+            if ($status !== 'running') {
+                $add($run['agent_id'], $run['started_at'], $status);
+            }
         }
         foreach ($this->db->all(
             "SELECT agent_id, slot_at, result FROM expected_slots WHERE slot_at >= ? AND result IN ('missed', 'missed_offline')",

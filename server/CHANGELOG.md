@@ -15,6 +15,9 @@ How to write it:
 ## 2.0.1
 
 ### Improved
+- See known omissions separately from successful integrity checks when reviewing backups and recovering files.
+- Identify interrupted backups and missing application copies in the dashboard, wall display and monitoring integrations.
+- Review conflicting template edits before deployment and retain the task link when replacing a registered machine.
 - Linux tasks that require local recovery now show the commands or snapshot instructions for that backup.
 - See interrupted application backups and compare the latest attempt with the last verified copy at each destination.
 

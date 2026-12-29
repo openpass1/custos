@@ -6,6 +6,7 @@ namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
 use Custos\Domain\TaskForm;
+use Custos\Domain\Templates;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 
@@ -41,8 +42,8 @@ final class TemplatesController extends Controller
             if ($current === null) {
                 return $this->notFound();
             }
-            if (isset($current['task']['application'])) {
-                $this->session->flash('error', $this->t('application.local'));
+            if (($error = Templates::sourceError($current['task'])) !== null) {
+                $this->session->flash('error', $this->t($error));
                 return $this->redirect('/agents/' . $agent['id']);
             }
             ['task' => $task, 'credentials' => $credentials] = $this->app->templates()->fromTask($agent, $current['task']);
@@ -94,6 +95,9 @@ final class TemplatesController extends Controller
         if ($template === null) {
             return $this->notFound();
         }
+        if ($this->post('template_revision') !== (string) $template['revision']) {
+            return $this->stale($template);
+        }
         $base = $template['task'];
         $base['id'] = $template['uuid'];
         return $this->saveForm($template, $base, $template['credential_list']);
@@ -105,7 +109,10 @@ final class TemplatesController extends Controller
         if ($template === null) {
             return $this->notFound();
         }
-        $this->app->templates()->delete($template['id']);
+        if ($this->post('template_revision') !== (string) $template['revision']
+            || !$this->app->templates()->delete((int) $template['id'], (int) $template['revision'])) {
+            return $this->stale($template);
+        }
         $this->audit('template.delete', 'template', (string) $template['id'], ['name' => $template['name']]);
         $this->session->flash('info', $this->t('templates.flash.deleted', ['name' => $template['name']]));
         return $this->redirect('/templates');
@@ -118,6 +125,9 @@ final class TemplatesController extends Controller
         $template = $templates->find((int) $id);
         if ($template === null) {
             return $this->notFound();
+        }
+        if ($this->post('template_revision') !== (string) $template['revision']) {
+            return $this->stale($template);
         }
         $back = '/templates/' . $template['id'];
         $all = array_values(array_filter($this->app->agents()->all(), fn($a) => $a['status'] !== 'pending'));
@@ -137,7 +147,14 @@ final class TemplatesController extends Controller
                 $passwords[$credentialId] = $password;
             }
         }
-        $results = $templates->apply($template, $agents, $passwords, $this->user());
+        try {
+            $results = $templates->apply($template, $agents, $passwords, $this->user());
+        } catch (\InvalidArgumentException $e) {
+            if ($e->getMessage() !== Templates::STALE) {
+                throw $e;
+            }
+            return $this->stale($template);
+        }
         $applied = array_values(array_filter($results, fn($r) => $r['command'] !== null));
         $failed = array_values(array_filter($results, fn($r) => $r['command'] === null));
         if ($applied !== []) {
@@ -159,6 +176,14 @@ final class TemplatesController extends Controller
 
     // ---- helpers ----
 
+    private function stale(array $template): Response
+    {
+        return $this->render('templates/conflict', [
+            'section' => 'templates',
+            'tpl' => $template,
+        ], $this->t('templates.title'), 409);
+    }
+
     /**
      * @param ?array $template the stored template, null for a new one
      * @param array<string, array> $credentials the template's accounts by id
@@ -172,8 +197,12 @@ final class TemplatesController extends Controller
         }
         if ($form->valid()) {
             try {
-                $id = $this->app->templates()->save($template === null ? null : (int) $template['id'], $form->task(), $all, $this->user()['login']);
+                $id = $this->app->templates()->save($template === null ? null : (int) $template['id'],
+                    $form->task(), $all, $this->user()['login'], $template === null ? null : (int) $template['revision']);
             } catch (\InvalidArgumentException $e) {
+                if ($template !== null && $e->getMessage() === Templates::STALE) {
+                    return $this->stale($template);
+                }
                 return $this->editor($template, $form->view, $credentials, [['key' => $e->getMessage(), 'params' => []]], 422);
             }
             $name = (string) $form->view['name'];

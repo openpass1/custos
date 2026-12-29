@@ -27,6 +27,15 @@ $taskUrl = static fn(string $taskId) => url('/agents/' . $agentId . '/tasks/' . 
                         <?= count($task['offline_slots']) > 1 ? e(t('dashboard.soft.more', ['n' => count($task['offline_slots'])])) : '' ?></span>
                 <?php endif ?>
             <?php endforeach ?>
+            <?php if ($task['last_attempt_status'] === 'aborted'): ?>
+                <span class="note"><?= e(t('status.aborted')) ?><?= !$task['last_attempt_reported'] ? ' · ' . e(t('application.no_report')) : '' ?></span>
+            <?php endif ?>
+            <?php if ($task['last_attempt_status'] === 'no_finish'): ?>
+                <span class="note"><?= e(t('status.no_finish')) ?></span>
+            <?php endif ?>
+            <?php if (!empty($task['copy_issues'])): ?>
+                <span class="note"><?= e(t('wall.mark.copies', ['n' => $task['copy_issues']])) ?></span>
+            <?php endif ?>
             <span class="note"><?= e($task['last_success_at'] === null ? t('dashboard.soft.never_success') : t('dashboard.soft.last_success', ['time' => fmt_time($task['last_success_at'])])) ?></span>
         </div>
     <?php endforeach ?>

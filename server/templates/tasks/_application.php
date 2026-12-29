@@ -26,6 +26,9 @@ $runDetails = static function (?string $id) use ($copyRuns): string {
         <h3><?= e(t('application.attempt')) ?></h3>
         <?= badge($attempt['status'] === 'aborted' ? 'warning' : $attempt['status'], t('status.' . $attempt['status'])) ?>
         <?= e(fmt_time($attempt['started_at'])) ?>
+        <?php if ($attempt['status'] !== 'running' && !isset($copyRuns[$attempt['run_id']])): ?>
+            <span class="note"><?= e(t('application.no_report')) ?></span>
+        <?php endif ?>
         <?= $runDetails($attempt['run_id']) ?>
         <?php if ($attempt['status'] === 'aborted'): ?>
             <p class="alert alert-warn"><?= e(t('application.interrupted')) ?></p>
@@ -83,10 +86,7 @@ $runDetails = static function (?string $id) use ($copyRuns): string {
                 <?php foreach ($check['destinations'] as $d): ?>
                     <?php
                     $verified = isset($d['verified_run_id'], $d['verified_at']);
-                    $state = $d['state'];
-                    if ($attempt !== null && $state === 'verified' && (!$verified || $d['run_id'] !== $d['verified_run_id'])) {
-                        $state = 'unknown';
-                    }
+                    $state = ApplicationTasks::copyState($d);
                     ?>
                     <tr>
                         <td>
@@ -102,7 +102,9 @@ $runDetails = static function (?string $id) use ($copyRuns): string {
                             <?= $runDetails($d['run_id']) ?>
                         </td>
                         <td data-label="<?= e(t('application.verified')) ?>">
-                            <?php if ($attempt !== null): ?>
+                            <?php if ($verified && $state !== 'verified' && $d['run_id'] === $d['verified_run_id']): ?>
+                                <div><strong><?= e(t('application.historical')) ?></strong></div>
+                            <?php elseif ($attempt !== null): ?>
                                 <div><strong><?= e(t(match (true) {
                                     !$verified => 'application.no_verification',
                                     $d['verified_run_id'] === $attempt['run_id'] => 'application.same_attempt',
@@ -117,6 +119,9 @@ $runDetails = static function (?string $id) use ($copyRuns): string {
                 </tbody>
             </table>
         </div>
+        <?php if (!empty($task['copy_issues'])): ?>
+            <p class="alert alert-warn"><?= e(t('application.check_again', ['n' => $task['copy_issues']])) ?></p>
+        <?php endif ?>
         <?php if (!$carbonio): ?><p class="note"><?= e(t('application.scope')) ?></p><?php endif ?>
     <?php elseif ($attempt !== null): ?>
         <p><?= e(t('application.no_verification')) ?></p>

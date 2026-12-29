@@ -9,6 +9,7 @@
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
+use Custos\Domain\Templates;
 
 $def = $task['def'];
 $application = isset($def['application']);
@@ -92,7 +93,9 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                             <?php if ($canSave): ?>
                                 <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
                             <?php endif ?>
-                            <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
+                            <?php if (Templates::sourceError($def) === null): ?>
+                                <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
+                            <?php endif ?>
                             <?php if ($versionCount > 0): ?>
                                 <a class="menu-item" href="<?= e(url($taskUrl . '/versions')) ?>"><?= icon('clock') ?><?= e(t('task.action.history')) ?></a>
                             <?php endif ?>
@@ -156,6 +159,9 @@ $command = function (string $action, string $class, string $iconName, ?string $c
             <dt><?= e(t('tasks.col.last_run')) ?></dt>
             <dd><?php if (isset($check['last_attempt'])): ?>
                     <?= application_attempt_link($task, $check['last_attempt']) ?>
+                <?php elseif (isset($task['unreported'])): ?>
+                    <a href="<?= e(url('/runs/' . $task['unreported']['id'])) ?>"><?= e(fmt_time($task['unreported']['started_at'])) ?></a>
+                    <?= badge('no_finish') ?>
                 <?php elseif ($task['last_run_id'] !== null): ?>
                     <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
                 <?php else: ?><?= e(t('tasks.never')) ?><?php endif ?></dd>

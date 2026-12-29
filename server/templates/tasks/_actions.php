@@ -3,6 +3,7 @@ use Custos\Domain\Agents;
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
+use Custos\Domain\Templates;
 
 /** Render the same controls on the machine and all-tasks pages. Use the report already checked for this row. */
 $taskActions = static function (array $agent, array $task, ?array $check, string $back): void {
@@ -66,7 +67,9 @@ $taskActions = static function (array $agent, array $task, ?array $check, string
                     <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
                 <?php endif ?>
                 <a class="menu-item" href="<?= e(url($taskUrl . '/versions')) ?>"><?= icon('clock') ?><?= e(t('task.action.history')) ?></a>
-                <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
+                <?php if (Templates::sourceError($task['def']) === null): ?>
+                    <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
+                <?php endif ?>
                 <?php if ($canEdit): ?>
                     <div class="menu-sep"></div>
                     <?= $button('delete', 'menu-item danger', 'trash') ?>

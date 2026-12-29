@@ -76,13 +76,16 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                             <td class="nowrap" data-label="<?= e(t('tasks.col.last_run')) ?>">
                                 <?php if (isset($check['last_attempt'])): ?>
                                     <?= application_attempt_link($task, $check['last_attempt']) ?>
+                                <?php elseif (isset($task['unreported'])): ?>
+                                    <a href="<?= e(url('/runs/' . $task['unreported']['id'])) ?>"><?= e(fmt_time($task['unreported']['started_at'])) ?></a>
+                                    <?= badge('no_finish') ?>
                                 <?php elseif ($task['last_run_id'] !== null): ?>
                                     <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= e(fmt_time($task['last_run_at'])) ?></a>
                                     <?php if (!$running && $task['last_run_status'] !== ($task['status'] === 'ok' ? 'success' : $task['status'])): ?><?= badge($task['last_run_status']) ?><?php endif ?>
                                 <?php else: ?>
                                     <span class="note"><?= e(t('tasks.never')) ?></span>
                                 <?php endif ?>
-                                <?php if (($check['last_attempt']['status'] ?? $task['last_run_status']) !== 'success' && $task['last_success_at'] !== null): ?>
+                                <?php if (($task['last_attempt_status'] ?? $task['last_run_status']) !== 'success' && $task['last_success_at'] !== null): ?>
                                     <div class="note"><?= e(t('tasks.last_success_note', ['time' => fmt_time($task['last_success_at'])])) ?></div>
                                 <?php endif ?>
                             </td>

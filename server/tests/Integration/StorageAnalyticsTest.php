@@ -258,6 +258,82 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame([Time::db($this->now - 3580), Time::db($this->now - 86350)], array_column($coverage, 'success'));
     }
 
+    public function testByteChecksCannotCertifyAFailedBackupAndDatesStayPaired(): void
+    {
+        $local = ['kind' => 'local', 'id' => Crypto::uuid4(), 'path' => '/archive'];
+        $nas = ['kind' => 'unc', 'id' => Crypto::uuid4(), 'path' => '//nas/db'];
+        $task = $this->task('Linux', 'UTC', '01:00', [$local, $nas]);
+        $key = implode('/', $task);
+        $old = $this->now - 3 * 86400;
+        $previous = $this->now - 2 * 86400;
+        $current = $this->now - 86400;
+        $this->recordRun($task, [$local, $nas], $previous, 20);
+        $run = $this->recordRun($task, [$local, $nas], $current, 20, 'error');
+        $this->db->exec("UPDATE run_destinations SET set_name='latest' WHERE run_id=?", [$run]);
+        $this->db->exec("UPDATE run_destinations SET status='error' WHERE run_id=? AND destination_id=?", [$run, $nas['id']]);
+        $this->app->tasks()->refreshRunCache(...$task);
+        $set = static fn(string $name, int $time, int $checked) => [
+            'name' => $name, 'type' => 'full', 'time' => gmdate('c', $time), 'verified_at' => gmdate('c', $checked), 'verify_ok' => true,
+        ];
+        $inventory = [];
+        foreach ([$local, $nas] as $destination) {
+            $inventory[] = ['task_id' => $task[1], 'task_revision' => 1, 'destination_id' => $destination['id'],
+                'kind' => $destination['kind'], 'path' => $destination['path'], 'sets' => [
+                    $set('old', $old, $this->now), $set('previous', $previous, $previous + 20), $set('latest', $current, $current + 20),
+                ]];
+        }
+        $this->app->reports()->inventory($task[0], new Input(['destinations' => $inventory]));
+        $coverage = fn() => (new StorageAnalytics($this->db, $this->now))->protection()[$key];
+        $storage = fn() => array_column($this->app->storage()->forAgent($task[0]), null, 'destination_id');
+        $this->assertSame([Time::db($current), Time::db($previous)], array_column($coverage(), 'verified_copy'));
+        $this->assertSame([Time::db($current + 20), Time::db($previous + 20)], array_column($coverage(), 'verified'));
+        $this->assertSame([0, 1], array_column($coverage(), 'failed_writes'));
+        $this->assertSame('success', $storage()[$local['id']]['last_destination_status']);
+        $nasRow = $storage()[$nas['id']];
+        $this->assertSame('error', $nasRow['last_destination_status']);
+        $this->assertSame(1, (int) $nasRow['sets'][0]['verify_ok'], 'the original integrity check is retained');
+        $this->assertSame(1, (int) $nasRow['sets'][0]['write_failed']);
+        $this->assertSame(0, $nasRow['bad_sets'], 'failed writes and failed integrity checks are distinct');
+
+        // A failed dump affects all destinations of this run, even if an old agent reported a successful write.
+        $this->db->exec('UPDATE runs SET db_dumps=? WHERE id=?', [json_encode([['engine' => 'mysql', 'ok' => false]]), $run]);
+        $this->assertSame([1, 1], array_column($coverage(), 'failed_writes'));
+        $this->assertSame([Time::db($previous), Time::db($previous)], array_column($coverage(), 'verified_copy'));
+        $this->assertSame([Time::db($previous + 20), Time::db($previous + 20)], array_column($coverage(), 'success'));
+        $this->assertSame(1, $storage()[$local['id']]['failed_writes']);
+        $this->assertSame(1, (int) $storage()[$local['id']]['last_dump_failed']);
+        $this->db->exec('UPDATE runs SET db_dumps=? WHERE id=?', [json_encode([['error' => 'database unreachable']]), $run]);
+        $this->assertSame([1, 1], array_column($coverage(), 'failed_writes'));
+        $this->db->exec('UPDATE runs SET db_dumps=? WHERE id=?', [json_encode([['error' => null, 'ok' => true]]), $run]);
+        $this->assertSame([0, 1], array_column($coverage(), 'failed_writes'));
+
+        // An older client can omit the NAS result. Its previous set is still visible, with no inferred new outcome.
+        $this->recordRun($task, [$local], $this->now - 60, 10);
+        $this->app->tasks()->refreshRunCache(...$task);
+        $this->assertNull($storage()[$nas['id']]['last_destination_status']);
+        $this->assertSame('success', $storage()[$local['id']]['last_destination_status']);
+        $this->assertSame(Time::db($previous), $coverage()[1]['verified_copy']);
+        $this->assertTrue($coverage()[1]['unknown_composition']);
+        $this->assertNull($storage()[$nas['id']]['sets'][0]['incomplete']);
+
+        // The manifest survives retention of run history. Positive evidence never overrides a failed write.
+        $inventory[0]['sets'][2]['incomplete'] = true;
+        $inventory[1]['sets'][2]['incomplete'] = false;
+        $this->app->reports()->inventory($task[0], new Input(['destinations' => $inventory]));
+        $this->assertSame([1, 1], array_column($coverage(), 'failed_writes'));
+        $this->db->exec('DELETE FROM runs WHERE id = ?', [$run]);
+        $this->assertSame([1, 0], array_column($coverage(), 'failed_writes'));
+        $this->assertSame([Time::db($previous), Time::db($current)], array_column($coverage(), 'verified_copy'));
+        $this->assertSame([true, false], array_column($coverage(), 'unknown_composition'));
+        $this->assertSame(1, (int) $storage()[$local['id']]['sets'][0]['incomplete']);
+        $this->assertSame(1, $this->app->board(now: $this->now)->tasks[$key]['copy_issues']);
+        $this->assertSame('warning', $this->app->board(now: $this->now)->tasks[$key]['status']);
+        $inventory[0]['sets'][] = ['incomplete' => false] + $set('newer', $this->now - 60, $this->now - 50);
+        $this->app->reports()->inventory($task[0], new Input(['destinations' => $inventory]));
+        $this->assertSame('ok', $this->app->board(now: $this->now)->tasks[$key]['status']);
+        $this->assertSame(1, $storage()[$local['id']]['failed_writes'], 'the older incomplete set remains visible');
+    }
+
     public function testHistoricalRunKeepsItsStorageAfterEditAndAliasesCombineMounts(): void
     {
         $dest = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//old/share'];

@@ -718,12 +718,22 @@ final class FakeAgent
         return ['failed', 'unknown task'];
     }
 
-    /** task.upsert: the last edit wins; a local revision that differs from base_revision is overwritten (A.4). */
+    /** task.upsert: ordinary edits keep A.4 conflict history. Conditional edits must not change anything on conflict. */
     private function commandUpsert(array $payload): array
     {
         $task = (array) ($payload['task'] ?? []);
         if (!isset($task['id'], $task['name'])) {
             return ['failed', 'payload.task is incomplete'];
+        }
+        $base = (int) ($payload['base_revision'] ?? 0);
+        $existing = $this->task($task['id']);
+        if (array_key_exists('require_base_revision', $payload) && !is_bool($payload['require_base_revision'])) {
+            return ['rejected', 'invalid require_base_revision'];
+        }
+        if (($payload['require_base_revision'] ?? false)
+            && (!is_int($payload['base_revision'] ?? null) || $base >= 2147483647
+                || ($existing === null ? $base !== 0 : $base <= 0 || $existing['revision'] !== $base))) {
+            return ['rejected', 'task_revision_conflict'];
         }
         foreach ((array) ($payload['secrets'] ?? []) as $credentialId => $secret) {
             if ($this->client->decryptSecret((string) ($secret['secret_enc'] ?? '')) === null) {
@@ -735,8 +745,6 @@ final class FakeAgent
                 'domain' => $secret['domain'] ?? '.', 'has_secret' => true,
             ];
         }
-        $base = (int) ($payload['base_revision'] ?? 0);
-        $existing = $this->task($task['id']);
         $message = null;
         if ($existing !== null && $existing['revision'] !== $base) {
             $this->state['overwritten'][] = $existing;

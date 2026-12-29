@@ -7,7 +7,7 @@
         <?php foreach ($machines as $machine): ?>
             <?php
             $state = match (true) {
-                $machine['incident_count'] > 0 => 'error',
+                $machine['incident_count'] > 0, isset($machine['marks']['error']) => 'error',
                 !$machine['online'] => 'offline',
                 $machine['paused'] => 'paused',
                 $machine['running_task'] !== null => 'running',

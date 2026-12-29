@@ -32,6 +32,32 @@ final class Storage
      */
     public const CLOSE_FACTOR = 2;
 
+    /** Only an inventory entry for this exact destination and set can contradict a successful write. */
+    public const INCOMPLETE_SQL = <<<'SQL'
+        EXISTS (SELECT 1 FROM storage_sets inv
+            WHERE inv.incomplete = 1 AND inv.agent_id = r.agent_id AND inv.task_id = r.task_id
+              AND inv.destination_id = d.destination_id AND inv.set_time = r.started_at AND inv.name = d.set_name)
+        SQL;
+
+    /**
+     * A.8 has no run ID. Correlate only the exact destination, set name and manifest start (A.5). A byte check
+     * cannot outweigh a failed write or a failed database export. A failure at a sibling destination is unrelated.
+     * Resolve on read so a late finish and existing inventories follow the same rule.
+     */
+    public static function setsWithResultsSql(): string
+    {
+        $failedDump = Reports::DUMP_FAILED_SQL;
+        return <<<SQL
+            SELECT s.*, (COALESCE(s.incomplete, 0) = 1 OR EXISTS (
+                SELECT 1 FROM runs r JOIN run_destinations d ON d.run_id = r.id
+                WHERE r.agent_id = s.agent_id AND r.task_id = s.task_id AND r.started_at = s.set_time
+                  AND d.destination_id = s.destination_id AND d.set_name = s.name
+                  AND (d.status <> 'success' OR $failedDump)
+            )) AS write_failed
+            FROM storage_sets s
+            SQL;
+    }
+
     public function __construct(private readonly Db $db, private readonly Settings $settings)
     {
     }
@@ -207,11 +233,15 @@ final class Storage
     public function forAgent(string $agentId): array
     {
         $rows = $this->db->all(
-            'SELECT s.*, t.name AS task_name, t.deleted, t.data AS task_data
+            'SELECT s.*, t.name AS task_name, t.deleted, t.data AS task_data,
+                    r.id AS last_run_id, r.started_at AS last_run_at, d.status AS last_destination_status,
+                    ' . Reports::DUMP_FAILED_SQL . ' AS last_dump_failed, ' . self::INCOMPLETE_SQL . ' AS last_set_incomplete
              FROM storage_space s
              JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY task_id, destination_id ORDER BY recorded_at DESC, id DESC) AS row_no
                    FROM storage_space WHERE agent_id = ?) last ON last.id = s.id AND last.row_no = 1
              LEFT JOIN tasks t ON t.agent_id = s.agent_id AND t.id = s.task_id
+             LEFT JOIN runs r ON r.id = t.last_run_id AND r.task_revision = t.revision
+             LEFT JOIN run_destinations d ON d.run_id = r.id AND d.destination_id = s.destination_id
              ORDER BY t.name, s.path',
             [$agentId]
         );
@@ -221,7 +251,7 @@ final class Storage
         }
         $sets = [];
         foreach ($this->db->all(
-            'SELECT * FROM storage_sets WHERE agent_id = ? ORDER BY set_time DESC, name DESC',
+            self::setsWithResultsSql() . ' WHERE s.agent_id = ? ORDER BY s.set_time DESC, s.name DESC',
             [$agentId]
         ) as $set) {
             $sets[$set['task_id'] . '/' . $set['destination_id']][] = $set;
@@ -239,6 +269,7 @@ final class Storage
             $row['soon'] = $this->soon($row['forecast']['state'] ?? null, $row['forecast']['days_left'] ?? null);
             $row['sets'] = $sets[$key] ?? [];
             $row['bad_sets'] = count(array_filter($row['sets'], fn($s) => $s['verify_ok'] !== null && (int) $s['verify_ok'] === 0));
+            $row['failed_writes'] = count(array_filter($row['sets'], fn($s) => $s['write_failed']));
             $result[] = $row;
         }
         return $result;

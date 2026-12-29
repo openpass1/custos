@@ -36,6 +36,18 @@ final class Monitor
         return max(self::MIN_FRESH_S, self::FRESH_INTERVALS * max(10, $this->settings->int('heartbeat_interval_s')));
     }
 
+    /** A start without a finish is historical evidence only. A matching fresh heartbeat proves liveness. */
+    public function runStatus(array $run, array $agent, int $now): string
+    {
+        if ($run['status'] !== 'running') {
+            return $run['status'];
+        }
+        $running = json_decode((string) ($agent['running'] ?? ''), true);
+        return isset($agent['last_heartbeat_at']) && Time::unix($agent['last_heartbeat_at']) >= $now - $this->freshSeconds()
+            && ($running['task_id'] ?? null) === $run['task_id'] && ($running['run_id'] ?? null) === $run['id']
+            ? 'running' : 'no_finish';
+    }
+
     public function graceSeconds(): int
     {
         return max(1, $this->settings->int('missed_grace_min')) * 60;

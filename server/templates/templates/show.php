@@ -15,6 +15,7 @@ $outdated = count(array_filter($links, fn($l) => (int) $l['template_revision'] <
         <form method="post" action="<?= e(url('/templates/' . $tpl['id'] . '/delete')) ?>"
               data-confirm="<?= e(t('templates.confirm.delete', ['name' => $tpl['name']])) ?>">
             <?= csrf_field() ?>
+            <input type="hidden" name="template_revision" value="<?= (int) $tpl['revision'] ?>">
             <button type="submit" class="danger"><?= icon('trash') ?><?= e(t('templates.action.delete')) ?></button>
         </form>
     </div>
@@ -28,6 +29,7 @@ $outdated = count(array_filter($links, fn($l) => (int) $l['template_revision'] <
     <p class="hint"><?= e(t('templates.apply.hint')) ?></p>
     <form method="post" action="<?= e(url('/templates/' . $tpl['id'] . '/apply')) ?>" class="stack" autocomplete="off" data-scope>
         <?= csrf_field() ?>
+        <input type="hidden" name="template_revision" value="<?= (int) $tpl['revision'] ?>">
         <div class="choices">
             <label class="choice"><input type="radio" name="target" value="selected" checked> <span><?= e(t('templates.target.selected')) ?></span></label>
             <label class="choice"><input type="radio" name="target" value="group"> <span><?= e(t('templates.target.group')) ?></span></label>

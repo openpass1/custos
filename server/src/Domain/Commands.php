@@ -126,12 +126,14 @@ final class Commands
                 $waiting = [];
             }
             if ($kind === 'task.upsert') {
+                $refs = $waiting !== [] && !empty($payload->require_base_revision)
+                    ? TaskForm::credentialRefs(json_decode(json_encode($payload->task), true)) : null;
                 foreach ($waiting as $row) {
                     $old = json_decode($row['payload'], false);
                     if (isset($old->secrets) && is_object($old->secrets)) {
                         $payload->secrets = is_object($payload->secrets ?? null) ? $payload->secrets : new \stdClass();
                         foreach (get_object_vars($old->secrets) as $credentialId => $secret) {
-                            if (!property_exists($payload->secrets, $credentialId)) {
+                            if (($refs === null || in_array($credentialId, $refs, true)) && !property_exists($payload->secrets, $credentialId)) {
                                 $payload->secrets->$credentialId = $secret;
                             }
                         }
@@ -313,6 +315,71 @@ final class Commands
         return $result;
     }
 
+    /** A local edit may have arrived after the template was queued. The caller holds the agent lock. */
+    private function checkTemplateDelivery(string $agentId, array $row, object $payload, ?array $task, ?int $configRevision): bool
+    {
+        $link = $this->db->one(
+            'SELECT l.id_namespace, l.base_revision, t.uuid, t.credentials
+             FROM template_links l JOIN templates t ON t.id = l.template_id
+             WHERE l.agent_id = ? AND l.task_id = ? AND l.command_id = ?',
+            [$agentId, $row['task_id'], $row['id']]
+        );
+        if ($link === null && !isset($payload->require_base_revision)) {
+            return true; // Ordinary task editor, still last-write-wins.
+        }
+        $agent = $this->db->one('SELECT status, allow_remote_edit, config_revision, credentials FROM agents WHERE id = ?', [$agentId]);
+        if ($agent['config_revision'] === null || (int) $agent['config_revision'] !== $configRevision) {
+            return false; // The heartbeat requests a new snapshot. Keep the edit queued until it arrives.
+        }
+        $base = $payload->base_revision ?? null;
+        if ($link === null || $link['id_namespace'] === null
+            || Templates::machineId($link, $link['id_namespace'], $link['uuid']) !== $row['task_id']
+            || ($payload->task->id ?? null) !== $row['task_id'] || !is_int($base)
+            || ($link['base_revision'] !== null && (int) $link['base_revision'] !== $base)
+            || ($task === null ? $base !== 0 : $task['deleted'] || (int) $task['revision'] !== $base
+                || !str_starts_with((string) $task['updated_by'], 'server:'))
+            || $agent['status'] !== 'approved' || TaskEdits::remoteEditOff($agent)) {
+            $this->cancel($agentId, $row['id']);
+            return false;
+        }
+        if (!self::templateAccountsMatch($link, $row['payload'], TaskEdits::credentials($agent))) {
+            $this->cancel($agentId, $row['id']);
+            return false;
+        }
+        $payload->require_base_revision = true; // Also guard commands queued before migration 027.
+        return true;
+    }
+
+    /** Reused accounts have no secret in the payload. Fail closed if their identity can no longer be verified. */
+    private static function templateAccountsMatch(array $link, string $json, array $accounts): bool
+    {
+        $payload = json_decode($json, true);
+        $expected = $payload['secrets'] ?? [];
+        foreach (Templates::credentialMap($link['credentials']) as $ref => $account) {
+            $expected[Templates::machineId($link, $link['id_namespace'], $ref)] ??= $account;
+        }
+        $cloud = [];
+        foreach ($payload['task']['destinations'] ?? [] as $d) {
+            if (isset($d['credential_id']) && in_array($d['kind'] ?? '', TaskForm::CLOUD_KINDS, true)) {
+                if (($accounts[$d['credential_id']]['kind'] ?? null) !== $d['kind'] || isset($payload['secrets'][$d['credential_id']])) {
+                    return false;
+                }
+                $cloud[$d['credential_id']] = true;
+            }
+        }
+        $refs = TaskForm::credentialRefs($payload['task']);
+        foreach ($refs as $id) {
+            if (isset($cloud[$id])) {
+                continue;
+            }
+            if (!isset($expected[$id]) || (isset($accounts[$id])
+                ? !Templates::sameAccount($accounts[$id], $expected[$id]) : !isset($payload['secrets'][$id]))) {
+                return false;
+            }
+        }
+        return array_diff(array_keys($payload['secrets'] ?? []), $refs) === [];
+    }
+
     /**
      * Takes the queued, unexpired commands of an agent for the heartbeat response and marks them delivered.
      * Encrypted secrets are erased from the stored payload once delivered (section 4).
@@ -379,6 +446,9 @@ final class Commands
                     }
                 } elseif ($bound || $row['task_id'] !== null) {
                     $task = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $row['task_id']]);
+                    if ($row['kind'] === 'task.upsert' && !$this->checkTemplateDelivery($agentId, $row, $payload, $task, $configRevision)) {
+                        continue;
+                    }
                     if (Workspace::databaseTask($task) || isset($payload->workspace_database)) {
                         $agent ??= $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
                         if (!$managed || !self::databaseControl($agent, $task, $row['kind'], $payload)) {
@@ -440,13 +510,15 @@ final class Commands
         $bound = ApplicationTasks::bound($command['kind'], (object) $payload);
         // Diagnostics belong to the machine. Only the next signed heartbeat can update readiness.
         $message = $restore || $bound || !empty($payload['workspace_database']) ? null : $in->string('message', 65535, true);
-        $changed = $this->db->exec(
-            "UPDATE commands SET status = ?, result_message = ?, result_data = ?, result_at = ?
-             WHERE id = ? AND restore_obsolete = 0 AND status NOT IN ('done', 'failed', 'rejected')"
-             . ($bound ? " AND status = 'delivered' AND expires_at > ? AND agent_id = ?" : ''),
-            [$status, $message, $data === null ? null : json_encode($data, self::JSON_FLAGS), Time::now(), strtolower($commandId),
-             ...($bound ? [Time::now(), $agentId] : [])]
-        );
+        $changed = $command['kind'] === 'task.upsert'
+            ? $this->upsertResult($agentId, strtolower($commandId), $command['task_id'], $status, $message)
+            : $this->db->exec(
+                "UPDATE commands SET status = ?, result_message = ?, result_data = ?, result_at = ?
+                 WHERE id = ? AND restore_obsolete = 0 AND status NOT IN ('done', 'failed', 'rejected')"
+                 . ($bound ? " AND status = 'delivered' AND expires_at > ? AND agent_id = ?" : ''),
+                [$status, $message, $data === null ? null : json_encode($data, self::JSON_FLAGS), Time::now(), strtolower($commandId),
+                 ...($bound ? [Time::now(), $agentId] : [])]
+            );
         if ($changed !== 0 && $status !== 'done') {
             if ($command['kind'] === 'task.schedule') {
                 $this->db->exec("UPDATE commands SET status='cancelled', result_at=?
@@ -456,6 +528,27 @@ final class Commands
             $this->notices->add('command.failed', $agentId, is_string($taskId) ? $taskId : null,
                 ['kind' => $command['kind'], 'status' => $status, 'message' => (string) $message]);
         }
+    }
+
+    /** Store the outcome on the exact link before command history can expire. Never revive a cancelled registration. */
+    private function upsertResult(string $agentId, string $commandId, ?string $taskId, string $status, ?string $message): int
+    {
+        return $this->db->transaction(function () use ($agentId, $commandId, $taskId, $status, $message) {
+            // Same order as Templates::apply and Agents::replace.
+            $this->db->value('SELECT id FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
+            $changed = $this->db->exec(
+                "UPDATE commands SET status = ?, result_message = ?, result_at = ?
+                 WHERE id = ? AND agent_id = ? AND status IN ('delivered', 'expired') AND delivered_at IS NOT NULL",
+                [$status, $message, Time::now(), $commandId, $agentId]
+            );
+            if ($changed !== 0) {
+                $this->db->exec(
+                    'UPDATE template_links SET command_done = ? WHERE agent_id = ? AND task_id = ? AND command_id = ?',
+                    [$status === 'done', $agentId, $taskId, $commandId]
+                );
+            }
+            return $changed;
+        });
     }
 
     /**

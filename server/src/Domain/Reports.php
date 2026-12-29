@@ -17,6 +17,11 @@ final class Reports
     public const PHASES = ['pre_events', 'vss', 'scan', 'copy', 'verify', 'retention', 'post_events'];
     public const FINAL_STATUSES = ['success', 'warning', 'error', 'aborted'];
     public const MAX_LOG_TAIL = 1024 * 1024;
+    /** Existing A.5 rows can have an error message without the optional ok flag. The runs table is aliased as r. */
+    public const DUMP_FAILED_SQL = <<<'SQL'
+        (r.db_dumps IS NOT NULL AND (JSON_CONTAINS(r.db_dumps, '{"ok":false}')
+            OR JSON_SEARCH(r.db_dumps, 'one', '%', NULL, '$[*].error') IS NOT NULL))
+        SQL;
 
     public function __construct(private readonly Db $db, private readonly Tasks $tasks, private readonly Monitor $monitor)
     {
@@ -202,6 +207,7 @@ final class Reports
                     $s->int('bytes', true),
                     $s->time('verified_at', true),
                     $s->bool('verify_ok', true),
+                    $s->bool('incomplete', true),
                 ];
             }
             $destinations[] = [
@@ -262,10 +268,10 @@ final class Reports
                 );
                 foreach ($d['sets'] as $set) {
                     $this->db->exec(
-                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, updated_at, location_key)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, incomplete, updated_at, location_key)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         [$agentId, $d['task_id'], $d['destination_id'], $set[0], $set[1], $set[2], $set[3], $set[4],
-                         $set[5] === null ? null : (int) $set[5], $now, $location]
+                         $set[5] === null ? null : (int) $set[5], $set[6] === null ? null : (int) $set[6], $now, $location]
                     );
                 }
             }

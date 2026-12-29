@@ -113,6 +113,13 @@ final class TasksController extends Controller
         $check = $task['application_check'] ?? null;
         $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
         $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
+        $runs = $db->all(
+            'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ? ORDER BY r.started_at DESC LIMIT 20',
+            [$task['name'], $agentId, $taskId]
+        );
+        foreach ($runs as $i => $run) {
+            $runs[$i]['display_status'] = $this->app->monitor()->runStatus($run, $agent, $board->now);
+        }
         return $this->render('tasks/show', [
             'section' => 'agents',
             'agent' => $agent,
@@ -136,10 +143,7 @@ final class TasksController extends Controller
                 'SELECT * FROM expected_slots WHERE agent_id = ? AND task_id = ? AND slot_at >= ? ORDER BY slot_at DESC LIMIT 200',
                 [$agentId, $taskId, Time::db(time() - self::SLOT_DAYS * 86400)]
             ),
-            'runs' => $db->all(
-                'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ? ORDER BY r.started_at DESC LIMIT 20',
-                [$task['name'], $agentId, $taskId]
-            ),
+            'runs' => $runs,
             'progress' => $agent['running_task'] === $taskId
                 ? $db->one('SELECT * FROM run_progress WHERE agent_id = ? AND run_id = ?', [$agentId, (string) $agent['running_run']])
                 : null,

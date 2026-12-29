@@ -5,7 +5,7 @@
  */
 use Custos\Domain\Agents;
 
-$statuses = ['success', 'warning', 'error', 'aborted', 'running'];
+$statuses = ['success', 'warning', 'error', 'aborted', 'running', 'no_finish'];
 ?>
 <h1><?= e(t('runs.title')) ?><?php if ($task !== null): ?> · <?= e($task['name']) ?><?php endif ?><?php if ($filter['hours'] !== ''): ?> · <?= e(t('runs.filter.hours', ['n' => (int) $filter['hours']])) ?><?php endif ?></h1>
 

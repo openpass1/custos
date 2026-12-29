@@ -39,12 +39,16 @@ final class DashboardFleet
             $row = &$this->machines[$id];
             $row['tasks'][$task['id']] = array_intersect_key($task, array_flip([
                 'name', 'last_run_id', 'last_run_status', 'last_success_at', 'enabled', 'offline_slots',
+                'last_attempt_status', 'last_attempt_reported', 'copy_issues',
             ]));
             if ($task['enabled'] && $task['last_success_at'] !== null && $task['last_success_at'] > $row['last']) {
                 // Same definition as the wall screen. A backup with warnings also counts as a copy.
                 $row['last'] = $task['last_success_at'];
             }
             $marks = array_intersect(['missed_offline', 'stale', 'anomaly', 'warning'], $task['flags']);
+            if (!isset($task['problems']['error']) && in_array('error', $task['flags'], true)) {
+                $marks[] = 'error';
+            }
             if ($task['status'] === 'paused') {
                 $marks[] = 'paused';
             }

@@ -66,11 +66,14 @@ $link = static function (array $event) use ($taskPath, $caption): string {
             <span class="secondary-line"><?= e($row['dest']['path']) ?></span><?php endif ?>
         </td>
         <?php foreach (['success','verified_copy','verified'] as $field): ?><td>
-            <?php if ($row[$field]): ?><span<?= $field === 'verified_copy' ? ' class="verified-date"' : '' ?>><?= e(fmt_time($row[$field])) ?></span>
+            <?php if ($row[$field]): ?><span<?= $field === 'verified_copy' && !$row['unknown_composition'] ? ' class="verified-date"' : '' ?>><?= e(fmt_time($row[$field])) ?></span>
                 <span class="secondary-line"><?= e(fmt_ago($row[$field])) ?></span>
+                <?php if ($field === 'verified_copy' && $row['unknown_composition']): ?><span class="secondary-line"><?= e(t('storage.set.bytes_only')) ?></span><?php endif ?>
             <?php else: ?><span class="secondary-line"><?= e(t('analytics.no.report')) ?></span><?php endif ?>
         </td><?php endforeach ?>
-        <td><span class="check-count<?= ($row['bad'] ?? 0) > 0 ? ' failed' : '' ?>"><?= e($row['bad'] ?? '—') ?></span></td></tr>
+        <td><span class="check-count<?= ($row['bad'] ?? 0) > 0 ? ' failed' : '' ?>"><?= e($row['bad'] ?? '—') ?></span>
+            <?php if ($row['failed_writes']): ?><div class="bad-text"><?= e(t('storage.failed_writes', ['n' => $row['failed_writes']])) ?></div><?php endif ?>
+        </td></tr>
     <?php endforeach; endforeach ?></tbody></table></div><?php endif ?>
 </section>
 <?php endif ?>

@@ -12,7 +12,7 @@ $cell = function (array $c, string $day, ?string $agentId) {
             $title .= ' · ' . t('heatmap.' . $result) . ': ' . (int) $c['counts'][$result];
         }
     }
-    $class = 'heat heat-' . ($c['worst'] ?? 'none');
+    $class = 'heat heat-' . (in_array($c['worst'], ['aborted', 'no_finish'], true) ? 'warning' : ($c['worst'] ?? 'none'));
     if ($c['worst'] === null) {
         $title .= ' · ' . t('heatmap.none');
         return '<span class="' . $class . '" title="' . e($title) . '"><span class="visually-hidden">' . e($title) . '</span></span>';
@@ -82,6 +82,6 @@ $cell = function (array $c, string $day, ?string $agentId) {
 </div>
 <div class="legend heat-legend">
     <?php foreach (['success', 'warning', 'missed_offline', 'missed', 'error', 'none'] as $result): ?>
-        <span><span class="heat heat-<?= e($result) ?>"></span> <?= e(t('heatmap.' . $result)) ?></span>
+        <span><span class="heat heat-<?= e($result) ?>"></span> <?= e(t($result === 'warning' ? 'heatmap.caution' : 'heatmap.' . $result)) ?></span>
     <?php endforeach ?>
 </div>
