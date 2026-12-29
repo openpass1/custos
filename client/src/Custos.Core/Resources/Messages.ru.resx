@@ -2188,6 +2188,12 @@
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>Приложения CUSTOS у облачных дисков изменил {0}.</value>
   </data>
+  <data name="TransferAccountKind" xml:space="preserve">
+    <value>Идентификатор на этом компьютере принадлежит учётной записи другого типа. Исправьте привязку учётной записи перед импортом задания.</value>
+  </data>
+  <data name="TransferAccountConflict" xml:space="preserve">
+    <value>Этому ID на компьютере соответствует другой логин или ключ доступа. Импорт отменён. Откройте файл в обновлённом клиенте и проверьте местную учётную запись.</value>
+  </data>
   <data name="TransferChanged" xml:space="preserve">
     <value>Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.</value>
   </data>

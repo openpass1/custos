@@ -2651,7 +2651,16 @@ static partial class Strings
     /// <summary>Replaces “{0}” on this computer (revision {1}).</summary>
     public static string TransferReplace => Get(nameof(TransferReplace));
 
-    /// <summary>The ID of “{0}” in the file belongs to “{1}” here. The local account will be used and can receive a missing...</summary>
+    /// <summary>The SSH public key for “{0}” differs. The private key from the file will not be used.</summary>
+    public static string TransferKeyConflict => Get(nameof(TransferKeyConflict));
+
+    /// <summary>The cloud application for “{0}” differs. The token from the file will not be used.</summary>
+    public static string TransferAppConflict => Get(nameof(TransferAppConflict));
+
+    /// <summary>Use the local accounts shown above</summary>
+    public static string TransferBindAccounts => Get(nameof(TransferBindAccounts));
+
+    /// <summary>The ID of “{0}” in the file belongs to “{1}” here. The login or access settings differ. The local account w...</summary>
     public static string TransferLocalAccount => Get(nameof(TransferLocalAccount));
 
     /// <summary>Enabled in file: {0}</summary>
@@ -2801,13 +2810,13 @@ static partial class Strings
     /// <summary>This computer has this task already («{0}»): the one from the file replaces it. Untick the task to keep the...</summary>
     public static string RemarkReplaces => Get(nameof(RemarkReplaces));
 
-    /// <summary>The password of {0} is not in the file: enter it below. Left empty, the task comes switched off.</summary>
+    /// <summary>A password for {0} is needed. Enter it below or the task will remain disabled.</summary>
     public static string RemarkPasswordMissing => Get(nameof(RemarkPasswordMissing));
 
-    /// <summary>The archive password is not in the file: enter it below. Without it the archives made before cannot be open...</summary>
+    /// <summary>Enter the archive password below. You need it to open previous archives. If you leave it empty, the task re...</summary>
     public static string RemarkArchivePasswordMissing => Get(nameof(RemarkArchivePasswordMissing));
 
-    /// <summary>The SSH key {0} is not in the file: the task comes switched off. Make a new key («Edit» → «Sources» → the L...</summary>
+    /// <summary>The SSH key {0} is unavailable. The task will remain disabled. Make a new key («Edit» → «Sources» → the Lin...</summary>
     public static string RemarkSshKeyMissing => Get(nameof(RemarkSshKeyMissing));
 
     /// <summary>The account {0} is not connected on this computer: the task comes switched off. Connect it again (Settings ...</summary>
@@ -2816,7 +2825,7 @@ static partial class Strings
     /// <summary>The passwords and keys of this task are in the file, encrypted with the export password. Open them with «En...</summary>
     public static string RemarkSecretsLocked => Get(nameof(RemarkSecretsLocked));
 
-    /// <summary>Passwords that are not in the file. Enter each once; a task whose password stays empty comes switched off:</summary>
+    /// <summary>Enter the password for each account shown. Leave it empty to keep the corresponding tasks disabled.</summary>
     public static string ImportFileAccounts => Get(nameof(ImportFileAccounts));
 
     /// <summary>The passwords of the file are not open, so type here the passwords of accounts and archives (not the export...</summary>

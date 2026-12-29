@@ -1236,8 +1236,11 @@ row first. These details may contain confidential text.
   or select «Without passwords from the file» in Legacy. You can enter account and archive passwords separately.
   Tasks missing a required password, private SSH key or token stay disabled even if you opted into active schedules.
   Reconnect cloud drives in Settings or create a new SSH key in the editor and install it on the server.
-- If an account ID matches, the local account is used. If the names differ, compare them in the import window.
-  The local account keeps its password. A missing password can be filled from the file or entered manually.
+- If an account ID matches, the local account keeps its password. The file can fill a missing secret only when the
+  account type, login, domain and any SSH key or cloud application binding match. If the account types differ, Desktop
+  blocks the entire file. In Legacy, you can untick the conflicting task and import the rest. If the types match but
+  the login details differ, compare both accounts and confirm use of the local account separately. In Legacy, tick
+  the affected task manually. If a password is needed, enter the local account's password or keep the task disabled.
   Accounts unused by any task in the file require a separate opt-in.
 - On Windows, variables such as `%USERPROFILE%` use the task creator's profile when available, otherwise the
   importing user's profile. On Linux, correct unsupported paths before enabling tasks.

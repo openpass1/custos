@@ -459,7 +459,7 @@ internal sealed class TaskImportForm : Form
 
         _accounts.ResumeLayout(performLayout: true);
         _accountsPanel.Visible = needed.Count > 0;
-        _import.Enabled = _trust.Checked && (chosen.Count > 0 || SpareChosen);
+        _import.Enabled = _trust.Checked && (chosen.Count > 0 || SpareChosen) && !chosen.Any(i => i.IncompatibleAccount);
     }
 
     private void ClearAccountRows()
@@ -480,7 +480,7 @@ internal sealed class TaskImportForm : Form
     private void Import()
     {
         var chosen = Chosen();
-        if (!_trust.Checked || _plan is null || (chosen.Count == 0 && !SpareChosen))
+        if (!_trust.Checked || _plan is null || (chosen.Count == 0 && !SpareChosen) || chosen.Any(i => i.IncompatibleAccount))
         {
             return;
         }
@@ -506,7 +506,16 @@ internal sealed class TaskImportForm : Form
             }
         }
 
-        var build = _plan.Build(chosen, typed, useStored, SpareChosen, keepEnabled: _keepEnabled.Checked);
+        ImportBuild build;
+        try
+        {
+            build = _plan.Build(chosen, typed, useStored, SpareChosen, keepEnabled: _keepEnabled.Checked);
+        }
+        catch (ExportException ex)
+        {
+            Ui.ShowError(this, ex.Message);
+            return;
+        }
         _import.Enabled = false;
         _cancel.Enabled = false;
         UseWaitCursor = true;

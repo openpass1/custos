@@ -19,6 +19,7 @@ internal sealed class TaskTransferDialog : FormDialog
     internal CheckItem? Secrets { get; }
     internal CheckItem? Trust { get; }
     internal CheckItem? Replace { get; }
+    internal CheckItem? BindAccounts { get; }
     internal CheckItem? KeepEnabled { get; }
 
     internal TaskTransferDialog(AgentSnapshot snapshot, TasksExportRequest selection) : base(Strings.ExportTitle, 700, sizable: true)
@@ -62,17 +63,23 @@ internal sealed class TaskTransferDialog : FormDialog
         Items.Add(new NoteItem(Strings.ImportDisabled));
         KeepEnabled = new CheckItem(Strings.ImportEnabled);
         Items.Add(KeepEnabled);
+        bool incompatible = plan.Items.Any(i => i.IncompatibleAccount);
         int replaced = plan.Items.Count(i => i.Here is not null);
         if (replaced > 0)
         {
             Replace = new CheckItem(Strings.Format(Strings.ImportReplace, replaced)) { OnChange = CheckConsent };
             Items.Add(Replace);
         }
+        if (!incompatible && plan.Items.Any(i => i.LocalAccounts.Count > 0))
+        {
+            BindAccounts = new CheckItem(Strings.TransferBindAccounts) { OnChange = CheckConsent };
+            Items.Add(BindAccounts);
+        }
         Trust = new CheckItem(Strings.ImportTrust) { OnChange = CheckConsent };
         Items.Add(Trust);
         CheckConsent();
 
-        void CheckConsent() => AllowOk = Trust?.On == true && Replace?.On != false;
+        void CheckConsent() => AllowOk = !incompatible && Trust?.On == true && Replace?.On != false && BindAccounts?.On != false;
     }
 
     protected override Task<bool> OkAsync() => Task.FromResult(AllowOk);

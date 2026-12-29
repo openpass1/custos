@@ -322,6 +322,160 @@ public sealed class TaskExportTests : IDisposable
     }
 
     [Fact]
+    public void A_protected_file_cannot_fill_a_different_local_login_with_its_password()
+    {
+        var local = new Credential { Id = _share.Id, User = "local-user", Domain = _share.Domain };
+        _new.Import([], [(local, null)], "local:b", Now, keepIds: true);
+        var file = TaskExport.Read(TaskExport.Serialize(Export(ExportPassword, _docs)));
+        var plan = new TaskImport(file, TaskExport.Open(file, ExportPassword), _new.GetTasks(), _new.GetCredentials());
+        var build = plan.Build(plan.Items, Empty, Empty, keepEnabled: true);
+        Import(_new, build);
+
+        _new.Load();
+        Assert.False(_new.GetCredential(local.Id)!.HasSecret);
+        Assert.Null(_new.GetPassword(local.Id));
+        Assert.False(Assert.Single(_new.GetTasks()).Enabled);
+        Assert.DoesNotContain(build.Request.Credentials, c => c.Credential.Id == local.Id);
+        Assert.Equal(local.DisplayName, Assert.Single(plan.AccountsToAsk(plan.Items)).Credential.DisplayName);
+        Assert.Equal(ArchivePassword, _new.GetPassword(_archive.Id));
+    }
+
+    [Fact]
+    public void The_service_rejects_an_older_client_supplying_a_different_login_for_a_missing_secret()
+    {
+        var local = new Credential { Id = _share.Id, User = "local-user", Domain = _share.Domain };
+        _new.Import([], [(local, null)], "local:b", Now, keepIds: true);
+        long revision = _new.ConfigRevision;
+        var error = Assert.Throws<ConfigException>(() => _new.Import([], [(_archive, ArchivePassword), (_share, SharePassword)],
+            "local:b", Now, keepIds: true));
+
+        Assert.True(error.IsConflict);
+        _new.Load();
+        Assert.Equal(revision, _new.ConfigRevision);
+        Assert.Null(_new.GetCredential(_archive.Id));
+        Assert.Null(_new.GetPassword(local.Id));
+    }
+
+    [Fact]
+    public void A_different_domain_needs_the_local_password_even_when_the_file_is_open()
+    {
+        const string typed = "for-the-local-domain";
+        var local = new Credential { Id = _share.Id, User = _share.User, Domain = "OTHER" };
+        _new.Import([], [(local, null)], "local:b", Now, keepIds: true);
+        _new.SaveCredential(new Credential { User = local.User, Domain = local.Domain }, "another-account");
+        var file = TaskExport.Read(TaskExport.Serialize(Export(ExportPassword, _docs)));
+        var locked = new TaskImport(file, null, [], _new.GetCredentials());
+        Assert.Contains(Assert.Single(locked.Items).Remarks, r => r.Code == ImportRemarkCodes.PasswordMissing && r.Argument == local.DisplayName);
+
+        var plan = new TaskImport(file, TaskExport.Open(file, ExportPassword), [], _new.GetCredentials());
+        var ask = Assert.Single(plan.AccountsToAsk(plan.Items));
+        Assert.Equal(local.DisplayName, ask.Credential.DisplayName);
+        Assert.Null(ask.Similar);
+        var build = plan.Build(plan.Items, new Dictionary<string, string> { [ask.Credential.Id] = typed }, Empty, keepEnabled: true);
+        var input = Assert.Single(build.Request.Credentials, c => c.Credential.Id == local.Id);
+        Assert.Equal(local.DisplayName, input.Credential.DisplayName);
+        Assert.Equal(typed, input.Password);
+        Import(_new, build);
+        Assert.Equal(typed, _new.GetPassword(local.Id));
+        Assert.True(Assert.Single(_new.GetTasks()).Enabled);
+        Assert.Equal(SharePassword, _old.GetPassword(_share.Id));
+    }
+
+    [Fact]
+    public void Existing_local_secrets_survive_an_id_collision_without_a_password_prompt()
+    {
+        var local = new Credential { Id = _share.Id, User = "another-user", Domain = _share.Domain };
+        _new.Import([], [(local, "local-secret")], "local:b", Now, keepIds: true);
+        var file = Export(ExportPassword, _docs);
+        var plan = new TaskImport(file, TaskExport.Open(file, ExportPassword), [], _new.GetCredentials());
+        Assert.Single(Assert.Single(plan.Items).LocalAccounts);
+        Assert.Empty(plan.AccountsToAsk(plan.Items));
+        var build = plan.Build(plan.Items, Empty, Empty);
+        Assert.DoesNotContain(build.Request.Credentials, c => c.Credential.Id == local.Id);
+        Import(_new, build);
+        Assert.Equal("local-secret", _new.GetPassword(local.Id));
+    }
+
+    [Fact]
+    public void A_different_ssh_key_or_cloud_app_cannot_receive_the_original_secret()
+    {
+        var key = new Credential { Id = _key.Id, Kind = _key.Kind, User = _key.User, PublicKey = "another-key" };
+        var drive = new Credential { Id = _drive.Id, Kind = _drive.Kind, User = _drive.User, ClientId = "other-app" };
+        _new.Import([], [(key, null), (drive, null)], "local:b", Now, keepIds: true);
+        var file = Export(ExportPassword, _site);
+        var plan = new TaskImport(file, TaskExport.Open(file, ExportPassword), [], _new.GetCredentials());
+        Assert.Equal(2, Assert.Single(plan.Items).LocalAccounts.Count);
+        Assert.Empty(plan.AccountsToAsk(plan.Items));
+        var typed = new Dictionary<string, string> { [key.Id] = "not-a-key", [drive.Id] = "not-a-token" };
+        var build = plan.Build(plan.Items, typed, Empty, keepEnabled: true);
+        Assert.Empty(build.Request.Credentials);
+        Assert.Null(build.Request.CloudApps);
+        Assert.False(Assert.Single(build.Request.Tasks).Enabled);
+        Assert.True(Assert.Throws<ConfigException>(() => _new.Import([], [(_drive, DriveToken)], "local:b", Now, keepIds: true)).IsConflict);
+        Assert.True(Assert.Throws<ConfigException>(() => _new.Import([], [(_key, _old.GetPassword(_key.Id))], "local:b", Now, keepIds: true)).IsConflict);
+        Assert.Null(_new.GetPassword(key.Id));
+        Assert.Null(_new.GetPassword(drive.Id));
+    }
+
+    [Fact]
+    public void A_case_sensitive_server_login_cannot_receive_the_secret_of_a_similar_login()
+    {
+        var incoming = new Credential { Kind = CredentialKinds.Sftp, User = "Backup", HasSecret = true };
+        var local = new Credential { Kind = incoming.Kind, Id = incoming.Id, User = "backup" };
+        _new.Import([], [(local, null)], "local:b", Now, keepIds: true);
+        var task = new TaskDefinition
+        {
+            Name = "Files", Destinations = [new TaskDestination { Kind = DestinationKinds.Sftp, CredentialId = incoming.Id }],
+        };
+        var file = TaskExport.Create([task], [incoming], _ => SharePassword, null, ExportPassword, "OLD-PC", Now);
+        var plan = new TaskImport(file, TaskExport.Open(file, ExportPassword), [], _new.GetCredentials());
+        Assert.Equal(local.User, Assert.Single(plan.AccountsToAsk(plan.Items)).Credential.User);
+        var build = plan.Build(plan.Items, Empty, Empty, keepEnabled: true);
+        Assert.Empty(build.Request.Credentials);
+        Assert.False(Assert.Single(build.Request.Tasks).Enabled);
+        Assert.True(Assert.Throws<ConfigException>(() => _new.Import([], [(incoming, SharePassword)], "local:b", Now, keepIds: true)).IsConflict);
+        Assert.Null(_new.GetPassword(local.Id));
+    }
+
+    [Fact]
+    public void Old_clients_omitting_credentials_cannot_bind_an_sftp_task_to_a_stored_ftp_password()
+    {
+        var incoming = new Credential { Kind = CredentialKinds.Sftp, User = "backup" };
+        var local = new Credential { Kind = CredentialKinds.Ftp, Id = incoming.Id, User = incoming.User };
+        _new.Import([], [(local, "ftp-secret")], "local:b", Now, keepIds: true);
+        var task = new TaskDefinition
+        {
+            Name = "Files", Sources = [new TaskSource { Path = "/srv/files" }],
+            Destinations = [new TaskDestination { Kind = DestinationKinds.Sftp, Host = "test.invalid", Path = "/backup", CredentialId = incoming.Id }],
+        };
+        var file = TaskExport.Create([task], [incoming], null, null, null, "OLD-PC", Now);
+        var plan = new TaskImport(file, null, [], _new.GetCredentials());
+        Assert.True(Assert.Single(plan.Items).IncompatibleAccount);
+        Assert.Throws<ExportException>(() => plan.Build(plan.Items, Empty, Empty));
+        Assert.True(Assert.Throws<ConfigException>(() => _new.Import([task], [], "local:b", Now, keepIds: true)).IsConflict);
+        Assert.Empty(_new.GetTasks());
+        Assert.Equal("ftp-secret", _new.GetPassword(local.Id));
+
+        // FTP and FTPS deliberately share a credential kind.
+        task.Destinations[0].Kind = DestinationKinds.Ftps;
+        Assert.Single(_new.Import([task], [], "local:b", Now, keepIds: true));
+    }
+
+    [Fact]
+    public void A_cleared_public_secret_flag_cannot_bypass_the_login_check()
+    {
+        var file = Export(ExportPassword, _docs);
+        var incoming = file.Credentials.Single(c => c.Id == _share.Id);
+        incoming.HasSecret = false;
+        var local = new Credential { Id = incoming.Id, User = "local-user" };
+        var plan = new TaskImport(file, TaskExport.Open(file, ExportPassword), [], [local]);
+        Assert.Equal(local.DisplayName, Assert.Single(plan.AccountsToAsk(plan.Items)).Credential.DisplayName);
+        var build = plan.Build(plan.Items, Empty, Empty, keepEnabled: true);
+        Assert.DoesNotContain(build.Request.Credentials, c => c.Credential.Id == local.Id);
+        Assert.False(Assert.Single(build.Request.Tasks).Enabled);
+    }
+
+    [Fact]
     public void The_review_and_password_prompt_show_the_actual_local_login_when_the_id_matches()
     {
         var local = new Credential { Id = _share.Id, User = "local-user", Domain = "LOCAL" };
@@ -357,6 +511,26 @@ public sealed class TaskExportTests : IDisposable
         Assert.Equal(here.Id, _new.GetTasks().Single().Destinations[0].CredentialId);
         Assert.DoesNotContain(_new.GetCredentials(), c => c.Id == _share.Id);
         Assert.True(_new.GetTasks().Single().Enabled);
+    }
+
+    [Fact]
+    public void A_selected_local_account_can_share_its_id_with_an_unrelated_account_of_an_unselected_task()
+    {
+        var local = new Credential { Id = _drive.Id, User = _share.User, Domain = _share.Domain };
+        _new.Import([], [(local, "stored-pw")], "local:b", Now, keepIds: true);
+        var plan = new TaskImport(Export(null), null, [], _new.GetCredentials());
+        var selected = plan.Items.Where(i => i.Task.Id == _docs.Id).ToList();
+        var share = plan.AccountsToAsk(selected).Single(a => a.Credential.Id == _share.Id);
+        Assert.Equal(local.Id, share.Similar?.Id);
+        Assert.Contains(plan.Items, i => i.Task.Id == _site.Id && i.IncompatibleAccount);
+
+        var build = plan.Build(selected, new Dictionary<string, string> { [_archive.Id] = ArchivePassword },
+            new Dictionary<string, string> { [_share.Id] = local.Id }, keepEnabled: true);
+        Import(_new, build);
+
+        Assert.Equal(local.Id, Assert.Single(_new.GetTasks()).Destinations[0].CredentialId);
+        Assert.Equal("stored-pw", _new.GetPassword(local.Id));
+        Assert.DoesNotContain(_new.GetCredentials(), c => c.Id == _share.Id);
     }
 
     [Fact]

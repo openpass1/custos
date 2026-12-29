@@ -120,6 +120,44 @@ public sealed class TransferTests
         }
     });
 
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("ru-RU")]
+    public void A_conflicting_login_requires_selection_and_a_local_password_even_after_unlock(string culture) => Sta.Run(culture, () =>
+    {
+        string path = WriteFile(withPassword: true);
+        try
+        {
+            var incoming = TaskExport.Read(File.ReadAllBytes(path)).Credentials.Single(c => c.User == "copy-user");
+            var local = new Credential { Id = incoming.Id, Kind = incoming.Kind, User = "local-user" };
+            using var monitor = Samples.Monitor();
+            var snapshot = Samples.Snapshot(2);
+            snapshot.Credentials.Add(local);
+            monitor.SimulateSnapshot(snapshot);
+            using var form = new TaskImportForm(monitor);
+            form.Show();
+            Sta.Pump();
+            form.ReadFile(path);
+            form.OpenSecrets(ExportPassword);
+            var row = form.TaskList.Items[1];
+            row.Selected = true;
+            Sta.Pump();
+
+            Assert.True(form.SecretsOpen);
+            Assert.False(row.Checked);
+            Assert.Contains(Strings.Format(Strings.TransferLocalAccount, incoming.DisplayName, local.DisplayName), form.RemarksText, StringComparison.Ordinal);
+            Assert.Equal(0, form.AccountCount);
+            row.Checked = true;
+            Sta.Pump();
+            Assert.Equal(1, form.AccountCount);
+            Assert.Contains(Sta.Find<Label>(form), l => l.Text == local.DisplayName);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    });
+
     [Fact]
     public void Accounts_without_tasks_are_offered_with_the_tasks() => Sta.Run("en-US", () =>
     {

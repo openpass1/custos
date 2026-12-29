@@ -738,6 +738,8 @@ CloudBadRedirect	The address the sign-in returns to must be on this computer (ht
 CloudConnected	The account {0} of {1} was connected by {2}.	Аккаунт {0} ({1}) подключил {2}.
 CloudAppsSaved	The applications of CUSTOS at the cloud drives were changed by {0}.	Приложения CUSTOS у облачных дисков изменил {0}.
 # Export and import of tasks (section 9a)
+TransferAccountKind	An account ID belongs to an incompatible account type on this computer. Correct the account binding before importing this task.	Идентификатор на этом компьютере принадлежит учётной записи другого типа. Исправьте привязку учётной записи перед импортом задания.
+TransferAccountConflict	The account ID belongs to a different login or access key on this computer. Nothing was imported. Reopen the file with the updated client and check the local account.	Этому ID на компьютере соответствует другой логин или ключ доступа. Импорт отменён. Откройте файл в обновлённом клиенте и проверьте местную учётную запись.
 TransferChanged	The tasks or accounts changed during review. Reopen the file or start the export again.	Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.
 TransferRunExpired	Skipped a queued run because the task was replaced during import. Review the new task before starting it.	Запуск из очереди отменён, поскольку задание заменено при импорте. Проверьте новое задание перед запуском.
 TransferInvalid	invalid task or account data, or duplicate IDs	неверные данные заданий или учётных записей либо повторяющиеся идентификаторы

@@ -2188,6 +2188,12 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>The applications of CUSTOS at the cloud drives were changed by {0}.</value>
   </data>
+  <data name="TransferAccountKind" xml:space="preserve">
+    <value>An account ID belongs to an incompatible account type on this computer. Correct the account binding before importing this task.</value>
+  </data>
+  <data name="TransferAccountConflict" xml:space="preserve">
+    <value>The account ID belongs to a different login or access key on this computer. Nothing was imported. Reopen the file with the updated client and check the local account.</value>
+  </data>
   <data name="TransferChanged" xml:space="preserve">
     <value>The tasks or accounts changed during review. Reopen the file or start the export again.</value>
   </data>

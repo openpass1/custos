@@ -33,7 +33,20 @@ internal static class TransferReview
         }
         foreach (var (incoming, local) in importing?.LocalAccounts ?? [])
         {
-            lines.Add(Strings.Format(Strings.TransferLocalAccount, Literal(incoming.DisplayName), Literal(local.DisplayName)));
+            if (incoming.Kind != local.Kind)
+            {
+                lines.Add(Messages.TransferAccountKind + " (" + Literal(incoming.DisplayName) + " · " + Literal(incoming.Kind)
+                    + " → " + Literal(local.DisplayName) + " · " + Literal(local.Kind) + ")");
+            }
+            else if (incoming.User != local.User || incoming.Domain != local.Domain)
+            {
+                lines.Add(Strings.Format(Strings.TransferLocalAccount, Literal(incoming.DisplayName), Literal(local.DisplayName)));
+            }
+            else
+            {
+                lines.Add(Strings.Format(incoming.Kind == CredentialKinds.SshKey ? Strings.TransferKeyConflict : Strings.TransferAppConflict,
+                    Literal(local.DisplayName)));
+            }
         }
         return string.Join(Environment.NewLine, lines);
     }

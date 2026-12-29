@@ -2168,6 +2168,12 @@ static partial class Messages
     /// <summary>The applications of CUSTOS at the cloud drives were changed by {0}.</summary>
     public static string CloudAppsSaved => Get(nameof(CloudAppsSaved));
 
+    /// <summary>An account ID belongs to an incompatible account type on this computer. Correct the account binding before ...</summary>
+    public static string TransferAccountKind => Get(nameof(TransferAccountKind));
+
+    /// <summary>The account ID belongs to a different login or access key on this computer. Nothing was imported. Reopen th...</summary>
+    public static string TransferAccountConflict => Get(nameof(TransferAccountConflict));
+
     /// <summary>The tasks or accounts changed during review. Reopen the file or start the export again.</summary>
     public static string TransferChanged => Get(nameof(TransferChanged));
 
