@@ -1690,4 +1690,181 @@ static partial class DesktopStrings
 
     /// <summary>Could not complete this step. Check the details and local files.</summary>
     public static string TemplateFailed => Get(nameof(TemplateFailed));
+
+    /// <summary>Open a backup template…</summary>
+    public static string TemplateOpen => Get(nameof(TemplateOpen));
+
+    /// <summary>Disabled task created. Test a restore after the first backup.</summary>
+    public static string TemplateCreated => Get(nameof(TemplateCreated));
+
+    /// <summary>1 of 5 · Open a signed template</summary>
+    public static string TemplateOpenHeading => Get(nameof(TemplateOpenHeading));
+
+    /// <summary>Choose file…</summary>
+    public static string TemplateChooseFile => Get(nameof(TemplateChooseFile));
+
+    /// <summary>Choose a .custos-template file. CUSTOS can verify the signature and show the rules offline. It won’t open t...</summary>
+    public static string TemplateOffline => Get(nameof(TemplateOffline));
+
+    /// <summary>Publisher key fingerprint (SHA-256)</summary>
+    public static string TemplatePublisher => Get(nameof(TemplatePublisher));
+
+    /// <summary>Description hash (SHA-256)</summary>
+    public static string TemplateDigest => Get(nameof(TemplateDigest));
+
+    /// <summary>Get the full 64-character fingerprint from the publisher through a separate trusted channel. Enter that val...</summary>
+    public static string TemplateTrustHint => Get(nameof(TemplateTrustHint));
+
+    /// <summary>Fingerprint received separately</summary>
+    public static string TemplateExpectedPublisher => Get(nameof(TemplateExpectedPublisher));
+
+    /// <summary>2 of 5 · Review the rules and publisher</summary>
+    public static string TemplateReviewReceived => Get(nameof(TemplateReviewReceived));
+
+    /// <summary>Set up on this computer</summary>
+    public static string TemplateConfigure => Get(nameof(TemplateConfigure));
+
+    /// <summary>Signature verified. Confirm the publisher separately.</summary>
+    public static string TemplateSignatureOk => Get(nameof(TemplateSignatureOk));
+
+    /// <summary>To set up a task, connect to the service as a local administrator and reopen the template.</summary>
+    public static string TemplateReadOnly => Get(nameof(TemplateReadOnly));
+
+    /// <summary>Your administrator session ended. Reconnect and reopen the template.</summary>
+    public static string TemplateRecipientAccess => Get(nameof(TemplateRecipientAccess));
+
+    /// <summary>Could not confirm that the task was saved. Check the task list before trying again.</summary>
+    public static string TemplateUnknownSave => Get(nameof(TemplateUnknownSave));
+
+    /// <summary>This template needs a compatible version of CUSTOS. Check your installation.</summary>
+    public static string TemplateUnsupportedVersion => Get(nameof(TemplateUnsupportedVersion));
+
+    /// <summary>This installation does not support all the features required by this template.</summary>
+    public static string TemplateCapability => Get(nameof(TemplateCapability));
+
+    /// <summary>The fingerprints do not match. Confirm the full SHA-256 fingerprint with the publisher through a separate t...</summary>
+    public static string TemplateUntrusted => Get(nameof(TemplateUntrusted));
+
+    /// <summary>Could not open the signed template. Check the file, format and signature. The size limit is 96 KiB.</summary>
+    public static string TemplateBadPackage => Get(nameof(TemplateBadPackage));
+
+    /// <summary>Could not open the picker. Enter the full path manually.</summary>
+    public static string TemplatePickFailed => Get(nameof(TemplatePickFailed));
+
+    /// <summary>3 of 5 · Match the inputs to your data</summary>
+    public static string TemplateInputs => Get(nameof(TemplateInputs));
+
+    /// <summary>Task name on this computer</summary>
+    public static string TemplateTaskName => Get(nameof(TemplateTaskName));
+
+    /// <summary>Choose your own sources for the named inputs. The signed selection rules stay fixed. Use full paths without...</summary>
+    public static string TemplateBindingHelp => Get(nameof(TemplateBindingHelp));
+
+    /// <summary>Check the task name and all required inputs.</summary>
+    public static string TemplateBindingProblem => Get(nameof(TemplateBindingProblem));
+
+    /// <summary>Choose a full local path without variables. For a folder you can also use a network share.</summary>
+    public static string TemplateSourceProblem => Get(nameof(TemplateSourceProblem));
+
+    /// <summary>Check the database type, connection, account and selected names.</summary>
+    public static string TemplateDatabaseProblem => Get(nameof(TemplateDatabaseProblem));
+
+    /// <summary>Enter the exact database or schema names, one per line.</summary>
+    public static string TemplateDatabaseList => Get(nameof(TemplateDatabaseList));
+
+    /// <summary>Enter at least one name. Remove duplicates, control characters, * and ?.</summary>
+    public static string TemplateDatabaseNames => Get(nameof(TemplateDatabaseNames));
+
+    /// <summary>Choose a full local path without variables or network shares.</summary>
+    public static string TemplateDatabasePath => Get(nameof(TemplateDatabasePath));
+
+    /// <summary>Select a saved database account suitable for this connection.</summary>
+    public static string TemplateDatabaseAccount => Get(nameof(TemplateDatabaseAccount));
+
+    /// <summary>Enter the database server address without a login, password or connection string.</summary>
+    public static string TemplateDatabaseHost => Get(nameof(TemplateDatabaseHost));
+
+    /// <summary>Adding an account saves it in CUSTOS immediately, even if you cancel this wizard. Existing accounts stay un...</summary>
+    public static string TemplateDatabaseCreate => Get(nameof(TemplateDatabaseCreate));
+
+    /// <summary>Use local socket authentication on Linux</summary>
+    public static string TemplateDatabaseLocal => Get(nameof(TemplateDatabaseLocal));
+
+    /// <summary>For a local socket use localhost, 127.0.0.1 or ::1. MySQL and MariaDB also require port 3306.</summary>
+    public static string TemplateDatabaseLoopback => Get(nameof(TemplateDatabaseLoopback));
+
+    /// <summary>4 of 5 · Choose destinations and schedule</summary>
+    public static string TemplateTargets => Get(nameof(TemplateTargets));
+
+    /// <summary>Check the destination details, account and server fingerprint.</summary>
+    public static string TemplateTargetProblem => Get(nameof(TemplateTargetProblem));
+
+    /// <summary>This cloud drive requires ZIP. All destinations will receive ZIP archives.</summary>
+    public static string TemplateCloudZip => Get(nameof(TemplateCloudZip));
+
+    /// <summary>Check the schedule. Mixed file and database backups require manual starts without catch-up.</summary>
+    public static string TemplateScheduleProblem => Get(nameof(TemplateScheduleProblem));
+
+    /// <summary>This task must start manually. Pause writes to files and databases for the entire backup. CUSTOS cannot pau...</summary>
+    public static string TemplateManual => Get(nameof(TemplateManual));
+
+    /// <summary>I will pause writes to files and databases during each backup</summary>
+    public static string TemplatePauseConsent => Get(nameof(TemplatePauseConsent));
+
+    /// <summary>CUSTOS also copies server-wide users and roles to _users.sql. This file may include privileges and password...</summary>
+    public static string TemplateRoles => Get(nameof(TemplateRoles));
+
+    /// <summary>I authorize copying server-wide users and roles</summary>
+    public static string TemplateRolesConsent => Get(nameof(TemplateRolesConsent));
+
+    /// <summary>Service check</summary>
+    public static string TemplateServiceCheck => Get(nameof(TemplateServiceCheck));
+
+    /// <summary>The service reads source metadata and database catalogs. It may create folders and write and delete test fi...</summary>
+    public static string TemplateCheckHelp => Get(nameof(TemplateCheckHelp));
+
+    /// <summary>I authorize checking these sources, databases and destinations, including test writes and deletion</summary>
+    public static string TemplateCheckConsent => Get(nameof(TemplateCheckConsent));
+
+    /// <summary>Check and preview</summary>
+    public static string TemplateCheck => Get(nameof(TemplateCheck));
+
+    /// <summary>5 of 5 · Review the service’s plan</summary>
+    public static string TemplateReviewPlan => Get(nameof(TemplateReviewPlan));
+
+    /// <summary>Service report</summary>
+    public static string TemplatePlan => Get(nameof(TemplatePlan));
+
+    /// <summary>The service could not approve this plan. Go back, check the inputs and try again.</summary>
+    public static string TemplateIncompletePlan => Get(nameof(TemplateIncompletePlan));
+
+    /// <summary>This plan is valid for 10 minutes. The service will repeat the check before saving. If the selection change...</summary>
+    public static string TemplateDisabled => Get(nameof(TemplateDisabled));
+
+    /// <summary>I reviewed the plan and authorize another check and creation of a disabled task</summary>
+    public static string TemplateApplyConsent => Get(nameof(TemplateApplyConsent));
+
+    /// <summary>Save disabled</summary>
+    public static string TemplateApply => Get(nameof(TemplateApply));
+
+    /// <summary>The configuration changed. Choose your sources, accounts and destinations again, then request a new plan.</summary>
+    public static string TemplateChanged => Get(nameof(TemplateChanged));
+
+    /// <summary>Waiting for updated account details from the service. Try again in a moment.</summary>
+    public static string TemplateAccountPending => Get(nameof(TemplateAccountPending));
+
+    /// <summary>Enter a path without variables. The service will check this destination after you approve the checks in the...</summary>
+    public static string TemplateDestinationHelp => Get(nameof(TemplateDestinationHelp));
+
+    /// <summary>CUSTOS checks each full backup. Encryption, automatic deletion, volume snapshots and copying file permissio...</summary>
+    public static string TemplateDefaults => Get(nameof(TemplateDefaults));
+
+    /// <summary>This connection has no transport encryption. Others on the network may see data or login details. Use SFTP,...</summary>
+    public static string TemplatePlainConnection => Get(nameof(TemplatePlainConnection));
+
+    /// <summary>Enter the SFTP host key fingerprint from a trusted source. Use the OpenSSH format with SHA256: followed by ...</summary>
+    public static string TemplateSftpKey => Get(nameof(TemplateSftpKey));
+
+    /// <summary>For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 he...</summary>
+    public static string TemplateTlsKey => Get(nameof(TemplateTlsKey));
 }

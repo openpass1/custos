@@ -1701,4 +1701,181 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="TemplateFailed" xml:space="preserve">
     <value>Could not complete this step. Check the details and local files.</value>
   </data>
+  <data name="TemplateOpen" xml:space="preserve">
+    <value>Open a backup template…</value>
+  </data>
+  <data name="TemplateCreated" xml:space="preserve">
+    <value>Disabled task created. Test a restore after the first backup.</value>
+  </data>
+  <data name="TemplateOpenHeading" xml:space="preserve">
+    <value>1 of 5 · Open a signed template</value>
+  </data>
+  <data name="TemplateChooseFile" xml:space="preserve">
+    <value>Choose file…</value>
+  </data>
+  <data name="TemplateOffline" xml:space="preserve">
+    <value>Choose a .custos-template file. CUSTOS can verify the signature and show the rules offline. It won’t open the sources, change settings or run a backup.</value>
+  </data>
+  <data name="TemplatePublisher" xml:space="preserve">
+    <value>Publisher key fingerprint (SHA-256)</value>
+  </data>
+  <data name="TemplateDigest" xml:space="preserve">
+    <value>Description hash (SHA-256)</value>
+  </data>
+  <data name="TemplateTrustHint" xml:space="preserve">
+    <value>Get the full 64-character fingerprint from the publisher through a separate trusted channel. Enter that value to continue. Do not copy the fingerprint from the template.</value>
+  </data>
+  <data name="TemplateExpectedPublisher" xml:space="preserve">
+    <value>Fingerprint received separately</value>
+  </data>
+  <data name="TemplateReviewReceived" xml:space="preserve">
+    <value>2 of 5 · Review the rules and publisher</value>
+  </data>
+  <data name="TemplateConfigure" xml:space="preserve">
+    <value>Set up on this computer</value>
+  </data>
+  <data name="TemplateSignatureOk" xml:space="preserve">
+    <value>Signature verified. Confirm the publisher separately.</value>
+  </data>
+  <data name="TemplateReadOnly" xml:space="preserve">
+    <value>To set up a task, connect to the service as a local administrator and reopen the template.</value>
+  </data>
+  <data name="TemplateRecipientAccess" xml:space="preserve">
+    <value>Your administrator session ended. Reconnect and reopen the template.</value>
+  </data>
+  <data name="TemplateUnknownSave" xml:space="preserve">
+    <value>Could not confirm that the task was saved. Check the task list before trying again.</value>
+  </data>
+  <data name="TemplateUnsupportedVersion" xml:space="preserve">
+    <value>This template needs a compatible version of CUSTOS. Check your installation.</value>
+  </data>
+  <data name="TemplateCapability" xml:space="preserve">
+    <value>This installation does not support all the features required by this template.</value>
+  </data>
+  <data name="TemplateUntrusted" xml:space="preserve">
+    <value>The fingerprints do not match. Confirm the full SHA-256 fingerprint with the publisher through a separate trusted channel.</value>
+  </data>
+  <data name="TemplateBadPackage" xml:space="preserve">
+    <value>Could not open the signed template. Check the file, format and signature. The size limit is 96 KiB.</value>
+  </data>
+  <data name="TemplatePickFailed" xml:space="preserve">
+    <value>Could not open the picker. Enter the full path manually.</value>
+  </data>
+  <data name="TemplateInputs" xml:space="preserve">
+    <value>3 of 5 · Match the inputs to your data</value>
+  </data>
+  <data name="TemplateTaskName" xml:space="preserve">
+    <value>Task name on this computer</value>
+  </data>
+  <data name="TemplateBindingHelp" xml:space="preserve">
+    <value>Choose your own sources for the named inputs. The signed selection rules stay fixed. Use full paths without variables. Only folder inputs accept network shares.</value>
+  </data>
+  <data name="TemplateBindingProblem" xml:space="preserve">
+    <value>Check the task name and all required inputs.</value>
+  </data>
+  <data name="TemplateSourceProblem" xml:space="preserve">
+    <value>Choose a full local path without variables. For a folder you can also use a network share.</value>
+  </data>
+  <data name="TemplateDatabaseProblem" xml:space="preserve">
+    <value>Check the database type, connection, account and selected names.</value>
+  </data>
+  <data name="TemplateDatabaseList" xml:space="preserve">
+    <value>Enter the exact database or schema names, one per line.</value>
+  </data>
+  <data name="TemplateDatabaseNames" xml:space="preserve">
+    <value>Enter at least one name. Remove duplicates, control characters, * and ?.</value>
+  </data>
+  <data name="TemplateDatabasePath" xml:space="preserve">
+    <value>Choose a full local path without variables or network shares.</value>
+  </data>
+  <data name="TemplateDatabaseAccount" xml:space="preserve">
+    <value>Select a saved database account suitable for this connection.</value>
+  </data>
+  <data name="TemplateDatabaseHost" xml:space="preserve">
+    <value>Enter the database server address without a login, password or connection string.</value>
+  </data>
+  <data name="TemplateDatabaseCreate" xml:space="preserve">
+    <value>Adding an account saves it in CUSTOS immediately, even if you cancel this wizard. Existing accounts stay unchanged.</value>
+  </data>
+  <data name="TemplateDatabaseLocal" xml:space="preserve">
+    <value>Use local socket authentication on Linux</value>
+  </data>
+  <data name="TemplateDatabaseLoopback" xml:space="preserve">
+    <value>For a local socket use localhost, 127.0.0.1 or ::1. MySQL and MariaDB also require port 3306.</value>
+  </data>
+  <data name="TemplateTargets" xml:space="preserve">
+    <value>4 of 5 · Choose destinations and schedule</value>
+  </data>
+  <data name="TemplateTargetProblem" xml:space="preserve">
+    <value>Check the destination details, account and server fingerprint.</value>
+  </data>
+  <data name="TemplateCloudZip" xml:space="preserve">
+    <value>This cloud drive requires ZIP. All destinations will receive ZIP archives.</value>
+  </data>
+  <data name="TemplateScheduleProblem" xml:space="preserve">
+    <value>Check the schedule. Mixed file and database backups require manual starts without catch-up.</value>
+  </data>
+  <data name="TemplateManual" xml:space="preserve">
+    <value>This task must start manually. Pause writes to files and databases for the entire backup. CUSTOS cannot pause them for you.</value>
+  </data>
+  <data name="TemplatePauseConsent" xml:space="preserve">
+    <value>I will pause writes to files and databases during each backup</value>
+  </data>
+  <data name="TemplateRoles" xml:space="preserve">
+    <value>CUSTOS also copies server-wide users and roles to _users.sql. This file may include privileges and password hashes beyond the selected databases.</value>
+  </data>
+  <data name="TemplateRolesConsent" xml:space="preserve">
+    <value>I authorize copying server-wide users and roles</value>
+  </data>
+  <data name="TemplateServiceCheck" xml:space="preserve">
+    <value>Service check</value>
+  </data>
+  <data name="TemplateCheckHelp" xml:space="preserve">
+    <value>The service reads source metadata and database catalogs. It may create folders and write and delete test files in each destination. Choose storage that permits deletion. WORM, S3 Object Lock and unknown S3 lock status block writes and task creation. Remote file name limits are checked during backup. Each check can take up to 5 minutes.</value>
+  </data>
+  <data name="TemplateCheckConsent" xml:space="preserve">
+    <value>I authorize checking these sources, databases and destinations, including test writes and deletion</value>
+  </data>
+  <data name="TemplateCheck" xml:space="preserve">
+    <value>Check and preview</value>
+  </data>
+  <data name="TemplateReviewPlan" xml:space="preserve">
+    <value>5 of 5 · Review the service’s plan</value>
+  </data>
+  <data name="TemplatePlan" xml:space="preserve">
+    <value>Service report</value>
+  </data>
+  <data name="TemplateIncompletePlan" xml:space="preserve">
+    <value>The service could not approve this plan. Go back, check the inputs and try again.</value>
+  </data>
+  <data name="TemplateDisabled" xml:space="preserve">
+    <value>This plan is valid for 10 minutes. The service will repeat the check before saving. If the selection changes, review a new plan. The new task will stay disabled. No backup will run now.</value>
+  </data>
+  <data name="TemplateApplyConsent" xml:space="preserve">
+    <value>I reviewed the plan and authorize another check and creation of a disabled task</value>
+  </data>
+  <data name="TemplateApply" xml:space="preserve">
+    <value>Save disabled</value>
+  </data>
+  <data name="TemplateChanged" xml:space="preserve">
+    <value>The configuration changed. Choose your sources, accounts and destinations again, then request a new plan.</value>
+  </data>
+  <data name="TemplateAccountPending" xml:space="preserve">
+    <value>Waiting for updated account details from the service. Try again in a moment.</value>
+  </data>
+  <data name="TemplateDestinationHelp" xml:space="preserve">
+    <value>Enter a path without variables. The service will check this destination after you approve the checks in the wizard. Choose storage without write protection or retention locks.</value>
+  </data>
+  <data name="TemplateDefaults" xml:space="preserve">
+    <value>CUSTOS checks each full backup. Encryption, automatic deletion, volume snapshots and copying file permissions are off. Protect the destination and check free space regularly.</value>
+  </data>
+  <data name="TemplatePlainConnection" xml:space="preserve">
+    <value>This connection has no transport encryption. Others on the network may see data or login details. Use SFTP, FTPS or HTTPS if available.</value>
+  </data>
+  <data name="TemplateSftpKey" xml:space="preserve">
+    <value>Enter the SFTP host key fingerprint from a trusted source. Use the OpenSSH format with SHA256: followed by 43 characters.</value>
+  </data>
+  <data name="TemplateTlsKey" xml:space="preserve">
+    <value>For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 hexadecimal digits, optionally separated by colons. Otherwise leave this blank.</value>
+  </data>
 </root>

@@ -15,6 +15,7 @@ public sealed partial class ConfigStore
     {
         lock (_lock)
         {
+            CheckTemplateAccounts();
             return Read(CloudAppsFileName, ConfigJsonContext.Default.CloudAppsFile) ?? new CloudAppsFile();
         }
     }
@@ -141,6 +142,13 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             var existing = FindCredential(credentialId);
+            var scope = _templateAccounts.Value;
+            // The provider may already have retired the previous token. Preserve its replacement
+            // after cancellation, but never let an old request change a reconnected account.
+            if (scope is not null && (existing is null || !scope.Accounts.Credentials.Contains(existing)))
+            {
+                throw new ConfigException(Messages.TemplateChanged) { IsConflict = true };
+            }
             if (existing is null || !CredentialKinds.IsCloud(existing.Credential.Kind))
             {
                 return;
@@ -152,7 +160,14 @@ public sealed partial class ConfigStore
             list[list.IndexOf(existing)] = updated;
 
             // Only the secret changed: nothing the server sees.
+            var previous = _credentials;
             WriteCredentials(list, bump: false);
+            // A preview worker may refresh its own token. The same scope is visible to the
+            // parent, but a change made concurrently by a different session still invalidates it.
+            if (scope is not null && ReferenceEquals(previous, scope.Accounts))
+            {
+                scope.Accounts = _credentials;
+            }
         }
     }
 }

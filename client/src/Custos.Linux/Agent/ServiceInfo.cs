@@ -17,7 +17,7 @@ internal sealed class ServiceInfo(RunMode runMode)
 {
     public RunMode RunMode { get; } = runMode;
 
-    public string Version { get; } = CustosInfo.Version;
+    public string Version { get; internal init; } = CustosInfo.Version;
 
     public DateTimeOffset StartedAt { get; } = DateTimeOffset.Now;
 

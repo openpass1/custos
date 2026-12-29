@@ -634,6 +634,12 @@ internal sealed partial class MainWindow : Window
         Safe.Run(_actions.AuthorTemplateAsync, ShowProblem);
     }
 
+    private void OnOpenTemplate(object? sender, RoutedEventArgs e)
+    {
+        CloseMenu(sender);
+        Safe.Run(_actions.OpenTemplateAsync, ShowProblem);
+    }
+
     private void OnImport(object? sender, RoutedEventArgs e)
     {
         CloseMenu(sender);

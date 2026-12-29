@@ -916,3 +916,8 @@ ForecastStoredNext	Stored backups are due for verification on the next successfu
 ForecastStoredFrom	Stored backups are due for verification on the first successful run starting on or after {0}.	Хранящиеся копии будут проверены при первом успешном запуске начиная с {0}.
 ForecastStoredOff	Scheduled verification of stored backups is off.	Плановая проверка хранящихся копий выключена.
 ForecastStoredOutOfRange	The verification interval for stored backups exceeds the calendar range.	Интервал проверки хранящихся копий выходит за пределы календаря.
+TemplateNotTrusted	Check the file signature, the independently obtained publisher fingerprint and the installed version of the service.	Проверьте подпись файла, полученный отдельно отпечаток издателя и установленную версию службы.
+TemplateBindingsInvalid	Check the local files, databases, destinations and schedule selected for this template.	Проверьте местные файлы, базы данных, назначения и расписание, выбранные для этого шаблона.
+TemplateChanged	The review has expired or the selection has changed. Check the template and local choices again.	Срок подтверждения истёк или состав копии изменился. Проверьте шаблон и местные настройки заново.
+TemplateAnotherPublisher	A different publisher has already used this template ID here. The existing task was left unchanged.	Шаблон с этим идентификатором уже установлен от другого издателя. Существующее задание осталось без изменений.
+TemplateCheckUnavailable	The check could not finish. Verify access to the selected resources and try again.	Не удалось завершить проверку. Проверьте доступ к выбранным ресурсам и попробуйте ещё раз.

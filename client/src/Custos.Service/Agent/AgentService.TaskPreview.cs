@@ -38,6 +38,7 @@ internal sealed partial class AgentService
         private long _excludedEntries;
         private int _selectedDatabases;
         private int _missingDatabases;
+        private int _checkedDestinations;
         private bool _truncated;
         private bool _sharedVolume;
 
@@ -77,6 +78,8 @@ internal sealed partial class AgentService
 
         public void PreviewDestination(string label, string? volume)
         {
+            _checkedDestinations++;
+            RecordSelection("destination", label, volume ?? string.Empty);
             PreviewLine(Messages.Format(Messages.SelectionTarget, label));
             if (volume is not null)
             {
@@ -132,16 +135,26 @@ internal sealed partial class AgentService
 
             _result.Preview = new TaskPreviewSummary(Guid.NewGuid().ToString("N"), _selectedFiles,
                 _excludedEntries, _selectedDatabases, _missingDatabases, _sharedVolume);
+            return new TaskPreviewResult(PreviewText(bytes));
+        }
+
+        private bool IncompleteSelection => _result.CheckFailed || _result.Incomplete || _result.UnresolvedIssues > 0
+            || _result.Issues > 0 && (_task.BackupType == BackupTypes.Mirror
+                || _task.Archive.Format == ArchiveFormats.None && !_task.Layout.ShortenIncompatiblePaths);
+
+        private string PreviewText(long? bytes)
+        {
             var text = new StringBuilder();
-            text.AppendLine(Messages.Format(Messages.SelectionDate, _result.CheckedAt.ToString("g", Messages.FormatCulture)));
+            if (!IsTemplate)
+            {
+                text.AppendLine(Messages.Format(Messages.SelectionDate, _result.CheckedAt.ToString("g", Messages.FormatCulture)));
+            }
             text.AppendLine(Messages.SelectionScope);
             text.AppendLine(Messages.Format(Messages.SelectionTotals, _selectedFiles,
                 bytes is { } size ? Sizes.Format(size) : "—", _excludedEntries, _selectedDatabases, _missingDatabases));
-            bool handlesPaths = _task.BackupType != BackupTypes.Mirror
-                && (_task.Archive.Format != ArchiveFormats.None || _task.Layout.ShortenIncompatiblePaths);
-            if (_result.CheckFailed || _result.Incomplete || _result.UnresolvedIssues > 0 || !handlesPaths && _result.Issues > 0)
+            if (IncompleteSelection)
             {
-                text.AppendLine(Messages.SelectionPartial);
+                text.AppendLine(IsTemplate ? Messages.Format(Messages.PathCheckPartial, _result.Issues) : Messages.SelectionPartial);
             }
             if (_sharedVolume)
             {
@@ -152,7 +165,7 @@ internal sealed partial class AgentService
                 text.AppendLine(Messages.SelectionSamples);
             }
             text.AppendLine().Append(_selection).AppendLine().Append(Messages.SelectionRestore);
-            return new TaskPreviewResult(text.ToString());
+            return text.ToString();
         }
     }
 }

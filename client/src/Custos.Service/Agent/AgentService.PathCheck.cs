@@ -13,13 +13,13 @@ namespace Custos.Service.Agent;
 
 internal sealed partial class AgentService
 {
-    // All trial writes use the saved destination and run under the same identity as the backup.
+    // Trial writes use the saved task or the administrator's local bindings and the backup identity.
     private void PreparePathCheck(SourceVolumeWork work, TaskPathCheck check, PathVariables variables, DateTime now, CancellationToken token)
     {
         var task = work.Task.Clone();
         if (work.IncludePreview)
         {
-            if (TryDatabase(db => db.GetBackupState(task.Id)) is { } history)
+            if (!check.IsTemplate && TryDatabase(db => db.GetBackupState(task.Id)) is { } history)
             {
                 foreach (string line in BackupForecast.Describe(task, history, new DateTimeOffset(now), TimeZoneInfo.Local))
                 {
@@ -64,12 +64,31 @@ internal sealed partial class AgentService
                     continue;
                 }
 
-                var inspected = InspectDestination(task, destination, work, token);
+                if (check.IsTemplate && destination.ProtectsFiles)
+                {
+                    // This includes WORM with a delayed lock. A trial must not rely
+                    // on being able to clean up in time.
+                    check.Unavailable(label, destination.Kind == DestinationKinds.S3 ? Messages.StoreLockOn
+                        : Messages.Format(Messages.StoreWormInfo, destination.WormDays, destination.WormLockHours));
+                    continue;
+                }
+
+                var inspected = InspectDestination(task, destination, work, check.IsTemplate, token);
                 if (work.IncludePreview)
                 {
-                    check.PreviewDestination(inspected?.Root ?? DestinationStores.Label(destination), inspected?.Profile.VolumeIdentity);
+                    // Unix opens each UNC on a new private mount. Compare and display
+                    // the chosen share, not the ephemeral local mount directory.
+                    string root = check.IsTemplate && destination.Kind == DestinationKinds.Unc
+                        ? destination.Path : inspected?.Root ?? DestinationStores.Label(destination);
+                    check.PreviewDestination(root, inspected?.Profile.VolumeIdentity);
                 }
-                if (inspected is null)
+                if (inspected is null && check.IsTemplate)
+                {
+                    // The remote store accepted, returned and removed the trial.
+                    // Its server-specific name limits cannot be measured locally.
+                    check.PreviewLine(Messages.PathCheckOtherStore);
+                }
+                else if (inspected is null)
                 {
                     check.Unavailable(label, Messages.PathCheckOtherStore, failed: false);
                 }
@@ -159,12 +178,14 @@ internal sealed partial class AgentService
                 foreach (var (name, file) in plan.Selected)
                 {
                     token.ThrowIfCancellationRequested();
+                    check.RecordSelection("database", name, file);
                     check.PreviewLine(unsupported && name.StartsWith('-')
                         ? Messages.Format(Messages.DbNameUnsupported, name)
                         : Messages.Format(Messages.DbPreviewFile, name, file));
                 }
                 if (plan.UsersFile is { } users)
                 {
+                    check.RecordSelection("roles", server.Engine, users);
                     check.PreviewLine(Messages.Format(Messages.DbPreviewUsers, users));
                 }
                 if (plan.Selected.Count == 0)
@@ -184,8 +205,18 @@ internal sealed partial class AgentService
                 }
             }
 
-            bool failed = plan.Missing.Count != 0 || unsupported || plan.Selected.Count == 0 && DbEngines.IsBinary(server.Engine);
-            check.Unavailable(label, failed ? Messages.DbPreviewIncomplete : Messages.DbPreviewLimits, failed);
+            bool failed = plan.Missing.Count != 0 || unsupported ||
+                plan.Selected.Count == 0 && (check.IsTemplate || DbEngines.IsBinary(server.Engine));
+            if (check.IsTemplate && !failed)
+            {
+                // A visible selection can be reviewed. Export rights and dump sizes still
+                // require a real backup, but this warning alone must not block a draft.
+                check.PreviewLine(Messages.DbPreviewLimits);
+            }
+            else
+            {
+                check.Unavailable(label, failed ? Messages.DbPreviewIncomplete : Messages.DbPreviewLimits, failed);
+            }
         }
     }
 
@@ -196,7 +227,8 @@ internal sealed partial class AgentService
     private static readonly SemaphoreSlim PathProbeSlots = new(2);
     private static readonly TimeSpan DestinationTimeout = TimeSpan.FromSeconds(30);
 
-    private InspectedDestination? InspectDestination(TaskDefinition task, TaskDestination destination, SourceVolumeWork work, CancellationToken token)
+    private InspectedDestination? InspectDestination(TaskDefinition task, TaskDestination destination, SourceVolumeWork work,
+        bool template, CancellationToken token)
     {
         if (!work.Manual && !DestinationKinds.IsFileSystem(destination.Kind))
         {
@@ -213,11 +245,29 @@ internal sealed partial class AgentService
         {
             using var store = Platform.OpenStore(destination);
             store.Cancellation = cancel.Token;
+            if (template && destination.Kind == DestinationKinds.Usb
+                && (store is not LocalStore || !PathNames.Comparer.Equals(work.TemplateUsbRoots?.GetValueOrDefault(destination.Id), store.Root)))
+            {
+                // The device or its mount changed after validating the resolved roots.
+                throw new BackupException(Messages.TemplateBindingsInvalid);
+            }
             BackupEngine.CheckDestinationRoot(Platform, task, destination, store, preview: true);
             store.CheckReady();
+            if (template && destination.Kind == DestinationKinds.S3 && store is not S3Store { HasObjectLock: false })
+            {
+                throw new StoreException(store is S3Store { HasObjectLock: true } ? Messages.StoreLockOn : Messages.StoreLockUnknown);
+            }
+            if (template && store.ProtectsFiles)
+            {
+                throw new StoreException(Messages.PathProbeUnknown);
+            }
             if (store is not LocalStore local)
             {
-                if (work.Manual && !destination.ProtectsFiles)
+                if (template)
+                {
+                    ProbeTemplateRemote(store);
+                }
+                else if (work.Manual && !destination.ProtectsFiles)
                 {
                     store.Probe();
                 }
@@ -225,6 +275,10 @@ internal sealed partial class AgentService
                 return null;
             }
 
+            if (template && destination.Kind is DestinationKinds.Unc or DestinationKinds.Usb)
+            {
+                local.Session.Run(() => CheckTemplateFolder(local.Root, mayCreate: true));
+            }
             var profile = local.GetPathLimits(probe: work.Probe, refresh: work.Manual, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             var needsSetName = work.Task.BackupType != BackupTypes.Mirror && (work.Task.Layout.SeparateFolders || work.Task.Archive.Format != ArchiveFormats.None);
@@ -266,13 +320,13 @@ internal sealed partial class AgentService
         private readonly bool _ftp;
         private readonly List<(string Level, string Text)> _examples = [];
         private readonly PathCheckInfo _result = new();
-        private readonly string _finalPath;
-        private readonly string _temporaryPath;
+        private readonly string? _finalPath;
+        private readonly string? _temporaryPath;
         private StreamWriter? _writer;
         private bool _missingReport;
         private bool _ownsTemporary;
 
-        public TaskPathCheck(TaskDefinition task, bool includePreview)
+        public TaskPathCheck(TaskDefinition task, bool includePreview, bool template = false)
         {
             _task = task;
             // All destinations receive the same members. Index the logical names just once, including
@@ -287,6 +341,12 @@ internal sealed partial class AgentService
                 };
             }
             _selection = includePreview ? new StringBuilder() : null;
+            if (template)
+            {
+                _templateDigest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                return;
+            }
+
             // Do not use any caller-supplied path segments. Retain at most the latest complete report per task.
             _finalPath = ReportFile(task.Id);
             _temporaryPath = _finalPath + ".tmp";
@@ -328,12 +388,22 @@ internal sealed partial class AgentService
             bool mirror = _task.BackupType == BackupTypes.Mirror;
             var target = new TargetCheck(label, store.Root, profile.Limits);
             _targets.Add(target);
-            _result.Incomplete |= !profile.WriteTested || profile.HasUnconfirmedLimits;
+            // Some servers never advertise their full path limit, even when the
+            // write and name probes succeeded. Surface that limitation separately.
+            _result.Incomplete |= !profile.WriteTested || !IsTemplate && profile.HasUnconfirmedLimits;
             string? cleanupWarning = profile.CleanupWarning;
             _result.CheckFailed |= profile.NameProbeInterrupted || cleanupWarning is not null;
             target.Details = string.Join(" ", profile.Details.Where(detail => detail != cleanupWarning));
+            if (IsTemplate && (!profile.WriteTested || profile.HasUnconfirmedLimits || profile.NameProbeInterrupted))
+            {
+                PreviewLine(target.Details.Length == 0 ? Messages.PathProbeUnknown : target.Details);
+            }
             if (cleanupWarning is not null)
             {
+                if (IsTemplate)
+                {
+                    PreviewLine(cleanupWarning);
+                }
                 Detail($"{label} · {cleanupWarning}");
             }
             if (_task.Archive.Format != ArchiveFormats.None)
@@ -393,8 +463,9 @@ internal sealed partial class AgentService
             }
         }
 
-        public void Check(string original, string logical, bool directory)
+        public void Check(string original, string logical, bool directory, long size = 0)
         {
+            RecordSelection(directory ? "directory" : "file", original, logical, size);
             bool archive = _task.Archive.Format != ArchiveFormats.None;
             string? problem = FilePathMap.StorageNameProblem(logical, archive, _task.BackupType == BackupTypes.Mirror, _remoteStore, _ftp);
             if (archive || _targets.Count == 0 || problem is not null)
@@ -597,6 +668,11 @@ internal sealed partial class AgentService
 
         public PathCheckInfo Finish(Action<string, string> log, bool manual)
         {
+            if (_temporaryPath is null || _finalPath is null)
+            {
+                return _result;
+            }
+
             _result.CheckedAt = DateTimeOffset.Now;
             foreach (var target in _targets)
             {
@@ -657,6 +733,7 @@ internal sealed partial class AgentService
 
         public void Dispose()
         {
+            _templateDigest?.Dispose();
             _logicalNames?.Names?.Dispose();
             foreach (var target in _targets)
             {
@@ -668,7 +745,7 @@ internal sealed partial class AgentService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
-            if (_ownsTemporary)
+            if (_ownsTemporary && _temporaryPath is not null)
             {
                 try
                 {

@@ -137,6 +137,46 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
     }
 
+    public async Task OpenTemplateAsync()
+    {
+        if (!vm.CanOpenTemplate)
+        {
+            return;
+        }
+        var hello = vm.CanExportTasks && Monitor.Snapshot is not null ? Monitor.Status.Hello : null;
+        bool Admin() => hello is not null && vm.CanExportTasks && Monitor.Snapshot is not null
+            && ReferenceEquals(hello, Monitor.Status.Hello);
+        var wizard = new TemplateRecipientDialog(Monitor, Admin, Monitor.EnsureUnlockedAsync,
+            request => Monitor.RequestAsync(PipeProtocol.Methods.TemplatePreview, request,
+                IpcJsonContext.Default.TemplatePreviewRequest, IpcJsonContext.Default.TemplatePreviewResult,
+                TimeSpan.FromMinutes(6), retryAfterUnlock: false),
+            request => Monitor.RequestAsync(PipeProtocol.Methods.TemplateApply, request,
+                IpcJsonContext.Default.TemplateApplyRequest, IpcJsonContext.Default.TaskSaveResult,
+                TimeSpan.FromMinutes(6), retryAfterUnlock: false));
+        void CheckSession(object? sender, EventArgs e)
+        {
+            if (hello is not null && !Admin())
+            {
+                wizard.RevokeAccess();
+            }
+        }
+        Monitor.StatusChanged += CheckSession;
+        Monitor.SnapshotChanged += CheckSession;
+        try
+        {
+            if (await wizard.ShowAsync(window, Monitor) && wizard.SavedId is { } id)
+            {
+                vm.SelectWhenShown(id);
+                vm.Snack(DesktopStrings.TemplateCreated);
+            }
+        }
+        finally
+        {
+            Monitor.StatusChanged -= CheckSession;
+            Monitor.SnapshotChanged -= CheckSession;
+        }
+    }
+
     public async Task CreateApplicationAsync()
     {
         if (vm.CanPlanApplication && await Monitor.EnsureUnlockedAsync())

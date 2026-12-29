@@ -27,7 +27,7 @@
                 </StackPanel>
               </Button>
               <Border Width="1" Margin="0,8" Background="{DynamicResource OutlineVariant}" />
-              <Button Theme="{StaticResource FabPart}" Padding="8,0" IsEnabled="{Binding CanImportTasks}">
+              <Button Theme="{StaticResource FabPart}" Padding="8,0" IsEnabled="{Binding CanOpenTemplate}">
                 <p:Icon Kind="arrow_drop_down" />
                 <Button.Flyout>
                   <Flyout Placement="BottomEdgeAlignedLeft" FlyoutPresenterClasses="menu">
@@ -41,10 +41,13 @@
                       <Button Theme="{StaticResource MenuItemButton}" Click="OnAuthorTemplate" IsVisible="{Binding CanAuthorTemplate}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="description" /><TextBlock Text="{x:Static p:DesktopStrings.TemplateAuthor}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
+                      <Button Theme="{StaticResource MenuItemButton}" Click="OnOpenTemplate" IsEnabled="{Binding CanOpenTemplate}">
+                        <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="file_open" /><TextBlock Text="{x:Static p:DesktopStrings.TemplateOpen}" VerticalAlignment="Center" /></StackPanel>
+                      </Button>
                       <Button Theme="{StaticResource MenuItemButton}" Click="OnImport" IsEnabled="{Binding CanImportTasks}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="upload_file" /><TextBlock Text="{x:Static g:Strings.ToolImportFile}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
-                      <Button Theme="{StaticResource MenuItemButton}" Click="OnCobianImport" IsVisible="{Binding ShowsCobianImport}">
+                      <Button Theme="{StaticResource MenuItemButton}" Click="OnCobianImport" IsVisible="{Binding ShowsCobianImport}" IsEnabled="{Binding CanImportTasks}">
                         <StackPanel Orientation="Horizontal" Spacing="12"><p:Icon Kind="input" /><TextBlock Text="{x:Static g:Strings.ToolImportCobian}" VerticalAlignment="Center" /></StackPanel>
                       </Button>
                       <Border Classes="divider" Margin="0,8" />

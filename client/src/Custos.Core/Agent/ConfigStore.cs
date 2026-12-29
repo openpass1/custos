@@ -390,7 +390,8 @@ public sealed partial class ConfigStore
             {
                 throw ProtectedTaskError(existing);
             }
-            WriteTasks([.. _tasks.Tasks.Where(t => !ReferenceEquals(t, existing))]);
+            WriteTasks([.. _tasks.Tasks.Where(t => !ReferenceEquals(t, existing))],
+                _tasks.TemplateLinks?.Where(link => link is not null && !string.Equals(link.TaskId, existing.Id, StringComparison.OrdinalIgnoreCase)).ToList());
             return existing.Clone();
         }
     }
@@ -636,6 +637,7 @@ public sealed partial class ConfigStore
     {
         lock (_lock)
         {
+            CheckTemplateAccounts();
             return FindCredential(credentialId) is { } stored ? CopyCredential(stored.Credential) : null;
         }
     }
@@ -739,6 +741,7 @@ public sealed partial class ConfigStore
         StoredCredential stored;
         lock (_lock)
         {
+            CheckTemplateAccounts();
             stored = FindCredential(credentialId) ?? throw new ConfigException(Messages.CredentialNotFound) { IsNotFound = true };
             if (ssh ? stored.Credential.Kind != CredentialKinds.SshKey : IsSnapshotKey(stored.Credential))
             {
@@ -1241,12 +1244,13 @@ public sealed partial class ConfigStore
         return new StoredCredential { Credential = credential, SecretDpapi = secret };
     }
 
-    private void WriteTasks(List<TaskDefinition> tasks)
+    private void WriteTasks(List<TaskDefinition> tasks, List<TemplateTaskLink>? templateLinks = null)
     {
         var file = new TasksFile
         {
             ConfigRevision = _tasks.ConfigRevision + 1,
             Tasks = tasks,
+            TemplateLinks = templateLinks ?? _tasks.TemplateLinks,
             CobianMasksRepaired = _tasks.CobianMasksRepaired,
             ExtensionData = _tasks.ExtensionData,
         };

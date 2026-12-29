@@ -7,6 +7,7 @@ using Custos.Core.Destinations;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
+using Custos.Core.Text;
 
 namespace Custos.Service.Agent;
 
@@ -30,6 +31,7 @@ internal sealed partial class AgentService
         public TaskDefinition Task { get; } = task;
         public bool Manual { get; } = manual;
         public MonitorCommand? PanelCommand { get; init; }
+        public Dictionary<string, string>? TemplateUsbRoots { get; set; }
         public bool IncludePreview { get; init; }
         public TaskPreviewResult? Preview { get; set; }
         public bool Cancelled { get; set; }
@@ -136,6 +138,19 @@ internal sealed partial class AgentService
         }
 
         WakeSourceVolumes();
+    }
+
+    // Called only for a newly committed, checked draft, immediately before OnTaskSaved.
+    // Neither expose the administrator's preview nor queue the same scan again on save.
+    internal void SkipInitialSourceCheck(TaskDefinition saved)
+    {
+        lock (_lock)
+        {
+            if (SourceVolumesEnabled && _config.GetTask(saved.Id)?.Revision == saved.Revision)
+            {
+                _sourceVolumes.TryAdd(saved.Id, new SourceVolumeWork(saved, new SourceVolumeInfo(null)));
+            }
+        }
     }
 
     private void RecheckCredentials(IEnumerable<string> changed)
@@ -368,6 +383,7 @@ internal sealed partial class AgentService
         PreparePathCheck(work, check, variables, now, cancellationToken);
 
         long total = 0;
+        long fileBytes = 0;
         bool complete = task.Sources.Count > 0;
         var update = Stopwatch.StartNew();
         foreach (var source in task.Sources)
@@ -394,13 +410,23 @@ internal sealed partial class AgentService
             try
             {
                 // Impersonation matches the actual run; only the metadata selected by the backup filters is read.
+                long previousCount = work.SelectedFiles;
                 using var session = Platform.OpenSession(BackupEngine.IsNetworkPath(path) ? source.CredentialId : null);
                 bool found = session.Run(() =>
                 {
                     // Measure the same live source that the backup opens, including native System32 under WOW64.
                     string readRoot = session.LocalPath(NoSnapshots.Instance.Map(path));
-                    string? canonical = excluded.Count == 0 ? null : Platform.CanonicalLocalPath(Path.GetFullPath(readRoot));
+                    if (check.IsTemplate && source.Kind == SourceKinds.Unc)
+                    {
+                        CheckTemplateFolder(readRoot, mayCreate: false);
+                    }
                     bool isFile = File.Exists(readRoot);
+                    if (check.IsTemplate && (isFile != (source.Kind == SourceKinds.File)
+                        || (File.GetAttributes(readRoot) & (FileAttributes.ReparsePoint | FileAttributes.Device)) != 0))
+                    {
+                        throw new BackupException(Messages.SourceNotRegular);
+                    }
+                    string? canonical = excluded.Count == 0 ? null : Platform.CanonicalLocalPath(Path.GetFullPath(readRoot));
                     string prefix = string.Empty;
                     if (isFile || task.Layout.KeepTopDir && Directory.Exists(readRoot))
                     {
@@ -426,12 +452,12 @@ internal sealed partial class AgentService
 
                     var expanded = new TaskSource { Path = path, Recursive = source.Recursive };
                     return SourceScanner.Measure(expanded, readRoot, filter, AddFile, SourceProblem,
-                        cancellationToken, Platform.SkipFolder, Platform.IsRegularSourceFile,
+                        cancellationToken, Platform.SkipFolder, check.IsTemplate ? TemplateFile : Platform.IsRegularSourceFile,
                         (read, _) => canonical is not null && excluded.Contains(Path.Combine(canonical, Path.GetRelativePath(readRoot, read))),
                         (relative, original) =>
                         {
                             CheckDatabaseName(relative);
-                            check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false);
+                            check.Check(original, isFile ? prefix : Path.Combine(prefix, relative), false, fileBytes);
                             check.PreviewSelected(original, isFile);
                         },
                         task.Layout.DeleteEmptyDirs && !checkDatabaseRoot ? null : relative =>
@@ -449,6 +475,10 @@ internal sealed partial class AgentService
                 {
                     SourceProblem(path, Messages.Format(Messages.SourceNotFound, path));
                 }
+                else if (check.IsTemplate && previousCount == work.SelectedFiles)
+                {
+                    SourceProblem(path, Messages.Format(Messages.CopyPlanned, 0, Sizes.Format(0)));
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or BackupException or ArgumentException)
             {
@@ -464,11 +494,25 @@ internal sealed partial class AgentService
             check.Unavailable(path, reason);
         }
 
+        bool TemplateFile(string path)
+        {
+            // A file link can leave the chosen tree. Refuse it before the platform
+            // regular-file check and SourceScanner.FileContentInfo can follow it.
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0 && Platform.IsRegularSourceFile(path))
+            {
+                return true;
+            }
+
+            SourceProblem(path, Messages.SourceNotRegular);
+            return false;
+        }
+
         void AddFile(long bytes)
         {
+            fileBytes = bytes;
             work.SelectedFiles++;
             total = checked(total + bytes);
-            if (update.Elapsed < SourceVolumeUpdateInterval)
+            if (check.IsTemplate || update.Elapsed < SourceVolumeUpdateInterval)
             {
                 return;
             }

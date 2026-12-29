@@ -179,7 +179,7 @@ public sealed class WorkspaceAccessIpcTests
         WithAgentAsync(Environment.GetEnvironmentVariable("CUSTOS_WORKSPACE_ACCESS_LAB"), ExerciseAsync);
 
     internal static async Task WithAgentAsync(string? role,
-        Func<ServiceClient, FakeMonitorServer, bool, CancellationToken, Task> exercise)
+        Func<ServiceClient, FakeMonitorServer, bool, CancellationToken, Task> exercise, string? serviceVersion = null)
     {
         Assert.SkipUnless(role is "1" or "user", "Requires its own Linux service and socket.");
         Assert.False(TestPlace.Installed);
@@ -200,7 +200,7 @@ public sealed class WorkspaceAccessIpcTests
         var token = limit.Token;
         using var panel = new FakeMonitorServer { Status = "approved" };
         using var monitor = new MonitorClient(panel);
-        var info = new ServiceInfo(RunMode.Console);
+        var info = new ServiceInfo(RunMode.Console) { Version = serviceVersion ?? CustosInfo.Version };
         var events = new AgentEvents();
         using var agent = new AgentService(info, events, NullLogger<AgentService>.Instance) { TestMonitorClient = monitor };
         using var pipe = new PipeServer(info, agent, events, NullLogger<PipeServer>.Instance);
@@ -214,6 +214,7 @@ public sealed class WorkspaceAccessIpcTests
                 new HelloRequest { Protocol = PipeProtocol.Version, ClientVersion = CustosInfo.Version },
                 IpcJsonContext.Default.HelloRequest, IpcJsonContext.Default.HelloResult, token);
             Assert.Equal(role == "1", hello.IsAdmin);
+            Assert.Equal(info.Version, hello.ServiceVersion);
             await exercise(client, panel, hello.IsAdmin, token);
             if (hello.IsAdmin)
             {
