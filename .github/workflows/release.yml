@@ -468,6 +468,9 @@ jobs:
   server-windows:
     needs: [check, panel-dependencies]
     if: github.event_name == 'workflow_dispatch' && needs.check.outputs.server == 'true'
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/windows-monitor.yml
     with:
       artifact_name: release-server-windows

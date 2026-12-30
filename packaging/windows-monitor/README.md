@@ -2,6 +2,8 @@
 
 Download `CUSTOS-Monitor-Setup-<version>-x64.exe` from the current CUSTOS Control Panel release listed in the [project README](../../README.md#choose-what-to-install) and run it as an administrator on Windows 10 or 11 (x64). Setup includes the Control Panel website, Apache 2.4.72, PHP 8.5.14 Thread Safe, MariaDB 11.8.10 and the Visual C++ runtime. The target computer can be offline.
 
+**Before signing in.** Setup serves the Control Panel over HTTP. Your password and session ID travel without TLS encryption and can be intercepted. Keep access local to this computer or a trusted LAN. Do not forward the HTTP port to the internet. Prefer HTTPS when available.
+
 1. Choose a password for the first administrator account, `admin`.
 2. Select local-network access if other computers will use the Control Panel. The default address for a local installation is http://127.0.0.1:8088. Network mode uses the computer name and creates a Windows Firewall rule for the local subnet on Private and Domain networks. The bundled database listens on loopback port 33317.
 3. Open **CUSTOS Control Panel** in Start. To connect a backup client, including one on this computer, copy the connection string from **Connect** into the client and approve it in **Machines**.
@@ -10,15 +12,28 @@ After connecting your machines, the [Optimization guide](../../server/INSTALL.en
 
 Apache and MariaDB start as separate Windows services at boot. Task Scheduler runs `CUSTOS Monitor maintenance` every minute. The Windows backup client has its own installer and service.
 
-To upgrade from CUSTOS Monitor, run the new installer over the existing installation. Setup replaces the Start menu shortcut and keeps `Monitor.url` and the installation path for compatibility. Settings, agent registrations, keys, packages and the database are kept under `%ProgramFiles%\CUSTOS Monitor\data`. Uninstall stops and removes the Control Panel services and scheduled task and retains this directory for reinstallation. Back up the database and keys before an upgrade. For a consistent file backup, stop both services and the maintenance task first. On an installation error, see `monitor-setup.log` in the program folder.
+To upgrade from CUSTOS Monitor, back up the installation as described below, then run the new installer in place. Setup replaces the Start menu shortcut and keeps `Monitor.url` and the installation path for compatibility. Uninstall removes the Control Panel services and scheduled task and retains the data directory for reinstallation.
 
 For unattended first installation set the process environment variable `CUSTOS_ADMIN_PASSWORD` and run the installer with `/VERYSILENT /NORESTART`. Add `/TASKS=lan` for local-network access. Subsequent installs retain the existing password and network settings.
 
 Component licenses are included with their distributions. [MariaDB 11.8.10 source](https://archive.mariadb.org/mariadb-11.8.10/source/) · [PHP source](https://github.com/php/php-src/tree/php-8.5.14) · [Apache HTTP Server source](https://archive.apache.org/dist/httpd/).
 
+### Backup and recovery on Windows
+
+1. Schedule downtime. In an elevated Windows PowerShell window, run `& "$env:ProgramFiles\CUSTOS Monitor\manage.ps1" -Action Stop`. Verify that `CustosMonitorWeb` and `CustosMonitorDB` are stopped and `CUSTOS Monitor maintenance` is disabled.
+2. Copy the entire `%ProgramFiles%\CUSTOS Monitor\data` folder to protected storage, preserving access permissions. Keep the database, `settings.json`, `root.txt`, `installed`, keys and packages together. Verify the copy before upgrading. Keep a complete restorable system image if you may need the previous software version.
+3. If Setup fails, inspect `monitor-setup.log` in the program folder. For a port conflict before migrations, resolve the conflict, verify the services and maintenance are still stopped, and move the failed data folder aside. Restore the complete cold copy as `data` and rerun the same verified Setup. Restoring the copy discards later changes.
+4. Sign in, verify the address and firewall scope, check the connection string privately, and compare the machines, tasks and backup history. Confirm that maintenance runs again.
+
+The Windows CI test simulates a busy database port in both local and LAN modes. It checks recovery with the same EXE before migrations. An older EXE cannot be assumed to support an upgraded database. If the migration state is unknown or a downgrade is needed, restore the complete pre-upgrade system image in isolation and verify it before reconnecting clients.
+
+For an upgrade from an earlier test build, run **Windows Control Panel installer** manually on the candidate branch. Supply the previous standalone EXE's artifact ID and SHA-256 from a successful manual run in this repository. The test checks the source, digest and version before using it as the LAN installation. Leave both inputs empty for the standard smoke test.
+
 ## Установка
 
 Скачайте `CUSTOS-Monitor-Setup-<версия>-x64.exe` из текущего выпуска «Панели управления CUSTOS» в [таблице загрузок](../../README.ru.md#что-установить). Запустите его от имени администратора на Windows 10 или 11 (x64). В комплект входят Apache 2.4.72, PHP 8.5.14, MariaDB 11.8.10 и среда выполнения Visual C++. Установка работает без интернета.
+
+**До входа в Панель.** Установщик настраивает HTTP. Пароль и идентификатор сеанса передаются без шифрования TLS. Их можно перехватить. Ограничьте доступ этим компьютером или доверенной локальной сетью. Не перенаправляйте порт HTTP из интернета. По возможности включите HTTPS.
 
 1. Задайте пароль пользователя `admin`.
 2. Если к панели будут подключаться другие компьютеры, выберите доступ из локальной сети. Для локальной установки откройте http://127.0.0.1:8088. В сетевом режиме установщик использует имя компьютера и разрешает доступ из локальной подсети в профилях брандмауэра «Частная сеть» и «Домен».
@@ -26,4 +41,15 @@ Component licenses are included with their distributions. [MariaDB 11.8.10 sourc
 
 В [руководстве по «Оптимизации»](../../server/INSTALL.md#нагрузка-на-общее-хранилище) описано, как проверить нагрузку на общие хранилища и подобрать время запуска заданий.
 
-Для обновления запустите новый установщик поверх CUSTOS Monitor. Он заменит ярлык в меню «Пуск». Для совместимости сохранятся файл `Monitor.url` и прежний путь установки. База данных, ключи, настройки и подключённые машины сохраняются в `%ProgramFiles%\CUSTOS Monitor\data`. При удалении панели её службы и задание `CUSTOS Monitor maintenance` удаляются, а каталог данных остаётся. При ошибке установки посмотрите `monitor-setup.log` в папке программы.
+Перед обновлением сделайте резервную копию по инструкции ниже. Запустите новый установщик поверх CUSTOS Monitor. Он заменит ярлык в меню «Пуск». Для совместимости сохранятся файл `Monitor.url` и прежний путь установки. При удалении панели её службы и задание `CUSTOS Monitor maintenance` удаляются, а каталог данных остаётся.
+
+### Резервное копирование и восстановление в Windows
+
+1. Запланируйте перерыв в работе. Запустите Windows PowerShell от имени администратора и выполните `& "$env:ProgramFiles\CUSTOS Monitor\manage.ps1" -Action Stop`. Убедитесь, что службы `CustosMonitorWeb` и `CustosMonitorDB` остановлены, а задание `CUSTOS Monitor maintenance` отключено.
+2. Скопируйте весь каталог `%ProgramFiles%\CUSTOS Monitor\data` в защищённое хранилище с сохранением прав доступа. Храните базу данных, `settings.json`, `root.txt`, `installed`, ключи и пакеты вместе. Проверьте копию до обновления. Если может потребоваться возврат к прежней версии программы, подготовьте полный образ системы для восстановления.
+3. При сбое изучите `monitor-setup.log` в папке программы. Если до начала миграций оказался занят порт, устраните конфликт. Проверьте, что службы по-прежнему остановлены, а задание отключено. Переименуйте каталог данных после сбоя, восстановите всю копию под именем `data` и повторно запустите тот же проверенный установщик. Изменения после создания копии будут потеряны.
+4. Войдите в Панель, проверьте адрес и ограничения брандмауэра. Сверьте строку подключения, сохраняя её в секрете. Сравните машины, задания и историю резервного копирования. Убедитесь, что обслуживание снова выполняется.
+
+Автоматический тест Windows моделирует занятый порт базы до миграций на локальной и сетевой установках. Он проверяет восстановление с тем же EXE. Совместимость старого EXE с обновлённой базой не гарантирована. Если ход миграций неизвестен или нужна прежняя версия, восстановите полный образ системы до обновления в изолированной среде и проверьте его перед подключением клиентов.
+
+Для проверки перехода с прежней тестовой сборки вручную запустите **Windows Control Panel installer** в ветке кандидата. Укажите ID артефакта и SHA-256 отдельного EXE из успешного ручного запуска этого процесса в том же репозитории. Тест сверит источник, сумму и версию перед установкой в режиме локальной сети. Для обычной проверки оставьте оба поля пустыми.
