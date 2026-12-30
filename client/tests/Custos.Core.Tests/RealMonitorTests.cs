@@ -140,10 +140,16 @@ public sealed class RealMonitorTests : IDisposable
             JsonSerializer.SerializeToUtf8Bytes(new RunLogBody { LogGzB64 = RunReports.Pack(log)! }, MonitorJsonContext.Default.RunLogBody), Token);
         Assert.True(logAnswer.Status == CommandStatuses.Done, logAnswer.Message);
 
-        // A command queued on the site comes with the next heartbeat; its result goes back (A.4).
+        // A.4 sends only a command bound to the task revision seen by the operator. Old queues
+        // can still contain unversioned commands, which the Panel must cancel without rebinding.
+        string unversionedId = Guid.NewGuid().ToString();
         string commandId = Guid.NewGuid().ToString();
-        Sql(server, "INSERT INTO commands (id, agent_id, kind, payload, created_at, expires_at) VALUES "
-            + $"('{commandId}', '{agentId}', 'task.run', '{{\"task_id\": \"{task.Id}\"}}', UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 1 HOUR)");
+        Sql(server, "INSERT INTO commands (id, agent_id, kind, task_id, payload, created_at, expires_at) VALUES "
+            + $"('{unversionedId}', '{agentId}', 'task.run', '{task.Id}', JSON_OBJECT('task_id', '{task.Id}'), "
+            + "UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 1 HOUR), "
+            + $"('{commandId}', '{agentId}', 'task.run', '{task.Id}', "
+            + $"JSON_OBJECT('task_id', '{task.Id}', 'base_revision', {task.Revision.ToString(CultureInfo.InvariantCulture)}), "
+            + "UTC_TIMESTAMP(), UTC_TIMESTAMP() + INTERVAL 1 HOUR)");
         _time.Advance(TimeSpan.FromSeconds(61));
         using (var stop = CancellationTokenSource.CreateLinkedTokenSource(Token))
         {
@@ -153,7 +159,9 @@ public sealed class RealMonitorTests : IDisposable
             await loop;
         }
 
+        Assert.Equal("cancelled", Sql(server, $"SELECT status FROM commands WHERE id = '{unversionedId}'"));
         Assert.Equal(CommandKinds.TaskRun, Assert.Single(_host.Executed).Kind);
+        Assert.Equal(task.Revision, _host.Executed[0].Payload.GetProperty("base_revision").GetInt32());
         Assert.Equal(task.Id, _host.Executed[0].Payload.GetProperty("task_id").GetString());
 
         // A change made here goes 10 seconds later.
