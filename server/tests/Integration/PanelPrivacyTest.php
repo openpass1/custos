@@ -102,6 +102,40 @@ final class PanelPrivacyTest extends TestCase
         }
     }
 
+    public function testLostServerKeyDoesNotExposeRegistrationSecretOrSignAnError(): void
+    {
+        $key = $this->app->config->keysDir() . '/server.key';
+        $original = file_get_contents($key);
+        $secret = 'CanaryRegistrationSecret';
+        $this->app->settings()->set('registration_key', $secret);
+        $request = new Request('POST', '/api/v1/agent/register');
+        try {
+            foreach (['missing', 'damaged'] as $fault) {
+                if ($fault === 'missing') {
+                    unlink($key);
+                } else {
+                    file_put_contents($key, 'CanaryBadKey');
+                }
+                $response = (new App($this->app->config))->handle($request);
+                $this->assertSame(503, $response->status);
+                $this->assertSame('no-store', $response->header('Cache-Control'));
+                foreach (['X-Custos-Time', 'X-Custos-Signature', 'X-Custos-Registration-Mac'] as $header) {
+                    $this->assertNull($response->header($header));
+                }
+                $this->assertStringContainsString('Server key is ' . $fault, $this->log());
+                $this->assertStringNotContainsString('Canary', $this->log() . $response->content());
+                $this->assertStringNotContainsString($key, $this->log() . $response->content());
+            }
+        } finally {
+            file_put_contents($key, $original);
+        }
+        // With the original key restored, even a malformed registration request gets a signed error again.
+        $reply = (new App($this->app->config))->handle($request);
+        $this->assertSame(400, $reply->status);
+        $this->assertNotEmpty($reply->header('X-Custos-Signature'));
+        $this->assertNotEmpty($reply->header('X-Custos-Registration-Mac'));
+    }
+
     public function testNotificationSecretsDoNotEnterTheFormAuditOrDeliveryDiagnostics(): void
     {
         $this->login();

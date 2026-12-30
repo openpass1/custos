@@ -34,6 +34,9 @@ final class Log
     /** Messages, previous exceptions and trace arguments may contain credentials, SQL or a complete request URL. */
     public static function diagnostic(\Throwable $error): string
     {
+        if ($error instanceof ServerKeyError) {
+            return $error->getMessage();
+        }
         $type = get_debug_type($error);
         if ($error instanceof \PDOException && preg_match('/^[0-9A-Z]{5}$/D', (string) $error->getCode())) {
             $type .= ' SQLSTATE[' . $error->getCode() . ']';

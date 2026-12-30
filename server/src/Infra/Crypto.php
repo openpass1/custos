@@ -86,12 +86,12 @@ final class Crypto
         return openssl_verify($data, $signature, $publicKey, OPENSSL_ALGO_SHA256) === 1;
     }
 
-    public static function hmac(string $data, string $key): string
+    public static function hmac(string $data, #[\SensitiveParameter] string $key): string
     {
         return base64_encode(hash_hmac('sha256', $data, $key, true));
     }
 
-    public static function hmacValid(string $data, string $key, string $macBase64): bool
+    public static function hmacValid(string $data, #[\SensitiveParameter] string $key, string $macBase64): bool
     {
         return hash_equals(self::hmac($data, $key), $macBase64);
     }

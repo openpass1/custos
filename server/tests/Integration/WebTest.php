@@ -154,6 +154,24 @@ final class WebTest extends TestCase
         // The site address from the config, "#" and the registration code (A.3).
         $this->assertMatchesRegularExpression('~Connection string:\s+http://custos\.test#([A-Z2-7]{5}-){4}[A-Z2-7]{5}#[0-9A-F-]{19}\n~', $output);
 
+        $key = TestEnv::dir() . '/keys/server.key';
+        $pub = file_get_contents(TestEnv::dir() . '/keys/server.pub');
+        rename($key, $key . '.bak');
+        try {
+            [$code, $output] = self::php(['bin/install.php']);
+            $this->assertNotSame(0, $code);
+            $this->assertStringContainsString('RECOVERY', $output);
+            $this->assertFileDoesNotExist($key);
+            $this->assertSame($pub, file_get_contents(TestEnv::dir() . '/keys/server.pub'));
+            [$code, $output] = self::php(['bin/install.php', '--replace-lost-key']);
+            $this->assertSame(0, $code);
+            $this->assertFileExists($key);
+            $this->assertNotSame($pub, file_get_contents(TestEnv::dir() . '/keys/server.pub'));
+        } finally {
+            @unlink($key);
+            rename($key . '.bak', $key);
+            file_put_contents(TestEnv::dir() . '/keys/server.pub', $pub);
+        }
         [$code, $output] = self::php(['bin/install.php', '--language=ru']);
         $this->assertSame(0, $code, 'install.php can run again: ' . $output);
         $this->assertStringContainsString('Users already exist', $output);
