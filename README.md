@@ -11,10 +11,8 @@ Backup agents for Windows, macOS and Linux with the self-hosted CUSTOS Control P
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 > **CUSTOS 2.0 is in development.** Some features in this branch are still unavailable in stable releases.
-> For 1.x, use the [published packages](https://github.com/openpass1/custos/releases)
-> and the guides for [Windows x64 1.7.5](https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.md#windows),
-> [macOS and Linux 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md)
-> and [Monitor 1.5.6](https://github.com/openpass1/custos/blob/server-v1.5.6/server/INSTALL.en.md).
+> Choose your platform in the [stable releases table](#choose-what-to-install)
+> and follow the guide next to the version number.
 > Only install test packages numbered 1.99.x in isolated environments.
 
 The agents make backups on each machine. In the panel you can change schedules, start tasks and investigate
@@ -38,15 +36,15 @@ One task can write to several destinations in the same run.
 
 ## Choose what to install
 
-| Component | Runs on | Stable release | Guide |
+| Component | Runs on | Stable release and guide | 2.0 branch documentation |
 |---|---|---|---|
-| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | <!-- release:windows-x64 -->[1.7.5](https://github.com/openpass1/custos/releases/tag/client-v1.7.5)<!-- /release --> · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
-| Windows Legacy | Windows 7 SP1 and 8.1 (32-bit build) | <!-- release:windows-legacy -->[1.1.4](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.4)<!-- /release --> · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
-| macOS agent | macOS 15+ (Apple silicon or Intel) | <!-- release:macos-universal -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4)<!-- /release --> · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
-| Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 or Rocky Linux 9. See the guide for architectures. | <!-- release:linux-desktop -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4)<!-- /release --> · `.deb` / `.rpm` | [Linux Desktop](client/linux/desktop/README.md) |
-| Headless Linux agent | Ubuntu 22.04+, Debian 12+ and compatible Linux servers with systemd (x64 or ARM64) | <!-- release:linux-headless -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4)<!-- /release --> · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
-| CUSTOS Monitor for Linux | nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | <!-- release:monitor-linux -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7)<!-- /release --> · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
-| CUSTOS Monitor for Windows | Windows 10 and 11 (x64) | <!-- release:monitor-windows -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7)<!-- /release --> · `CUSTOS-Monitor-Setup-<version>-x64.exe` | [Offline installer](packaging/windows-monitor/README.md) |
+| Windows agent | Windows 10 and 11, Windows Server 2019, 2022 and 2025 (x64) | <!-- release:windows-x64 -->[1.7.5](https://github.com/openpass1/custos/releases/tag/client-v1.7.5) · [Guide](https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.md#windows)<!-- /release --> · `CUSTOS-Setup-<version>.exe` | [Windows](client/README.md#windows) |
+| Windows Legacy | Windows 7 SP1 and 8.1 (32-bit build) | <!-- release:windows-legacy -->[1.1.4](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.4) · [Guide](https://github.com/openpass1/custos/blob/client-legacy-v1.1.4/client/README.md#edition-for-windows-7-and-81)<!-- /release --> · `CUSTOS-Legacy-Setup-<version>.exe` | [Legacy edition](client/README.md#edition-for-windows-7-and-81) |
+| macOS agent | macOS 15+ (Apple silicon or Intel) | <!-- release:macos-universal -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4) · [Guide](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#macos)<!-- /release --> · `Custos-<version>.pkg` | [macOS](client/README.md#macos) |
+| Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 or Rocky Linux 9. See the guide for architectures. | <!-- release:linux-desktop -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4) · [Guide](https://github.com/openpass1/custos/blob/client-v1.7.4/client/linux/desktop/README.md)<!-- /release --> · `.deb` / `.rpm` | [Linux Desktop](client/linux/desktop/README.md) |
+| Headless Linux agent | Ubuntu 22.04+, Debian 12+ and compatible Linux servers with systemd (x64 or ARM64) | <!-- release:linux-headless -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4) · [Guide](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.md#custos-for-linux)<!-- /release --> · `custos-linux-x64.tar.gz` or `custos-linux-arm64.tar.gz` | [Linux agent](client/README.md#custos-for-linux) |
+| CUSTOS Monitor for Linux | nginx, PHP 8.3+, MariaDB 10.11+ or MySQL 8.0+ | <!-- release:monitor-linux -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7) · [Guide](https://github.com/openpass1/custos/blob/server-v1.5.7/server/INSTALL.en.md)<!-- /release --> · `custos-server-<version>.zip` | [Install and update](server/INSTALL.en.md) |
+| CUSTOS Monitor for Windows | Windows 10 and 11 (x64) | <!-- release:monitor-windows -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7) · [Guide](https://github.com/openpass1/custos/blob/server-v1.5.7/packaging/windows-monitor/README.md)<!-- /release --> · `CUSTOS-Monitor-Setup-<version>-x64.exe` | [Offline installer](packaging/windows-monitor/README.md) |
 
 Standard clients ship with .NET 11. Their x64 builds require **x86-64-v2**, including SSE4.2 and POPCNT.
 On an older Windows PC you can choose the separate Windows Legacy installer.
