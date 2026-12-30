@@ -12,7 +12,7 @@ How to write it:
 
 `.github/release-notes.sh` prints the text of a release and checks these rules; CI runs it on every change.
 
-## 2.0.1
+## 2.0.2
 
 ### Improved
 - See known omissions separately from successful integrity checks when reviewing backups and recovering files.
