@@ -7,9 +7,9 @@
 
   <ItemGroup>
     <!-- Logging: Apache-2.0 -->
-    <PackageVersion Include="Serilog" Version="4.4.1" />
+    <PackageVersion Include="Serilog" Version="4.4.2" />
     <PackageVersion Include="Serilog.Sinks.Console" Version="6.1.1" />
-    <PackageVersion Include="Serilog.Sinks.EventLog" Version="4.0.0" />
+    <PackageVersion Include="Serilog.Sinks.EventLog" Version="5.0.0" />
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <!-- ZIP archives (streaming, AES-256): MIT -->
     <PackageVersion Include="SharpZipLib" Version="1.4.2" />
