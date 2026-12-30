@@ -832,9 +832,19 @@ internal static class Program
         }
 
         dialog.SetItems[1].On = true;
+        dialog.ShowStatusAsync(new() { Result = new() { Status = RunStatuses.Success, FilesSkipped = 2 } }).GetAwaiter().GetResult();
+        string counts = Strings.Format(Strings.RestoreResultText, Words.Status(RunStatuses.Success), "0", "2", "0");
+        if (!dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && !item.IsError && !item.IsCaution
+            && item.Text.Contains(counts, StringComparison.Ordinal)
+            && item.Text.Contains(Core.Messages.RestoreSkippedCheck, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException("A successful restore that skipped every file must show the counts and the check for existing files.");
+        }
+
         dialog.ShowStatusAsync(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, Warnings = 1 } }).GetAwaiter().GetResult();
         if (!dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.IsCaution
-            && item.Text.Contains(Core.Messages.RestoreSetIncomplete, StringComparison.Ordinal)))
+            && item.Text.Contains(Core.Messages.RestoreSetIncomplete, StringComparison.Ordinal)
+            && !item.Text.Contains(Core.Messages.RestoreSkippedCheck, StringComparison.Ordinal)))
         {
             throw new InvalidOperationException("The final warning must come from the restored set, even after a selection change.");
         }

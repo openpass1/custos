@@ -659,8 +659,9 @@ public sealed class DialogTests
         Assert.DoesNotContain(Strings.RestoreSkipDumps, prompt, StringComparison.Ordinal);
         Assert.Contains(Strings.Format(Strings.RestoreConfirmOriginalOverwrite, "Partial"), prompt, StringComparison.Ordinal);
 
-        form.ShowStatus(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, Warnings = 1 } });
+        form.ShowStatus(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, FilesSkipped = 2, Warnings = 1 } });
         Assert.True(Sta.ShowsPart(form, Core.Messages.RestoreSetIncomplete));
+        Assert.True(Sta.ShowsPart(form, Core.Messages.RestoreSkippedCheck));
         Assert.True(Sta.ShowsPart(form, Strings.Format(Strings.HistoryWarnings, "1")));
     });
 

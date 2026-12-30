@@ -450,6 +450,10 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             IncompleteSource(result, Messages.RestoreSetIncomplete);
         }
         result.Status = result.FilesFailed > 0 ? RunStatuses.Error : result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
+        if (result.FilesSkipped > 0)
+        {
+            _log.Write(RunLogLevel.Info, Messages.RestoreSkippedCheck);
+        }
         _log.Write(result.FilesFailed > 0 ? RunLogLevel.Error : RunLogLevel.Info, Messages.Format(Messages.RestoreFinished,
             result.FilesRestored, Sizes.Format(result.Bytes), result.FilesSkipped, result.FilesFailed));
         return result;

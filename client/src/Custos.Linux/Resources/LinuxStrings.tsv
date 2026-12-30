@@ -71,6 +71,7 @@ CliTestChecked	Checked at {0}	Проверено {0}
 CliTestUnresolved	Paths that cannot be shortened: {0}.	Путей, которые не удаётся сократить: {0}.
 CliTestCanShorten	Paths this task can shorten automatically: {0}.	Путей, которые это задание может сократить автоматически: {0}.
 CliTestReport	Full report: {0}	Полный отчёт: {0}
+CliTestRestore	After the first backup, list the available dates as an administrator.\n  custos restore list --task {0}\nFor a trial restore, replace RUN_ID with the selected ID and EMPTY_FOLDER with the absolute path to a separate empty folder. If the set is listed more than once, add --destination DEST_ID.\n  custos restore start --task {0} --set RUN_ID --to EMPTY_FOLDER --existing skip	После первой копии посмотрите доступные даты от имени администратора.\n  custos restore list --task {0}\nДля пробного восстановления замените RUN_ID на выбранный ID, а EMPTY_FOLDER на полный путь к отдельной пустой папке. Если набор есть в нескольких местах, добавьте --destination DEST_ID.\n  custos restore start --task {0} --set RUN_ID --to EMPTY_FOLDER --existing skip
 CliQueued	Queued.	Поставлено в очередь.
 CliNothingQueued	No tasks were added to the queue. Check enabled tasks and current runs with custos status.	В очередь не добавлено ни одного задания. Проверьте включённые задания и текущие запуски командой custos status.
 CliNothingToStop	Nothing to stop. Check current runs with custos status.	Останавливать нечего. Проверьте текущие запуски командой custos status.

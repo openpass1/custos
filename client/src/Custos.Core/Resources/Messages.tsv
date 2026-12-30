@@ -5,6 +5,7 @@ RunStarted	Task «{0}» started: {1} backup, {2}.	Задание «{0}» нач�
 RunFinished	Task «{0}» finished: {1}. Files copied: {2}, {3}, in {4}.	Задание «{0}» завершено: {1}. Скопировано файлов: {2}, {3}, за {4}.
 RunAborted	The run was stopped.	Задание прервано.
 MixedCaptureScope	File and database checks do not prove a common point in time. Pause application writes for a consistent backup and verify restored records against their attachments.	Файлы и базы проверяются отдельно. Для согласованной копии приостановите запись в приложение. После восстановления сверьте записи с вложениями.
+MixedCaptureResult	Files and databases may reflect different points in time. For a trial restore, use a separate empty folder and check records in a test database against their attachments.	Файлы и базы данных могли быть скопированы в разное время. Для пробного восстановления выберите отдельную пустую папку и сверьте записи в тестовой базе с вложениями.
 MixedSourceChanged	Files changed during the database and file backup. No new set was published. Pause writes to the application and retry.	Во время копирования базы и файлов изменился источник. Новый набор не опубликован. Приостановите запись в приложение и повторите копирование.
 NothingChanged	No file has changed since the last backup, so no new set was made.	С прошлой копии файлы не менялись, новый набор не создан.
 MirrorNeedsPlainFiles	A mirror keeps plain files: switch compression off for this task.	Зеркало хранит обычные файлы: выключите сжатие для этого задания.
@@ -319,6 +320,7 @@ RestorePathLink	The mapped path passes through a link or junction at {0}.	Пут
 RestoreNeedsMountedPath	Mount {0} and select its local mount point as the restore folder.	Смонтируйте {0} и выберите локальную точку монтирования как папку восстановления.
 RestoreNoPlace	{0}: no source of the set fits this path; restore it into a folder instead.	{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.
 RestoreSkipped	Skipped, already there: {0}	Пропущен, уже есть: {0}
+RestoreSkippedCheck	Skipped files were not restored from this backup. For a full check, repeat the restore in a new empty folder.	Пропущенные файлы не восстановлены из этой копии. Для полной проверки повторите восстановление в новую пустую папку.
 RestoreFileFailed	Not restored: {0}: {1}	Не восстановлен {0}: {1}
 RestoreFileDone	Restored {0} ({1})	Восстановлен {0} ({1})
 RestoreFinished	Restore finished: {0} files restored ({1}), {2} skipped, {3} failed.	Восстановление завершено: восстановлено файлов {0} ({1}), пропущено {2}, с ошибкой {3}.

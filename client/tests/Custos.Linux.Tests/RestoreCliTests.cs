@@ -46,15 +46,29 @@ public sealed class RestoreCliTests(ServiceFixture service)
         string target = TestPlace.NewFolder("cli-restored");
         Assert.Equal(1, await Commands.RunAsync(["restore", "start", "--task", task.Id, "--set", run.RunId, "--to", target]));
         Assert.Empty(Directory.GetFileSystemEntries(target));
-        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--task", task.Id, "--set", run.RunId,
-            "--destination", task.Destinations[1].Id, "--to", target]));
-        Assert.Equal(0, await Commands.RunAsync(["restore", "status"]));
+        var token = TestContext.Current.CancellationToken;
+        string[] start = ["restore", "start", "--task", task.Id, "--set", run.RunId,
+            "--destination", task.Destinations[1].Id, "--to", target];
+        string first = await CliProcess.RunAsync(0, start, cancellationToken: token);
+        Assert.DoesNotContain(Messages.RestoreSkippedCheck, first, StringComparison.Ordinal);
         Assert.Equal(1, await Commands.RunAsync(["restore", "stop"]));
         foreach (string name in ServiceTests.Files)
         {
             string found = Assert.Single(Directory.GetFiles(target, Path.GetFileName(name), SearchOption.AllDirectories));
             Assert.Equal(ServiceTests.Content(name), File.ReadAllText(found));
         }
+
+        string edited = Assert.Single(Directory.GetFiles(target, "a.txt", SearchOption.AllDirectories));
+        File.WriteAllText(edited, "edited after restore");
+        string repeated = await CliProcess.RunAsync(0, start, cancellationToken: token);
+        string status = await CliProcess.RunAsync(0, ["restore", "status"], cancellationToken: token);
+        string counts = LinuxStrings.Format(LinuxStrings.CliRestoreResult, Messages.StatusSuccess, 0, ServiceTests.Files.Length, 0, 0);
+        foreach (string output in new[] { repeated, status })
+        {
+            Assert.Contains(counts, output, StringComparison.Ordinal);
+            Assert.Contains(Messages.RestoreSkippedCheck, output, StringComparison.Ordinal);
+        }
+        Assert.Equal("edited after restore", File.ReadAllText(edited));
     }
 
     [Fact]
