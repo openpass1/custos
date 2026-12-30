@@ -65,15 +65,22 @@ final class Tasks
         );
     }
 
+    /** @return array{?array, ?array} Latest attempt and latest non-aborted result, shared with incident handling. */
+    public static function latestAttemptAndResult(Db $db, string $agentId, string $taskId): array
+    {
+        $last = self::latestRun($db, $agentId, $taskId, 'run');
+        $result = ($last['status'] ?? null) === 'aborted'
+            ? self::latestRun($db, $agentId, $taskId, 'result') : $last;
+        return [$last, $result];
+    }
+
     /**
      * Recomputes the cached run data of a task: the last run, the last successful run, the latest result that was not
      * aborted (for warning/ok, 6.6) and whether the latest successful run is an anomaly (6.5).
      */
     public function refreshRunCache(string $agentId, string $taskId): void
     {
-        $last = self::latestRun($this->db, $agentId, $taskId, 'run');
-        $result = ($last['status'] ?? null) === 'aborted'
-            ? self::latestRun($this->db, $agentId, $taskId, 'result') : $last;
+        [$last, $result] = self::latestAttemptAndResult($this->db, $agentId, $taskId);
         $success = self::latestRun($this->db, $agentId, $taskId, 'success');
         $this->db->exec(
             'UPDATE tasks SET last_run_id = ?, last_run_status = ?, last_run_at = ?, last_run_finished_at = ?,

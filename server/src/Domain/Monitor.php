@@ -138,7 +138,8 @@ final class Monitor
         }
         // Reports can arrive out of order after an offline period. An older result must neither reopen
         // an error resolved by a later copy nor clear a more recent failure. Aborts do not count.
-        $latest = Tasks::latestRun($this->db, $run['agent_id'], $run['task_id'], 'result')['id'] ?? null;
+        [, $result] = Tasks::latestAttemptAndResult($this->db, $run['agent_id'], $run['task_id']);
+        $latest = $result['id'] ?? null;
         if ($run['status'] === 'error' && $latest === $runId) {
             $this->openProblem($run['agent_id'], $run['task_id'], 'error', $now, runId: $run['id'], message: self::firstLine($run['error_message']));
             return;
