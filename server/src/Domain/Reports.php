@@ -275,17 +275,24 @@ final class Reports
                     continue;
                 }
                 $location = $dest !== null ? StorageLocation::inventoryKey($dest) : null;
-                // Older inventories can recheck the bytes without knowing what the manifest omitted.
-                // Keep only a negative finding, and only for the same set at the same configured place.
-                $incomplete = [];
-                if ($location !== null && in_array(null, array_column($d['sets'], 6), true)) {
+                // A newer manifest claim can replace an A.8 omission, but cannot retract an A.5 failure.
+                // Read the current rows under lock, including evidence saved concurrently by cleanup.
+                $incomplete = $failed = [];
+                if ($location !== null && $d['sets'] !== []) {
                     foreach ($this->db->all(
-                        'SELECT name, set_type, set_time, bytes FROM storage_sets
+                        'SELECT name, set_type, set_time, bytes, incomplete, report_failed FROM storage_sets
                          WHERE agent_id = ? AND task_id = ? AND destination_id = ? AND location_key = ?
-                         AND incomplete = 1 AND set_time IS NOT NULL AND set_type IS NOT NULL AND bytes IS NOT NULL',
+                         AND (incomplete = 1 OR report_failed = 1)
+                         AND set_time IS NOT NULL AND set_type IS NOT NULL AND bytes IS NOT NULL FOR UPDATE',
                         [$agentId, $taskId, $d['destination_id'], $location]
                     ) as $old) {
-                        $incomplete[serialize([$old['name'], $old['set_type'], $old['set_time'], (int) $old['bytes']])] = true;
+                        $key = serialize([$old['name'], $old['set_type'], $old['set_time'], (int) $old['bytes']]);
+                        if ($old['incomplete']) {
+                            $incomplete[$key] = true;
+                        }
+                        if ($old['report_failed']) {
+                            $failed[$key] = true;
+                        }
                     }
                 }
                 $this->db->exec(
@@ -298,14 +305,14 @@ final class Reports
                     [$agentId, $d['task_id'], $d['destination_id']]
                 );
                 foreach ($d['sets'] as $set) {
-                    if ($set[6] === null && $incomplete !== []) {
-                        $set[6] = $incomplete[serialize([$set[0], $set[1], $set[2], $set[3]])] ?? null;
-                    }
+                    $key = serialize([$set[0], $set[1], $set[2], $set[3]]);
+                    $set[6] ??= $incomplete[$key] ?? null;
                     $this->db->exec(
-                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, incomplete, updated_at, location_key)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, incomplete, updated_at, location_key, report_failed)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         [$agentId, $d['task_id'], $d['destination_id'], $set[0], $set[1], $set[2], $set[3], $set[4],
-                         $set[5] === null ? null : (int) $set[5], $set[6] === null ? null : (int) $set[6], $now, $location]
+                         $set[5] === null ? null : (int) $set[5], $set[6] === null ? null : (int) $set[6], $now, $location,
+                         isset($failed[$key]) ? 1 : null]
                     );
                 }
             }

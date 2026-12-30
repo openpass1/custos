@@ -38,6 +38,7 @@ How to write it:
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ### Fixed
+- Keep failed writes and database exports visible on matching backup sets after the detailed run reports expire.
 - Refresh task results and backup sizes from retained reports when upgrading the Control Panel again after a rollback.
 - Keep the latest task result and size in Zabbix after history expires. Hide links to expired reports in the Panel.
 - Keep queued templates for a compatible agent when cloud storage or path shortening support changes before delivery.

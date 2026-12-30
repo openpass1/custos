@@ -59,7 +59,7 @@ final class Storage
     {
         $failedDump = Reports::DUMP_FAILED_SQL;
         return <<<SQL
-            SELECT s.*, (COALESCE(s.incomplete, 0) = 1 OR EXISTS (
+            SELECT s.*, (COALESCE(s.incomplete, 0) = 1 OR COALESCE(s.report_failed, 0) = 1 OR EXISTS (
                 SELECT 1 FROM runs r JOIN run_destinations d ON d.run_id = r.id
                 WHERE r.agent_id = s.agent_id AND r.task_id = s.task_id AND r.started_at = s.set_time
                   AND d.destination_id = s.destination_id AND d.set_name = s.name
