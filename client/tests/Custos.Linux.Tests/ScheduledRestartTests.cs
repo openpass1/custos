@@ -270,6 +270,105 @@ public sealed class ScheduledRestartTests
         }
     }
 
+    [Fact]
+    public async Task A_failed_monthly_start_survives_restart_and_runs_once_after_the_database_recovers()
+    {
+        Assert.SkipWhen(TestPlace.Installed, "Requires private service data.");
+        Assert.Equal(Path.Combine(TestPlace.Data, "db", "custos.db"), DataFolders.DatabaseFile);
+        var token = TestContext.Current.CancellationToken;
+        var config = new ConfigStore(DataFolders.Config, new KeyFileProtector());
+        config.Load();
+        var db = new AgentDatabase(DataFolders.DatabaseFile);
+        var due = new DateTimeOffset(DateTime.Now.Date.AddHours(12));
+        var clock = new Clock(due);
+        var monthly = SaveMonthly(config, "failed-start", due, TaskDefinition.PriorityLimit);
+        var pending = ScheduledRun.For(monthly, RunTriggers.Schedule, due, due);
+        ScheduledRun? neighbour = null;
+
+        async Task WithAgent(ILogger<AgentService> logger, Func<AgentService, Task> test)
+        {
+            using var service = StartWith(logger, clock);
+            await service.StartAsync(token);
+            try
+            {
+                await service.Ready.WaitAsync(TimeSpan.FromSeconds(60), token);
+                await test(service);
+            }
+            finally
+            {
+                await service.StopAsync(CancellationToken.None);
+            }
+        }
+
+        void CheckPending()
+        {
+            Assert.Contains(pending, db.PendingScheduledRuns());
+            Assert.Equal(due, db.GetLastSlot(monthly.Id));
+            Assert.Empty(db.GetHistory(monthly.Id, 1));
+        }
+
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DataFolders.DatabaseFile, Pooling = false }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        // The start transaction has already deleted the pending row when this write fails.
+        command.CommandText = $"""
+            CREATE TRIGGER reject_monthly_start BEFORE INSERT ON runs
+            WHEN NEW.task_id = '{Guid.Parse(monthly.Id)}' AND NEW.status IS NULL
+            BEGIN SELECT RAISE(ABORT, 'monthly start unavailable'); END;
+            """;
+        command.ExecuteNonQuery();
+        try
+        {
+            Assert.True(db.QueueScheduledRun(pending));
+            var first = new StartFailureLog();
+            await WithAgent(first, _ => Waiting.Until(() => first.Failures > 0, "first failed monthly start"));
+            CheckPending();
+
+            // Both slots are ready when the replacement service starts. The lower priority one
+            // must start between the first failure and the next retry, with the trigger still active.
+            config.Load();
+            var other = SaveMonthly(config, "neighbour", due, TaskDefinition.PriorityLimit - 1);
+            neighbour = ScheduledRun.For(other, RunTriggers.Schedule, due, due);
+            Assert.True(db.QueueScheduledRun(neighbour));
+            var restarted = new StartFailureLog(other.Name);
+            await WithAgent(restarted, async service =>
+            {
+                await Waiting.Until(() => db.GetHistory(other.Id, 1).SingleOrDefault()?.Status == RunStatuses.Success, "neighbouring backup");
+                Assert.Equal(1, restarted.FailuresAtOtherStart);
+                Assert.Contains(service.GetSnapshot().Queue, q => q.TaskId == monthly.Id && q.ScheduledFor == due);
+                CheckPending();
+                command.CommandText = "DROP TRIGGER reject_monthly_start";
+                command.ExecuteNonQuery();
+                await Waiting.Until(() => db.GetHistory(monthly.Id, 1).SingleOrDefault()?.Status == RunStatuses.Success, "monthly retry");
+            });
+
+            // A lower priority manual run lets the restarted runner process any spurious replay first.
+            await WithAgent(NullLogger<AgentService>.Instance, async service =>
+            {
+                Assert.True(service.RunTask(new TaskRequest { TaskId = other.Id }, "test").Ok);
+                await Waiting.Until(() => db.GetHistory(other.Id, 3).Any(r => r.Trigger == RunTriggers.Manual
+                    && r.Status == RunStatuses.Success), "restart after retry");
+            });
+            Assert.Single(db.GetHistory(other.Id, 3), r => r.Trigger == RunTriggers.Schedule);
+            Assert.DoesNotContain(db.PendingScheduledRuns(), slot => slot.TaskId == monthly.Id || slot.TaskId == other.Id);
+            Assert.Equal(due, db.GetLastSlot(monthly.Id));
+            var run = Assert.Single(db.GetHistory(monthly.Id, 2));
+            Assert.Equal(RunStatuses.Success, run.Status);
+            Assert.Equal(RunTriggers.Schedule, run.Trigger);
+            Assert.Equal(due, run.ScheduledFor);
+        }
+        finally
+        {
+            command.CommandText = "DROP TRIGGER IF EXISTS reject_monthly_start";
+            command.ExecuteNonQuery();
+            db.CancelScheduledRun(pending);
+            if (neighbour is not null)
+            {
+                db.CancelScheduledRun(neighbour);
+            }
+        }
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -403,6 +502,28 @@ public sealed class ScheduledRestartTests
 
     private static AgentService StartWith(ILogger<AgentService> logger, TimeProvider? clock = null) =>
         new(new ServiceInfo(RunMode.Console), new AgentEvents(), logger) { ScheduleClock = clock ?? TimeProvider.System };
+
+    private sealed class StartFailureLog(string? other = null) : ILogger<AgentService>
+    {
+        private int _failures;
+        private int _atOtherStart;
+        public int Failures => Volatile.Read(ref _failures);
+        public int FailuresAtOtherStart => Volatile.Read(ref _atOtherStart);
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => true;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            if (exception is SqliteException ex && ex.Message.Contains("monthly start unavailable", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref _failures);
+            }
+            else if (other is not null && eventId.Id == CustosEventIds.TaskStarted && formatter(state, exception).Contains(other, StringComparison.Ordinal))
+            {
+                Volatile.Write(ref _atOtherStart, Failures);
+            }
+        }
+    }
 
     // Hold the runner after it records the first start. The real scheduler, database and shutdown still run.
     private sealed class HoldFirstRun(CancellationToken token) : ILogger<AgentService>
