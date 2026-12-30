@@ -17,6 +17,11 @@ use Custos\Infra\Time;
 final class Templates
 {
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
+    // The link is written when queuing. Only an exact command match or its retained result proves success.
+    // A command for a different task or machine must not expose its result or revive an older success.
+    private const LINK_MATCH = "c.agent_id = l.agent_id AND c.task_id = l.task_id AND c.kind = 'task.upsert'";
+    private const LINK_STATUS = "CASE WHEN " . self::LINK_MATCH . " THEN c.status
+        WHEN c.id IS NULL AND l.command_id IS NOT NULL THEN CASE l.command_done WHEN 1 THEN 'done' WHEN 0 THEN 'failed' END END";
     public const STALE = 'templates.error.stale';
     public const MISSING_PASSWORD = 'templates.preview.password_missing';
 
@@ -24,13 +29,15 @@ final class Templates
     {
     }
 
-    /** All templates with the number of machines they were applied to and how many of those have an older revision. */
+    /** Count recipients, requests for an older revision and requests without confirmed success separately. */
     public function all(): array
     {
         return $this->db->all(
-            'SELECT t.*, COUNT(l.agent_id) AS machines, COALESCE(SUM(l.template_revision < t.revision), 0) AS outdated
+            "SELECT t.*, COUNT(l.agent_id) AS machines, COALESCE(SUM(l.template_revision < t.revision), 0) AS outdated,
+                    COUNT(l.agent_id) - COALESCE(SUM((" . self::LINK_STATUS . ") = 'done'), 0) AS unconfirmed
              FROM templates t LEFT JOIN template_links l ON l.template_id = t.id
-             GROUP BY t.id ORDER BY t.name'
+             LEFT JOIN commands c ON c.id = l.command_id
+             GROUP BY t.id ORDER BY t.name"
         );
     }
 
@@ -154,26 +161,31 @@ final class Templates
         return ['task' => self::mapCredentials($copy, fn($id) => $map[$id] ?? null), 'credentials' => $credentials];
     }
 
-    /** Machines the template was applied to, with the state of their task. */
+    /** The latest distribution requested for each machine, including queued or failed attempts. */
     public function links(int $templateId): array
     {
         return $this->db->all(
             "SELECT l.*, a.hostname, a.display_name, a.status AS agent_status, t.name AS task_name, t.deleted AS task_deleted,
-                    c.status AS command_status, c.result_message
+                    (t.id IS NOT NULL OR (" . self::LINK_MATCH . " AND (c.status = 'done'
+                        OR (c.status IN ('queued', 'delivered') AND c.expires_at > ?)))) AS has_task_page,
+                    " . self::LINK_STATUS . " AS command_status,
+                    CASE WHEN " . self::LINK_MATCH . " THEN c.result_message END AS result_message
              FROM template_links l
              JOIN agents a ON a.id = l.agent_id
              LEFT JOIN tasks t ON t.agent_id = l.agent_id AND t.id = l.task_id
-             LEFT JOIN commands c ON c.id = l.command_id AND c.agent_id = l.agent_id AND c.task_id = l.task_id AND c.kind = 'task.upsert'
+             LEFT JOIN commands c ON c.id = l.command_id
              WHERE l.template_id = ? ORDER BY COALESCE(a.display_name, a.hostname)",
-            [$templateId]
+            [Time::now(), $templateId]
         );
     }
 
-    /** The template whose task this is, if any: [id, name, revision, template_revision]. */
+    /** Last requested template revision and the outcome of that request, if known. */
     public function linkOf(string $agentId, string $taskId): ?array
     {
         return $this->db->one(
-            'SELECT t.id, t.name, t.revision, l.template_revision FROM template_links l JOIN templates t ON t.id = l.template_id
+            'SELECT t.id, t.name, t.revision, l.template_revision, ' . self::LINK_STATUS . ' AS command_status
+             FROM template_links l JOIN templates t ON t.id = l.template_id
+             LEFT JOIN commands c ON c.id = l.command_id
              WHERE l.agent_id = ? AND l.task_id = ?',
             [$agentId, $taskId]
         );
@@ -436,11 +448,8 @@ final class Templates
                 $error = ['key' => $reason, 'params' => []];
             } elseif (($reason = TaskForm::editError($template['task'], $agent['edition'] ?? '')) !== null) {
                 $error = ['key' => $reason, 'params' => []];
-            } elseif (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($template['task']) !== []) {
-                $error = ['key' => 'templates.apply.cloud_' . $edition, 'params' => []];
-            } elseif (!empty($template['task']['layout']['shorten_incompatible_paths']) && TaskForm::canShortenPaths($template['task'])
-                && !TaskForm::supportsPathShortening($agent)) {
-                $error = ['key' => 'templates.apply.path_shortening_unsupported', 'params' => []];
+            } elseif (($reason = self::destinationError($template['task'], $agent)) !== null) {
+                $error = ['key' => $reason, 'params' => []];
             } else {
                 $task = self::machineTask($template, $namespace);
                 $existing = TaskEdits::credentials($agent);
@@ -524,6 +533,19 @@ final class Templates
              ORDER BY id FOR UPDATE",
             [$agentId, $taskId, $replaceable ?? '', Time::now(), (int) ($target['revision'] ?? 0)]
         );
+    }
+
+    /** Check the same destination features when reviewing the template and delivering the approved task. */
+    public static function destinationError(array $task, array $agent): ?string
+    {
+        if (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($task) !== []) {
+            return 'templates.apply.cloud_' . $edition;
+        }
+        if (!empty($task['layout']['shorten_incompatible_paths']) && TaskForm::canShortenPaths($task)
+            && !TaskForm::supportsPathShortening($agent)) {
+            return 'templates.apply.path_shortening_unsupported';
+        }
+        return null;
     }
 
     /** Exact label from the A.6 snapshot. Only an authenticated cloud connection can be selected. */

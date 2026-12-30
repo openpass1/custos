@@ -5,6 +5,7 @@
 use Custos\Domain\Agents;
 
 $outdated = count(array_filter($links, fn($l) => (int) $l['template_revision'] < (int) $tpl['revision']));
+$unconfirmed = count(array_filter($links, fn($l) => $l['command_status'] !== 'done'));
 $nameCounts = array_count_values(array_map(Agents::name(...), $agents));
 ?>
 <p class="crumbs"><a href="<?= e(url('/templates')) ?>"><?= e(t('templates.title')) ?></a></p>
@@ -64,7 +65,8 @@ $nameCounts = array_count_values(array_map(Agents::name(...), $agents));
 <?php /* Live part: whether the agents took the template shows up by itself (app.js). */ ?>
 <section class="panel" data-part="machines">
     <h2><?= e(t('templates.machines')) ?>
-        <?php if ($outdated > 0): ?><?= badge('warning', t('templates.outdated', ['n' => $outdated])) ?><?php endif ?></h2>
+        <?php if ($outdated > 0): ?><?= badge('warning', t('templates.outdated', ['n' => $outdated])) ?><?php endif ?>
+        <?php if ($unconfirmed > 0): ?><?= badge('warning', t('templates.unconfirmed', ['n' => $unconfirmed])) ?><?php endif ?></h2>
     <?php if ($links === []): ?>
         <p class="empty"><?= e(t('templates.machines.none')) ?></p>
     <?php else: ?>
@@ -74,11 +76,12 @@ $nameCounts = array_count_values(array_map(Agents::name(...), $agents));
                 <tbody>
                 <?php foreach ($links as $l): ?>
                     <tr>
-                        <td><a href="<?= e(url('/agents/' . $l['agent_id'] . '/tasks/' . $l['task_id'])) ?>"><?= e(Agents::name($l)) ?></a>
+                        <td><a href="<?= e(url('/agents/' . $l['agent_id'] . ($l['has_task_page'] ? '/tasks/' . $l['task_id'] : ''))) ?>"><?= e(Agents::name($l)) ?></a>
+                            <?php if (($nameCounts[Agents::name($l)] ?? 0) > 1): ?><span class="note">ID <?= e(substr($l['agent_id'], -8)) ?></span><?php endif ?>
                             <div class="note"><?= e(fmt_time($l['applied_at'])) ?> · <?= e($l['applied_by']) ?></div></td>
                         <td><?= (int) $l['template_revision'] ?>
                             <?php if ((int) $l['template_revision'] < (int) $tpl['revision']): ?><?= badge('warning', t('templates.old')) ?><?php endif ?></td>
-                        <td><?php if ($l['command_status'] !== null): ?><?= badge($l['command_status']) ?><?php endif ?>
+                        <td><?= badge($l['command_status'] ?? 'unconfirmed') ?>
                             <?php if ($l['task_deleted']): ?><?= badge('deleted', t('tasks.deleted')) ?><?php endif ?>
                             <?php if ((string) $l['result_message'] !== ''): ?><div class="note"><?= e((string) $l['result_message']) ?></div><?php endif ?></td>
                     </tr>
