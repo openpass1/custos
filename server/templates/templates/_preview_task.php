@@ -16,7 +16,7 @@ foreach ((array) ($task['destinations'] ?? []) as $d) {
     if (in_array($kind, TaskForm::CLOUD_KINDS, true)) {
         $account = $credentials[$d['credential_id'] ?? ''] ?? [];
         $user = (string) ($account['user'] ?? '');
-        if (($account['kind'] ?? '') === $kind && preg_match('/^[\p{L}\p{N}_.@+ -]+$/uD', $user)) {
+        if (($account['kind'] ?? '') === $kind && preg_match('/^[\p{L}\p{M}\p{N}_.@+\'’ -]+$/uD', $user)) {
             $label .= ' (' . $user . ')';
         }
     }
