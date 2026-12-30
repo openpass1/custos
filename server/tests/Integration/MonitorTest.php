@@ -6,6 +6,7 @@ namespace Custos\Tests\Integration;
 
 use Custos\App;
 use Custos\Cron;
+use Custos\Domain\Input;
 use Custos\Domain\RegistrationKey;
 use Custos\Infra\Crypto;
 use Custos\Infra\Time;
@@ -165,6 +166,58 @@ final class MonitorTest extends TestCase
         $this->assertSame('warning', $this->taskStatus());
         $this->assertSame([], $this->problems());
         $this->assertSame(5, (int) $this->db()->value('SELECT COUNT(*) FROM runs'));
+    }
+
+    public function testConcurrentFinishesKeepTheNewerErrorInTheTaskAndOpenIncident(): void
+    {
+        $this->sendTask(['type' => 'manual']);
+        $at = time() - 300;
+        $reports = [];
+        foreach (['success' => $at, 'error' => $at + 120] as $status => $startedAt) {
+            $run = ['run_id' => Crypto::uuid4(), 'task_id' => $this->taskId];
+            $start = $this->client->call('POST', 'agent/runs/start', $run + [
+                'backup_type' => 'incremental', 'trigger' => 'manual', 'started_at' => gmdate('Y-m-d\TH:i:s\Z', $startedAt),
+            ]);
+            $this->assertTrue($start->ok(), $start->describe());
+            $reports[$status] = $run + [
+                'status' => $status, 'finished_at' => gmdate('Y-m-d\TH:i:s\Z', $startedAt + 20), 'destinations' => [],
+            ];
+        }
+
+        $other = new App($this->app->config);
+        $other->db()->exec('SET SESSION innodb_lock_wait_timeout = 1');
+        $this->db()->transaction(function () use ($other, $reports) {
+            $finish = $this->client->call('POST', 'agent/runs/finish', $reports['error']);
+            $this->assertTrue($finish->ok(), $finish->describe());
+
+            // Hold the newer error uncommitted. Call the other handler directly to observe the timeout.
+            // By default InnoDB rolls back just the blocked statement, so we can inspect prior writes.
+            $db = $other->db();
+            $db->pdo->beginTransaction();
+            try {
+                $other->reports()->finish($this->agentId, new Input($reports['success']));
+                $this->fail('The second finish must wait for the first one to commit');
+            } catch (\PDOException $e) {
+                $this->assertSame(1205, $e->errorInfo[1] ?? null, $e->getMessage());
+                $this->assertTrue($db->pdo->inTransaction(), 'This test requires innodb_rollback_on_timeout=OFF');
+                // With only a per-run lock the old success is already written by the time it waits
+                // on the incident, and its snapshot misses the newer failure.
+                $this->assertSame('running', $db->value('SELECT status FROM runs WHERE id = ?', [$reports['success']['run_id']]));
+            } finally {
+                if ($db->pdo->inTransaction()) {
+                    $db->pdo->rollBack();
+                }
+            }
+        });
+
+        $retry = $this->client->call('POST', 'agent/runs/finish', $reports['success']);
+        $this->assertTrue($retry->ok(), $retry->describe());
+        $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+        $this->assertSame(Time::db($at), $task['last_success_at']);
+        $this->assertSame($reports['error']['run_id'], $task['last_run_id']);
+        $this->assertSame($reports['error']['run_id'], $task['last_result_run_id']);
+        $this->assertSame('error', $task['last_result']);
+        $this->assertSame(['error' => $reports['error']['run_id']], array_column($this->problems(), 'last_run_id', 'kind'));
     }
 
     public function testChangedScheduleWithdrawsOnlyUndecidedSlots(): void
