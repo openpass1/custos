@@ -283,6 +283,9 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     public bool CanImportTasks => !_demo && CanEdit;
 
+    // A signed description can be read locally, even while the service is offline.
+    public bool CanOpenTemplate => ShowsTaskManagement && !_demo;
+
     private bool IsLocalLinuxAdmin => Core.CustosEdition.IsLinux && !_demo && CanEdit && _monitor.Status.Hello?.IsAdmin == true;
 
     public bool CanAnalyzeStorage => IsLocalLinuxAdmin;
@@ -294,6 +297,8 @@ internal sealed class MainViewModel : Observable, IDisposable
     public bool CanPlanApplication => IsLocalLinuxAdmin;
 
     public bool CanExportTasks => ShowsTaskManagement && !_demo && _monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true;
+
+    public bool CanAuthorTemplate => CanExportTasks && _monitor.Snapshot is not null;
 
     /// <summary>«Изменение — только для администраторов» next to the toolbar.</summary>
     public bool ShowAdminsOnly => ShowsTaskManagement && IsConnected && !CanEdit;
@@ -339,6 +344,9 @@ internal sealed class MainViewModel : Observable, IDisposable
 
     /// <summary>Restoring writes anywhere on the computer: administrators only (section 4).</summary>
     public bool CanRestore => ShowsRestore && (_demo || (_monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true));
+
+    // Immediately after a wizard saves a task the snapshot can still highlight the previous one.
+    public string? RestoreTaskId => _selectWhenShown ?? SelectedTask?.TaskId;
 
     /// <summary>The task of <see cref="SelectedTask"/> as the service has it now.</summary>
     public TaskDefinition? SelectedDefinition =>
@@ -441,6 +449,12 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>The rows selected in the list (Ctrl, Shift, Ctrl+A); the first one is <see cref="SelectedTask"/>.</summary>
     public void Select(IReadOnlyList<TaskRow> rows)
     {
+        // An explicit choice supersedes the wizard's pending selection. A list refresh can clear
+        // the rows temporarily, so keep waiting if there is no selection yet.
+        if (rows.Count > 0)
+        {
+            _selectWhenShown = null;
+        }
         bool wasSingle = _selection.Count == 1;
         _selection = rows;
         if (rows.Count == 0)
@@ -451,9 +465,9 @@ internal sealed class MainViewModel : Observable, IDisposable
         {
             SelectedTask = rows[0];
         }
-        else if (wasSingle != (rows.Count == 1) && SelectedDefinition?.Sources is [{ Kind: SourceKinds.Ssh }])
+        else if (wasSingle != (rows.Count == 1))
         {
-            // Ctrl+selection can keep the same lead row, but migration and retry act on one task only.
+            // Ctrl+selection can keep the same lead row, but card actions act on one task only.
             ShowCardOf();
         }
 
@@ -532,7 +546,7 @@ internal sealed class MainViewModel : Observable, IDisposable
     private void ShowCommands()
     {
         foreach (string name in (string[])[nameof(IsConnected), nameof(CanOpenSettings), nameof(CanEdit), nameof(CanImportTasks), nameof(CanExportTasks), nameof(ShowAdminsOnly), nameof(CanEditOne), nameof(CanDelete),
-            nameof(CanPlanApplication), nameof(CanAnalyzeStorage), nameof(CanClone), nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
+            nameof(CanAuthorTemplate), nameof(CanPlanApplication), nameof(CanAnalyzeStorage), nameof(CanClone), nameof(CanToggle), nameof(ToggleOn), nameof(ToggleText), nameof(ToggleIcon), nameof(CanTest), nameof(CanRun), nameof(CanStop), nameof(CanPause),
             nameof(IsPaused), nameof(PauseText), nameof(PauseIcon), nameof(CanRestore)])
         {
             Changed(name);
@@ -859,6 +873,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
             CanReviewApplication = task.Application is not null && CanEditOne,
             PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
+            Preview = TaskPreviewCard.Create(task, state?.SourceVolume?.PathCheck, CanTest && _monitor.Status.Hello?.IsAdmin == true),
             IsMirror = task.BackupType == BackupTypes.Mirror,
             UsesArchive = task.BackupType != BackupTypes.Mirror && task.Archive.Format is ArchiveFormats.Zip or ArchiveFormats.SevenZip,
             ShortensPaths = task.Layout.ShortenIncompatiblePaths && task.BackupType != BackupTypes.Mirror && task.Archive.Format == ArchiveFormats.None,

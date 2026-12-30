@@ -180,7 +180,9 @@
     <value>custos test &lt;имя или id задания&gt;
   Проверить сохранённое задание и дождаться отчёта о путях. Ctrl+C прекращает ожидание.
 custos test --status &lt;имя или id задания&gt;
-  Показать ход или результат последней проверки. Коды выхода: 0 — успешно, 1 — ошибка запроса, 2 — требуется внимание, 3 — результат ещё не получен.</value>
+  Показать ход или результат последней проверки. Коды выхода: 0 — успешно, 1 — ошибка запроса, 2 — требуется внимание, 3 — результат ещё не получен.
+custos test [--status] --preview &lt;имя или id задания&gt;
+  Местный администратор может посмотреть примеры файлов, исключения, БД и хранилища. С ключом --status открывается последняя проверка без нового обхода.</value>
   </data>
   <data name="CliSettingsHelp" xml:space="preserve">
     <value>custos settings [--language auto|ru|en] [--log-level summary|files] [--priority low|normal]
@@ -264,6 +266,12 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   </data>
   <data name="CliTestReport" xml:space="preserve">
     <value>Полный отчёт: {0}</value>
+  </data>
+  <data name="CliTestRestore" xml:space="preserve">
+    <value>После первой копии посмотрите доступные даты от имени администратора.
+  custos restore list --task {0}
+Для пробного восстановления замените RUN_ID на выбранный ID, а EMPTY_FOLDER на полный путь к отдельной пустой папке. Если набор есть в нескольких местах, добавьте --destination DEST_ID.
+  custos restore start --task {0} --set RUN_ID --to EMPTY_FOLDER --existing skip</value>
   </data>
   <data name="CliQueued" xml:space="preserve">
     <value>Поставлено в очередь.</value>
@@ -349,7 +357,7 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
 Отключить этот компьютер от Панели управления. Команда не принимает аргументов.</value>
   </data>
   <data name="CliPanelChanged" xml:space="preserve">
-    <value>Пока вы вводили пароль, изменились подключение к Панели или настройки. Проверьте подключение командой custos status и повторите попытку.</value>
+    <value>Подключение к Панели или настройки изменились. Проверьте текущее подключение и разрешения перед повторной попыткой.</value>
   </data>
   <data name="CliDisconnected" xml:space="preserve">
     <value>Компьютер отключён от панели управления.</value>
@@ -1108,6 +1116,19 @@ custos application preset remove UUID
   <data name="AppPresetEmpty" xml:space="preserve">
     <value>Сохранённых наборов для приложений пока нет.</value>
   </data>
+  <data name="AppReceiptHelp" xml:space="preserve">
+    <value>custos application receipt TASK --set RUN_ID --destination DEST_ID
+Сохраните SHA-256 манифеста отдельно от копии. На машине восстановления передайте его в restore start --manifest-sha256.</value>
+  </data>
+  <data name="AppReceiptMissing" xml:space="preserve">
+    <value>Для этого приложения, запуска и назначения нет локальной квитанции.</value>
+  </data>
+  <data name="AppReceiptImportFailed" xml:space="preserve">
+    <value>Не удалось сохранить прежнюю квитанцию в истории. Проверьте локальную базу агента и повторите операцию.</value>
+  </data>
+  <data name="CliRestoreReceipt" xml:space="preserve">
+    <value>Для логической копии приложения укажите --from ПАПКА --set ID_ЗАПУСКА --to ПУСТАЯ_ПАПКА --manifest-sha256 HEX. Подготовьте закрытую папку (root, 0700) и контрольную сумму, сохранённую отдельно на исходной машине.</value>
+  </data>
   <data name="AppTaskHelp" xml:space="preserve">
     <value>custos application plan --profile ID [--root ПУТЬ] --name ИМЯ (--from ЗАДАНИЕ | --to ПУТЬ) [--replace ЗАДАНИЕ] [--accept HEX] [--json]
 custos application inspect --carbonio
@@ -1123,7 +1144,7 @@ Nextcloud 32.0.5 · Используйте --profile nextcloud --root /путь 
 
 WordPress и Dovecot · Служба использует сохранённые подключения к БД, локальные назначения, расписание и состояние включения. При включённом удалённом редактировании ключ --monitor позволяет из панели управления запросить проверку готовности и отдельной командой запустить готовое задание.
 
-При планировании и проверке служба может подключаться к базам данных. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. До первого запуска для кода 0 достаточно готовности задания.</value>
+При планировании и проверке служба может подключаться к базам данных. Локальная команда check читает наборы копий и может занять время. Код 2 означает, что нужно проверить задание или копию. Код 0 возможен при готовности до первой копии или успешной проверке прежнего набора. Сверьте ID последней попытки с ID проверенного набора в каждом назначении.</value>
   </data>
   <data name="AppTaskConnecting" xml:space="preserve">
     <value>Служба подключится только к БД из сохранённого задания. Имя и адрес выбранной базы видны в локальном отчёте.</value>
@@ -1176,6 +1197,21 @@ WordPress и Dovecot · Служба использует сохранённые
   </data>
   <data name="AppTaskUnknown" xml:space="preserve">
     <value>Готовность к запуску неизвестна</value>
+  </data>
+  <data name="AppTaskLastAttempt" xml:space="preserve">
+    <value>Последняя попытка копирования</value>
+  </data>
+  <data name="AppTaskCheckTime" xml:space="preserve">
+    <value>Время проверки {0}</value>
+  </data>
+  <data name="AppTaskInterrupted" xml:space="preserve">
+    <value>Копирование прервано. Перед восстановлением сверьте ID проверенного набора в каждом назначении.</value>
+  </data>
+  <data name="AppTaskDifferentRun" xml:space="preserve">
+    <value>Последний проверенный набор относится к другому запуску.</value>
+  </data>
+  <data name="AppTaskNoVerifiedSet" xml:space="preserve">
+    <value>Нет сведений о проверенном наборе</value>
   </data>
   <data name="AppTaskNoRun" xml:space="preserve">
     <value>Нет сведений о попытке копирования</value>

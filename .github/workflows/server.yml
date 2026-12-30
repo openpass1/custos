@@ -1,17 +1,23 @@
 name: Server
 
 # Tests the monitoring server against MariaDB and packs it with its dependencies for installation.
-# Runs only when the server (or this file) changes.
+# The template delivery test shares its expected commands with the Linux agent.
 on:
   push:
     branches: [main]
     paths:
       - 'server/**'
+      - 'client/tests/fixtures/panel/**'
       - '.github/workflows/server.yml'
+      - '.github/scripts/panel-package.py'
+      - 'LICENSE'
   pull_request:
     paths:
       - 'server/**'
+      - 'client/tests/fixtures/panel/**'
       - '.github/workflows/server.yml'
+      - '.github/scripts/panel-package.py'
+      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
@@ -68,9 +74,9 @@ jobs:
       - name: Check PHP syntax
         run: find src bin public templates lang tools tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
 
-      - name: Check file mask examples in the task and template editors
+      - name: Check file masks and wall display rotation
         if: matrix.php == '8.4'
-        run: node --test tests/task-filters.test.cjs
+        run: node --test tests/*.test.cjs
 
       - name: Tests
         env:
@@ -83,12 +89,19 @@ jobs:
 
       # The package is the server folder with vendor/ and without tests, ready to unpack on the server.
       - name: Build the package
+        id: package
+        shell: bash
         if: matrix.php == '8.4'
         run: |
           composer install --no-dev --optimize-autoloader --no-interaction --no-progress
           mkdir -p ../dist/server
           rsync -a --exclude tests --exclude phpunit.xml.dist --exclude .phpunit.cache --exclude var \
             --exclude config/config.php --exclude config/keys ./ ../dist/server/
+          cp ../LICENSE ../dist/server/LICENSE
+          version=$(sed -nE "s/.*const VERSION = '([^']+)'.*/\1/p" src/App.php)
+          (cd ../dist && zip -q -r -X "../custos-server-$version.zip" server)
+          python3 ../.github/scripts/panel-package.py "../custos-server-$version.zip" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # The site updates itself (bin/update.php, the «Update» button) with this very package: install, update to a
       # copy with a higher version and a migration, --rollback, and a broken copy that must change nothing.
@@ -104,10 +117,10 @@ jobs:
 
       - name: Upload the package
         if: matrix.php == '8.4'
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
-          name: custos-server
-          path: dist/
+          path: custos-server-${{ steps.package.outputs.version }}.zip
+          archive: false
           if-no-files-found: error
           retention-days: 14
 
@@ -116,10 +129,8 @@ jobs:
       # downloaded.
       - name: Build the test update package
         if: matrix.php == '8.4'
-        id: testpkg
         run: |
-          version=$(sed -nE "s/.*const VERSION = '([^']+)'.*/\1/p" ../dist/server/src/App.php)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          version='${{ steps.package.outputs.version }}'
           rm -rf ../testpkg && mkdir ../testpkg
           cp -a ../dist/server ../testpkg/server
           sed -i "s/const VERSION = '[^']*'/const VERSION = '$version.1'/" ../testpkg/server/src/App.php
@@ -129,7 +140,7 @@ jobs:
         if: matrix.php == '8.4'
         uses: actions/upload-artifact@v7
         with:
-          path: custos-server-${{ steps.testpkg.outputs.version }}.1-test.zip
+          path: custos-server-${{ steps.package.outputs.version }}.1-test.zip
           archive: false
           if-no-files-found: error
           retention-days: 14
@@ -137,13 +148,13 @@ jobs:
       - name: Say what the files are for
         if: matrix.php == '8.4'
         run: |
-          v='${{ steps.testpkg.outputs.version }}'
+          v='${{ steps.package.outputs.version }}'
           cat >> "$GITHUB_STEP_SUMMARY" <<EOF
           ### Сайт CUSTOS ${v}: что скачивать
 
           | Файл | Что это |
           |---|---|
-          | \`custos-server\` | Сайт версии ${v} (zip, внутри папка \`server\`). Для первой установки следуйте INSTALL.md. Если распаковали архив поверх работающего сайта, выполните миграции по инструкции под таблицей. |
+          | \`custos-server-${v}.zip\` | Сайт версии ${v} (zip, внутри папка \`server\`). Для первой установки следуйте INSTALL.md. Если распаковали архив поверх работающего сайта, выполните миграции по инструкции под таблицей. |
           | \`custos-server-${v}.1-test.zip\` | Пробное обновление: тот же сайт с версией ${v}.1. Нужно только для проверки кнопки «Обновить» на сайте, где уже стоит ${v}: «Обновления» → «Панель управления» → «Обновить из файла». Загружается на сайт как есть, без распаковки. |
 
           **После ручной распаковки поверх работающего сайта** войдите под пользователем сайта, перейдите в его папку \`server\` и выполните \`php8.4 bin/migrate.php\`. Используйте версию PHP сайта (например, \`php8.5\`). Дождитесь сообщения об успешном завершении и откройте главную страницу. При обновлении через «Обновить из файла» миграции выполняются автоматически.

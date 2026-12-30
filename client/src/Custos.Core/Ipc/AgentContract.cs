@@ -121,6 +121,13 @@ public sealed class ServerLinkInfo
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkspaceChangeStamp { get; set; }
 
+    /// <summary>Whether ordinary connect and reset can check this same stamp at commit time.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ConditionalBindingSupported { get; set; }
+
+    [JsonIgnore]
+    public string? BindingStamp => ConditionalBindingSupported ? WorkspaceChangeStamp : null;
+
     /// <summary>Local grant only. Never includes roots, credentials, or remote operator identities.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? WorkspaceMode { get; set; }
@@ -272,7 +279,18 @@ public sealed class PathCheckInfo
     public bool CheckFailed { get; set; }
     public List<string> Destinations { get; set; } = [];
     public string? ReportPath { get; set; }
+
+    /// <summary>Only counts and the identifier of a completed local test. No sample file names.</summary>
+    public TaskPreviewSummary? Preview { get; set; }
 }
+
+public sealed record TaskPreviewSummary(string Id, long SelectedFiles, long ExcludedEntries, int SelectedDatabases,
+    int MissingDatabases, bool SharedVolume);
+
+public sealed record TaskPreviewRequest(string TaskId, int Revision, string PreviewId);
+
+/// <summary>Local administrator only. Contains escaped examples, never forwarded to Monitor or the journal.</summary>
+public sealed record TaskPreviewResult(string Text);
 
 /// <summary>A run waiting in the queue.</summary>
 public sealed class QueuedRun
@@ -287,6 +305,18 @@ public sealed class QueuedRun
     public string? RequestedBy { get; set; }
 
     public DateTimeOffset QueuedAt { get; set; }
+
+    /// <summary>A queued request cannot authorize another task imported under the same id.</summary>
+    [JsonIgnore]
+    public long ImportStamp { get; init; }
+
+    /// <summary>Ordinary panel run, tied to the local definition accepted at delivery.</summary>
+    [JsonIgnore]
+    public int? PanelRevision { get; init; }
+
+    /// <summary>Local record used to cancel or atomically start this exact queued slot.</summary>
+    [JsonIgnore]
+    public Storage.ScheduledRun? PendingSlot { get; init; }
 
     /// <summary>Local delivery context for revalidation when this entry reaches the front of the queue.</summary>
     [JsonIgnore]
@@ -530,6 +560,9 @@ public sealed class CredentialInput
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.TasksImport"/>: new tasks and the accounts they use.</summary>
 public sealed class TasksImportRequest
 {
+    /// <summary>Configuration shown for review. Absent for older clients and Cobian imports.</summary>
+    public long? ExpectedConfigRevision { get; set; }
+
     public List<TaskDefinition> Tasks { get; set; } = [];
 
     public List<CredentialInput> Credentials { get; set; } = [];
@@ -567,6 +600,9 @@ public sealed class TasksEnableResult
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.TasksExport"/>.</summary>
 public sealed class TasksExportRequest
 {
+    /// <summary>Configuration shown for review. Absent for older clients.</summary>
+    public long? ExpectedConfigRevision { get; set; }
+
     /// <summary>The tasks to export; empty = all of them.</summary>
     public List<string> TaskIds { get; set; } = [];
 
@@ -921,6 +957,13 @@ public sealed class RestoreSetInfo
 
     public required SetManifestHeader Header { get; set; }
 
+    /// <summary>The selected set already reports missing data. Derive this even for an older service.</summary>
+    public bool IsIncomplete => SetCatalog.IsIncomplete(Header);
+
+    /// <summary>Failed database requests with no file need no output folder.</summary>
+    [JsonIgnore]
+    public bool HasDumpFiles => Header.Databases.Any(d => !string.IsNullOrEmpty(d.File));
+
     /// <summary><c>folder</c>, <c>zip</c> or <c>7z</c>.</summary>
     public string Storage { get; set; } = "folder";
 
@@ -943,11 +986,17 @@ public sealed class RestoreListResult
 /// <summary>Parameters of <see cref="PipeProtocol.Methods.RestoreStart"/>.</summary>
 public sealed class RestoreStartRequest : RestoreSource
 {
+    /// <summary>Independent SHA-256 from the source agent. Required by restore.application only.</summary>
+    public string? ManifestSha256 { get; set; }
+
     /// <summary><see cref="RestoreSetInfo.Location"/> of the set whose date to restore.</summary>
     public required string Location { get; set; }
 
     /// <summary>If given, the set at <see cref="Location"/> must still have this run id.</summary>
     public string? SetRunId { get; set; }
+
+    /// <summary>The completeness flag shown when this set was selected. Older clients omit it.</summary>
+    public bool? ExpectedIncomplete { get; set; }
 
     /// <summary><see cref="RestoreSetInfo.Where"/> of that set: the destination it lies in. Tells apart sets of the
     /// same name on two servers and saves connecting to the others; null looks in every destination.</summary>
@@ -1004,9 +1053,18 @@ public sealed class RestoreStatusResult
     public string? LogFile { get; set; }
 }
 
+/// <summary>Older clients send an empty object to reset the binding.</summary>
+public sealed class ServerResetRequest
+{
+    public string? ExpectedBindingStamp { get; set; }
+}
+
 /// <summary><see cref="PipeProtocol.Methods.ServerConnect"/>.</summary>
 public sealed class ServerConnectRequest
 {
+    /// <summary>The previously observed binding, including when switching to another panel.</summary>
+    public string? ExpectedBindingStamp { get; set; }
+
     /// <summary>A full replacement from the local editor must still refer to the reviewed binding and grant.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? ExpectedWorkspaceChangeStamp { get; set; }

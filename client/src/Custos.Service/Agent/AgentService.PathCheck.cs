@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Custos.Core;
 using Custos.Core.Backup;
+using Custos.Core.Databases;
 using Custos.Core.Destinations;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -12,10 +13,21 @@ namespace Custos.Service.Agent;
 
 internal sealed partial class AgentService
 {
-    // All trial writes use the saved destination and run under the same identity as the backup.
+    // Trial writes use the saved task or the administrator's local bindings and the backup identity.
     private void PreparePathCheck(SourceVolumeWork work, TaskPathCheck check, PathVariables variables, DateTime now, CancellationToken token)
     {
         var task = work.Task.Clone();
+        if (work.IncludePreview)
+        {
+            if (!check.IsTemplate && TryDatabase(db => db.GetBackupState(task.Id)) is { } history)
+            {
+                foreach (string line in BackupForecast.Describe(task, history, new DateTimeOffset(now), TimeZoneInfo.Local))
+                {
+                    check.PreviewLine(line);
+                }
+            }
+            check.PreviewFilters(task.Filters);
+        }
         try
         {
             BackupEngine.CheckSupported(task);
@@ -24,6 +36,18 @@ internal sealed partial class AgentService
         {
             check.Unavailable(task.Name, ex.Message);
             return;
+        }
+
+        // The backup expands the same sources before opening stores. Refuse an ambiguous write
+        // probe even if an unavailable variable prevents this comparison for only one source.
+        foreach (var source in task.Sources)
+        {
+            source.Path = variables.Expand(source.Path, out string? problem);
+            if (problem is not null)
+            {
+                check.Unavailable(task.Name, problem);
+                return;
+            }
         }
 
         string setName = SetNaming.Expand(task.Layout.NameTemplate, task.Name, now, Platform.ComputerName, task.BackupType);
@@ -40,14 +64,34 @@ internal sealed partial class AgentService
                     continue;
                 }
 
-                var inspected = InspectDestination(destination, work, token);
-                if (inspected is null)
+                if (check.IsTemplate && destination.ProtectsFiles)
+                {
+                    // This includes WORM with a delayed lock. A trial must not rely
+                    // on being able to clean up in time.
+                    check.Unavailable(label, destination.Kind == DestinationKinds.S3 ? Messages.StoreLockOn
+                        : Messages.Format(Messages.StoreWormInfo, destination.WormDays, destination.WormLockHours));
+                    continue;
+                }
+
+                var inspected = InspectDestination(task, destination, work, check.IsTemplate, token);
+                string displayRoot = PreviewDestinationLabel(destination, inspected?.Root);
+                if (work.IncludePreview)
+                {
+                    check.PreviewDestination(displayRoot, inspected?.Profile.VolumeIdentity);
+                }
+                if (inspected is null && check.IsTemplate)
+                {
+                    // The remote store accepted, returned and removed the trial.
+                    // Its server-specific name limits cannot be measured locally.
+                    check.PreviewLine(Messages.PathCheckOtherStore);
+                }
+                else if (inspected is null)
                 {
                     check.Unavailable(label, Messages.PathCheckOtherStore, failed: false);
                 }
                 else
                 {
-                    check.AddDestination(label, inspected, setName, now);
+                    check.AddDestination(label, inspected, displayRoot, setName, now);
                 }
             }
             catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or Custos.Core.Agent.ConfigException or System.ComponentModel.Win32Exception)
@@ -68,24 +112,119 @@ internal sealed partial class AgentService
             }
         }
 
+        var dbFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var server in task.DbServers)
         {
             token.ThrowIfCancellationRequested();
-            string label = $"{server.Engine} · {DbEngines.Address(server)}";
-            if (work.Manual)
+            string folder = DbDumpPlan.ReserveFolder(server.Engine, dbFolders);
+            // An address can include a database path. Only the local preview may contain names.
+            string label = $"{DbEngines.Title(server.Engine)} · {DbTools.SetFolder}/{folder}";
+            if (!work.Manual)
             {
-                var db = TestDatabase(new DbTestRequest { Server = server, TaskName = task.Name, ProfileSid = task.ProfileSid }, task.ProfileSid, token);
-                if (!db.Ok)
+                check.Unavailable(label, Messages.PathCheckDatabase, failed: false);
+                continue;
+            }
+
+            bool preview = work.IncludePreview;
+            if (preview)
+            {
+                check.PreviewLine(label);
+            }
+            DbServerInfo? inventory;
+            try
+            {
+                var request = new DbTestRequest { Server = server, TaskName = task.Name, ProfileSid = task.ProfileSid };
+                if (!TestDatabase(request, variables, token, out inventory).Ok)
                 {
-                    check.Unavailable(label, db.Error ?? Messages.PathCheckUnsupported);
-                    continue;
+                    inventory = null;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.ComponentModel.Win32Exception)
+            {
+                inventory = null;
+            }
+            if (inventory is null)
+            {
+                // Raw connection errors and tool diagnostics can contain credentials and database names.
+                if (preview)
+                {
+                    check.PreviewLine(Messages.DbPreviewUnavailable);
+                }
+                check.Unavailable(label, Messages.DbPreviewUnavailable);
+                continue;
+            }
+
+            var plan = new DbDumpPlan(task, server, inventory, folder);
+            bool unsupported = DbEngines.IsSqlDump(server.Engine) && plan.Selected.Any(d => d.Name.StartsWith('-'));
+            if (preview)
+            {
+                check.PreviewDatabases(plan.Selected.Count, plan.Missing.Count);
+                if (server.AllDatabases)
+                {
+                    foreach (string name in server.Exclude)
+                    {
+                        token.ThrowIfCancellationRequested();
+                        check.PreviewLine(Messages.Format(Messages.DbPreviewExcluded, name));
+                    }
+                }
+                foreach (string name in plan.Missing)
+                {
+                    token.ThrowIfCancellationRequested();
+                    check.PreviewLine(Messages.Format(Messages.DbPreviewMissing, name));
+                }
+                foreach (var (name, file) in plan.Selected)
+                {
+                    token.ThrowIfCancellationRequested();
+                    check.RecordSelection("database", name, file);
+                    check.PreviewLine(unsupported && name.StartsWith('-')
+                        ? Messages.Format(Messages.DbNameUnsupported, name)
+                        : Messages.Format(Messages.DbPreviewFile, name, file));
+                }
+                if (plan.UsersFile is { } users)
+                {
+                    check.RecordSelection("roles", server.Engine, users);
+                    check.PreviewLine(Messages.Format(Messages.DbPreviewUsers, users));
+                }
+                if (plan.Selected.Count == 0)
+                {
+                    check.PreviewLine(Messages.DbNoVisible);
+                }
+                else if (DbEngines.IsBinary(server.Engine))
+                {
+                    string stage = server.Engine is DbEngines.SqlServer or DbEngines.Oracle
+                        ? server.BackupDirectory! : Path.GetTempPath();
+                    check.PreviewLine(Messages.Format(task.Archive.Format == ArchiveFormats.SevenZip
+                        ? Messages.DbPreviewStageAll : Messages.DbPreviewStage, stage));
+                }
+                else
+                {
+                    check.PreviewLine(Messages.DbPreviewStream);
                 }
             }
 
-            // The final dump paths and sizes are known only after the actual run.
-            check.Unavailable(label, Messages.PathCheckDatabase, failed: false);
+            bool failed = plan.Missing.Count != 0 || unsupported ||
+                plan.Selected.Count == 0 && (check.IsTemplate || DbEngines.IsBinary(server.Engine));
+            if (check.IsTemplate && !failed)
+            {
+                // A visible selection can be reviewed. Export rights and dump sizes still
+                // require a real backup, but this warning alone must not block a draft.
+                check.PreviewLine(Messages.DbPreviewLimits);
+            }
+            else
+            {
+                check.Unavailable(label, failed ? Messages.DbPreviewIncomplete : Messages.DbPreviewLimits, failed);
+            }
         }
     }
+
+    // On Unix the private SMB mount disappears when inspection ends. Keep the expanded share path in both previews.
+    internal static string PreviewDestinationLabel(TaskDestination destination, string? inspectedRoot) =>
+        destination.Kind == DestinationKinds.Unc ? destination.Path : inspectedRoot ?? DestinationStores.Label(destination);
+
+    internal static string PreviewChildPath(string root, string name) =>
+        !OperatingSystem.IsWindows() && BackupEngine.IsNetworkPath(root)
+            ? root.TrimEnd('/', '\\') + (root.StartsWith('\\') ? "\\" : "/") + name
+            : Path.Combine(root, name);
 
     private sealed record InspectedDestination(string Root, bool MayStage, DestinationPathProfile Profile, IReadOnlySet<string> TakenNames);
 
@@ -94,7 +233,8 @@ internal sealed partial class AgentService
     private static readonly SemaphoreSlim PathProbeSlots = new(2);
     private static readonly TimeSpan DestinationTimeout = TimeSpan.FromSeconds(30);
 
-    private InspectedDestination? InspectDestination(TaskDestination destination, SourceVolumeWork work, CancellationToken token)
+    private InspectedDestination? InspectDestination(TaskDefinition task, TaskDestination destination, SourceVolumeWork work,
+        bool template, CancellationToken token)
     {
         if (!work.Manual && !DestinationKinds.IsFileSystem(destination.Kind))
         {
@@ -111,10 +251,29 @@ internal sealed partial class AgentService
         {
             using var store = Platform.OpenStore(destination);
             store.Cancellation = cancel.Token;
+            if (template && destination.Kind == DestinationKinds.Usb
+                && (store is not LocalStore || !PathNames.Comparer.Equals(work.TemplateUsbRoots?.GetValueOrDefault(destination.Id), store.Root)))
+            {
+                // The device or its mount changed after validating the resolved roots.
+                throw new BackupException(Messages.TemplateBindingsInvalid);
+            }
+            BackupEngine.CheckDestinationRoot(Platform, task, destination, store, preview: true);
             store.CheckReady();
+            if (template && destination.Kind == DestinationKinds.S3 && store is not S3Store { HasObjectLock: false })
+            {
+                throw new StoreException(store is S3Store { HasObjectLock: true } ? Messages.StoreLockOn : Messages.StoreLockUnknown);
+            }
+            if (template && store.ProtectsFiles)
+            {
+                throw new StoreException(Messages.PathProbeUnknown);
+            }
             if (store is not LocalStore local)
             {
-                if (work.Manual && !destination.ProtectsFiles)
+                if (template)
+                {
+                    ProbeTemplateRemote(store);
+                }
+                else if (work.Manual && !destination.ProtectsFiles)
                 {
                     store.Probe();
                 }
@@ -122,6 +281,10 @@ internal sealed partial class AgentService
                 return null;
             }
 
+            if (template && destination.Kind is DestinationKinds.Unc or DestinationKinds.Usb)
+            {
+                local.Session.Run(() => CheckTemplateFolder(local.Root, mayCreate: true));
+            }
             var profile = local.GetPathLimits(probe: work.Probe, refresh: work.Manual, cancel.Token);
             cancel.Token.ThrowIfCancellationRequested();
             var needsSetName = work.Task.BackupType != BackupTypes.Mirror && (work.Task.Layout.SeparateFolders || work.Task.Archive.Format != ArchiveFormats.None);
@@ -153,22 +316,43 @@ internal sealed partial class AgentService
     }
 
     /// <summary>One metadata walk feeds all targets. Only the first details are held in memory or sent in live events.</summary>
-    private sealed class TaskPathCheck : IDisposable
+    private sealed partial class TaskPathCheck : IDisposable
     {
         private const int JournalExamples = 12;
         private readonly TaskDefinition _task;
         private readonly List<TargetCheck> _targets = [];
+        private readonly TargetCheck? _logicalNames;
+        private readonly bool _remoteStore;
+        private readonly bool _ftp;
         private readonly List<(string Level, string Text)> _examples = [];
         private readonly PathCheckInfo _result = new();
-        private readonly string _finalPath;
-        private readonly string _temporaryPath;
+        private readonly string? _finalPath;
+        private readonly string? _temporaryPath;
         private StreamWriter? _writer;
         private bool _missingReport;
         private bool _ownsTemporary;
 
-        public TaskPathCheck(TaskDefinition task)
+        public TaskPathCheck(TaskDefinition task, bool includePreview, bool template = false)
         {
             _task = task;
+            // All destinations receive the same members. Index the logical names just once, including
+            // when only a remote store (without a local path profile) was selected.
+            _remoteStore = task.Destinations.Any(d => !DestinationKinds.IsFileSystem(d.Kind));
+            _ftp = task.Destinations.Any(d => d.Kind is DestinationKinds.Ftp or DestinationKinds.Ftps);
+            if (task.Sources.Count > 1)
+            {
+                _logicalNames = new TargetCheck(task.Name, string.Empty, new FilePathLimits())
+                {
+                    Names = new PathCollisionIndex(PathNames.Comparer, mergeEquivalentDirectories: true),
+                };
+            }
+            _selection = includePreview ? new StringBuilder() : null;
+            if (template)
+            {
+                _templateDigest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+                return;
+            }
+
             // Do not use any caller-supplied path segments. Retain at most the latest complete report per task.
             _finalPath = ReportFile(task.Id);
             _temporaryPath = _finalPath + ".tmp";
@@ -204,18 +388,29 @@ internal sealed partial class AgentService
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
-        public void AddDestination(string label, InspectedDestination store, string setName, DateTime now)
+        public void AddDestination(string label, InspectedDestination store, string displayRoot, string setName, DateTime now)
         {
             var profile = store.Profile;
             bool mirror = _task.BackupType == BackupTypes.Mirror;
-            var target = new TargetCheck(label, store.Root, profile.Limits);
+            // Measure the actual write paths, but report generated names below the same root as the preview.
+            var target = new TargetCheck(label, store.Root, profile.Limits) { DisplayRoot = displayRoot };
             _targets.Add(target);
-            _result.Incomplete |= !profile.WriteTested || profile.HasUnconfirmedLimits;
+            // Some servers never advertise their full path limit, even when the
+            // write and name probes succeeded. Surface that limitation separately.
+            _result.Incomplete |= !profile.WriteTested || !IsTemplate && profile.HasUnconfirmedLimits;
             string? cleanupWarning = profile.CleanupWarning;
             _result.CheckFailed |= profile.NameProbeInterrupted || cleanupWarning is not null;
             target.Details = string.Join(" ", profile.Details.Where(detail => detail != cleanupWarning));
+            if (IsTemplate && (!profile.WriteTested || profile.HasUnconfirmedLimits || profile.NameProbeInterrupted))
+            {
+                PreviewLine(target.Details.Length == 0 ? Messages.PathProbeUnknown : target.Details);
+            }
             if (cleanupWarning is not null)
             {
+                if (IsTemplate)
+                {
+                    PreviewLine(cleanupWarning);
+                }
                 Detail($"{label} · {cleanupWarning}");
             }
             if (_task.Archive.Format != ArchiveFormats.None)
@@ -238,7 +433,8 @@ internal sealed partial class AgentService
                 }
                 catch (IOException ex)
                 {
-                    Issue(target, Path.Combine(store.Root, setName), ex.Message, null);
+                    string reason = store.Root == displayRoot ? ex.Message : ex.Message.Replace(store.Root, displayRoot, StringComparison.Ordinal);
+                    Issue(target, PreviewChildPath(displayRoot, setName), reason, null);
                     target.CheckSources = false;
                     return;
                 }
@@ -247,11 +443,13 @@ internal sealed partial class AgentService
                 string selected = store.MayStage && FilePathMap.StageUnderPartialName(profile.Limits, store.Root, folder) ? stage : folder;
                 CheckServiceName(target, selected);
                 target.Root = Path.Combine(store.Root, selected);
+                target.DisplayRoot = PreviewChildPath(displayRoot, selected);
             }
 
-            if (FilePathMap.IsUnix && ((_task.Sources.Count > 1 && !_task.Layout.KeepTopDir) || profile.Limits.CaseSensitive != true || profile.Limits.NormalizationSensitive != true))
+            if ((_task.Sources.Count > 1 && !_task.Layout.KeepTopDir)
+                || (FilePathMap.IsUnix && (profile.Limits.CaseSensitive != true || profile.Limits.NormalizationSensitive != true)))
             {
-                target.Names = new PathCollisionIndex(FilePathMap.DestinationNames(profile.Limits));
+                target.Names = new PathCollisionIndex(FilePathMap.DestinationNames(profile.Limits), mergeEquivalentDirectories: !FilePathMap.IsUnix);
             }
 
             CheckServiceName(target, SetManifest.FileName);
@@ -270,16 +468,22 @@ internal sealed partial class AgentService
         {
             if (target.Limits.Problem(target.Root, relative) is { } problem)
             {
-                Issue(target, Path.Combine(target.Root, relative), problem, null);
+                Issue(target, PreviewChildPath(target.DisplayRoot, relative), problem, null);
             }
         }
 
-        public void Check(string original, string logical, bool directory)
+        public void Check(string original, string logical, bool directory, long size = 0)
         {
-            if (FilePathMap.IsUnix && _task.Archive.Format != ArchiveFormats.None)
+            RecordSelection(directory ? "directory" : "file", original, logical, size);
+            bool archive = _task.Archive.Format != ArchiveFormats.None;
+            string? problem = FilePathMap.StorageNameProblem(logical, archive, _task.BackupType == BackupTypes.Mirror, _remoteStore, _ftp);
+            if (archive || _targets.Count == 0 || problem is not null)
             {
-                // Archive members use the portable ZIP/7z format regardless of the destination filesystem.
-                if (!FilePathMap.PortableMember(logical))
+                if (problem is null && _logicalNames is not null && CheckSpelling(_logicalNames, logical, original, directory) is { } clash)
+                {
+                    problem = Messages.Format(Messages.PathCheckClash, clash.Existing.Original);
+                }
+                if (problem is not null)
                 {
                     ++_result.Issues;
                     ++_result.UnresolvedIssues;
@@ -288,7 +492,9 @@ internal sealed partial class AgentService
                         ++target.Issues;
                     }
 
-                    Detail($"{original} · {Messages.Format(Messages.CopyPathArchiveCannotRepresent, logical)}");
+                    string line = ReportLine($"{original} · {problem}");
+                    PreviewLine(line);
+                    Detail(line);
                 }
 
                 return;
@@ -305,7 +511,7 @@ internal sealed partial class AgentService
                 if (collision is { } clash)
                 {
                     bool canDistinguish = _task.BackupType != BackupTypes.Mirror
-                        && !string.Equals(clash.Existing.Logical, clash.Requested, StringComparison.Ordinal);
+                        && !PathNames.Comparer.Equals(clash.Existing.Logical, clash.Requested);
                     Issue(target, original, Messages.Format(Messages.PathCheckClash, clash.Existing.Original), null, canDistinguish);
                     continue;
                 }
@@ -397,6 +603,7 @@ internal sealed partial class AgentService
             }
 
             bool canAdapt = _task.Layout.ShortenIncompatiblePaths && (proposed is not null || distinguishNames);
+            PreviewLine(ReportLine(line));
             Detail(line, canAdapt ? LogLineLevels.Info : LogLineLevels.Warning);
         }
 
@@ -405,6 +612,7 @@ internal sealed partial class AgentService
             _result.Incomplete = true;
             _result.CheckFailed |= failed;
             string line = ReportLine($"{label} · {reason}");
+            PreviewLine(line);
             if (_result.Destinations.Count < JournalExamples)
             {
                 _result.Destinations.Add(line);
@@ -427,7 +635,9 @@ internal sealed partial class AgentService
         // POSIX filenames may contain newlines or terminal control characters. Keep one item per report line.
         private static string ReportLine(string text)
         {
-            if (!text.Any(char.IsControl))
+            static bool NeedsEscape(char value) => char.GetUnicodeCategory(value) is UnicodeCategory.Control
+                or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator;
+            if (!text.Any(NeedsEscape))
             {
                 return text;
             }
@@ -435,7 +645,7 @@ internal sealed partial class AgentService
             var result = new StringBuilder(text.Length);
             foreach (char character in text)
             {
-                if (char.IsControl(character))
+                if (NeedsEscape(character))
                 {
                     result.Append("\\u").Append(((int)character).ToString("X4", CultureInfo.InvariantCulture));
                 }
@@ -467,6 +677,11 @@ internal sealed partial class AgentService
 
         public PathCheckInfo Finish(Action<string, string> log, bool manual)
         {
+            if (_temporaryPath is null || _finalPath is null)
+            {
+                return _result;
+            }
+
             _result.CheckedAt = DateTimeOffset.Now;
             foreach (var target in _targets)
             {
@@ -527,6 +742,8 @@ internal sealed partial class AgentService
 
         public void Dispose()
         {
+            _templateDigest?.Dispose();
+            _logicalNames?.Names?.Dispose();
             foreach (var target in _targets)
             {
                 target.Names?.Dispose();
@@ -537,7 +754,7 @@ internal sealed partial class AgentService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
 
-            if (_ownsTemporary)
+            if (_ownsTemporary && _temporaryPath is not null)
             {
                 try
                 {
@@ -555,6 +772,7 @@ internal sealed partial class AgentService
             public (PathCollisionIndex.Entry Existing, string Requested)? ParentCollision { get; set; }
             public string Label { get; } = label;
             public string Root { get; set; } = root;
+            public string DisplayRoot { get; set; } = root;
             public FilePathLimits Limits { get; } = limits;
             public string Details { get; set; } = string.Empty;
             public string? Bin { get; set; }

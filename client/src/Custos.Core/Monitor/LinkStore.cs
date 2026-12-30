@@ -98,11 +98,23 @@ public sealed class LinkStore
         }
     }
 
+    // Keep the command's binding check and its local outbox insert together. No host or network calls.
+    internal Lock.Scope EnterBindingRead() => _lock.EnterScope();
+
     /// <summary>Change sites without ever exposing the old registration to the new address.</summary>
-    internal void SwitchAddress(ConfigStore config, string url)
+    internal bool TrySwitchAddress(ConfigStore config, string? url, Func<LinkState, bool> begin)
     {
+        using var binding = config.EnterBindingChange();
         lock (_lock)
         {
+            if (_key is null)
+            {
+                throw new InvalidOperationException("The agent identity has not been loaded.");
+            }
+            if (!begin(_state))
+            {
+                return false;
+            }
             // Until the two files agree, leave no usable binding on disk. Readers of this
             // store wait for the outcome. Keep the old queue until the address is committed.
             var disconnected = new LinkState();
@@ -126,6 +138,7 @@ public sealed class LinkStore
                 throw;
             }
             _state = disconnected;
+            return true;
         }
     }
 
@@ -138,6 +151,17 @@ public sealed class LinkStore
             change(state);
             return true;
         })!;
+    }
+
+    /// <summary>Keep configuration and grant stable together while rechecking an administrator's confirmation.</summary>
+    internal LinkState? TryUpdateBinding(ConfigStore? config, Func<LinkState, bool> change)
+    {
+        if (config is null)
+        {
+            return TryUpdate(change);
+        }
+        using var binding = config.EnterBindingChange();
+        return TryUpdate(change);
     }
 
     /// <summary>Validate and change the same snapshot. A rejected change writes nothing.</summary>
@@ -251,11 +275,17 @@ public sealed class LinkStore
     }
 
     /// <summary>The server has the snapshot: forgets what it carried, keeps what came in meanwhile.</summary>
-    public void SnapshotSent(LinkState sent)
+    public void SnapshotSent(LinkState sent) => TrySnapshotSent(sent, static () => true);
+
+    internal bool TrySnapshotSent(LinkState sent, Func<bool> current)
     {
         ArgumentNullException.ThrowIfNull(sent);
-        Update(state =>
+        return TryUpdate(state =>
         {
+            if (!current())
+            {
+                return false;
+            }
             state.SentCarbonio = sent.IncludeCarbonio;
             state.SentProfiles = sent.IncludeProfiles;
             foreach (var note in sent.Changed)
@@ -265,7 +295,8 @@ public sealed class LinkStore
 
             state.DeletedTaskIds.RemoveAll(id => sent.DeletedTaskIds.Contains(id, StringComparer.OrdinalIgnoreCase));
             state.Overwritten.RemoveRange(0, Math.Min(sent.Overwritten.Count, state.Overwritten.Count));
-        });
+            return true;
+        }) is not null;
     }
 
     private static void Trim<T>(List<T> list)

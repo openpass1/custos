@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Commands;
+use Custos\Domain\Reports;
 use Custos\Domain\TaskDiff;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
@@ -110,16 +111,24 @@ final class TasksController extends Controller
         $chart = $this->app->analytics()->taskChart($agentId, $taskId, time());
         $workspace = new Workspace($db);
         $application = isset($task['def']['application'], $agent['workspace']);
-        $check = ApplicationTasks::check($agent, $task);
+        $check = $task['application_check'] ?? null;
         $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
         $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
+        $runs = $db->all(
+            'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ?
+             ORDER BY ' . Reports::LATEST_SQL . ' LIMIT 20',
+            [$task['name'], $agentId, $taskId]
+        );
+        foreach ($runs as $i => $run) {
+            $runs[$i]['display_status'] = $this->app->monitor()->runStatus($run, $agent, $board->now);
+        }
         return $this->render('tasks/show', [
             'section' => 'agents',
             'agent' => $agent,
             'task' => $task,
             'chart' => $chart,
             'check' => $check,
-            'copyRuns' => $this->copyRuns($task, $check['destinations'] ?? []),
+            'copyRuns' => $this->copyRuns($task, $check),
             'workspace' => $access,
             'databasePlan' => Workspace::databaseTask($task)
                 ? $workspace->databasePlan($agentId, $taskId, (int) $this->user()['id'], $access) : null,
@@ -133,13 +142,14 @@ final class TasksController extends Controller
                 [$agentId, $taskId]
             ),
             'slots' => $db->all(
-                'SELECT * FROM expected_slots WHERE agent_id = ? AND task_id = ? AND slot_at >= ? ORDER BY slot_at DESC LIMIT 200',
+                'SELECT s.slot_at, s.kind, s.result, s.closed_at, s.closed_by, r.id AS run_id, c.id AS closed_run_id
+                 FROM expected_slots s
+                 LEFT JOIN runs r ON r.id = s.run_id AND r.agent_id = s.agent_id AND r.task_id = s.task_id
+                 LEFT JOIN runs c ON c.id = s.closed_run_id AND c.agent_id = s.agent_id AND c.task_id = s.task_id
+                 WHERE s.agent_id = ? AND s.task_id = ? AND s.slot_at >= ? ORDER BY s.slot_at DESC LIMIT 200',
                 [$agentId, $taskId, Time::db(time() - self::SLOT_DAYS * 86400)]
             ),
-            'runs' => $db->all(
-                'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ? ORDER BY r.started_at DESC LIMIT 20',
-                [$task['name'], $agentId, $taskId]
-            ),
+            'runs' => $runs,
             'progress' => $agent['running_task'] === $taskId
                 ? $db->one('SELECT * FROM run_progress WHERE agent_id = ? AND run_id = ?', [$agentId, (string) $agent['running_run']])
                 : null,
@@ -152,16 +162,21 @@ final class TasksController extends Controller
     }
 
     /** The last verified copy can predate the 20 visible runs. Only link reports for this exact task. */
-    private function copyRuns(array $task, array $destinations): array
+    private function copyRuns(array $task, ?array $check): array
     {
-        $ids = array_unique(array_filter([...array_column($destinations, 'run_id'), ...array_column($destinations, 'verified_run_id')]));
+        $destinations = $check['destinations'] ?? [];
+        $ids = array_unique(array_filter([$check['last_attempt']['run_id'] ?? null,
+            ...array_column($destinations, 'run_id'), ...array_column($destinations, 'verified_run_id')]));
         if ($ids === []) {
             return [];
         }
+        // A crash can leave only a start record. Its report would still say "running" for a completed attempt.
+        $finished = isset($check['last_attempt']) && $check['last_attempt']['status'] !== 'running' ? $check['last_attempt']['run_id'] : '';
         $marks = implode(',', array_fill(0, count($ids), '?'));
         $rows = $this->app->db()->all(
-            "SELECT id, started_at FROM runs WHERE agent_id = ? AND task_id = ? AND task_revision = ? AND id IN ($marks)",
-            [$task['agent_id'], $task['id'], $task['revision'], ...$ids]
+            "SELECT id, started_at FROM runs WHERE agent_id = ? AND task_id = ? AND task_revision = ?
+                AND (id <> ? OR finished_at IS NOT NULL) AND id IN ($marks)",
+            [$task['agent_id'], $task['id'], $task['revision'], $finished, ...$ids]
         );
         return array_column($rows, 'started_at', 'id');
     }
@@ -206,6 +221,13 @@ final class TasksController extends Controller
                 $this->session->flash('error', $this->t('application.denied'));
                 return $this->redirect($back);
             }
+        } elseif (in_array($kind, Commands::REVISION_CONTROLS, true)) {
+            if ((string) $task['revision'] !== $this->post('base_revision')
+                || array_diff(array_keys($this->request->post), ['_csrf', 'back', 'base_revision'])) {
+                $this->session->flash('error', $this->t('commands.error.task_changed'));
+                return $this->redirect($back);
+            }
+            $payload['base_revision'] = (int) $task['revision'];
         }
         try {
             $this->app->commands()->queue($agent['id'], $kind, $payload, $this->user());
@@ -214,7 +236,7 @@ final class TasksController extends Controller
             return $this->redirect($back);
         }
         $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]
-            + (isset($payload['plan_id']) ? $payload : []));
+            + (isset($payload['plan_id']) || isset($payload['base_revision']) ? $payload : []));
         $this->session->flash('info', $this->t('commands.flash.queued', ['command' => $this->t('command.' . $kind), 'task' => $task['name']]));
         return $this->redirect($action === 'delete' && $back !== '/tasks' ? $agentUrl : $back);
     }
@@ -245,13 +267,22 @@ final class TasksController extends Controller
             $this->session->flash('error', $error);
             return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
         }
+        if ($this->post('_base_revision') !== (string) $current['task']['revision']) {
+            $this->session->flash('error', $this->t('commands.error.task_changed'));
+            return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
+        }
         $form = TaskForm::parse($current['task'], $this->request->post, TaskEdits::credentials($agent),
             withoutCloud: Agents::withoutCloud($agent), pathShortening: TaskForm::supportsPathShortening($agent));
         if (!$form->valid()) {
             return $this->editor($agent, $form->view, $form->errors, $current['pending'], false, 422);
         }
-        $base = $this->app->taskEdits()->baseRevision($agent, $taskId);
-        $this->app->taskEdits()->save($agent, $form, $base, $this->user());
+        $base = (int) $current['task']['revision'];
+        try {
+            $this->queueEdit($agent, $taskId, fn() => $this->app->taskEdits()->save($agent, $form, $base, $this->user()));
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
+        }
         $this->audit('task.save', 'agent', $agent['id'], ['name' => Agents::name($agent), 'task' => $form->view['name'], 'base_revision' => $base]);
         $this->session->flash('info', $this->t('task_form.flash.saved'));
         return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId);
@@ -300,7 +331,12 @@ final class TasksController extends Controller
         if (!$form->valid()) {
             return $this->editor($agent, $form->view, $form->errors, null, true, 422);
         }
-        $this->app->taskEdits()->save($agent, $form, 0, $this->user());
+        try {
+            $this->app->taskEdits()->save($agent, $form, 0, $this->user());
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect('/agents/' . $agent['id']);
+        }
         $this->audit('task.create', 'agent', $agent['id'], ['name' => Agents::name($agent), 'task' => $form->view['name']]);
         $this->session->flash('info', $this->t('task_form.flash.created'));
         return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $base['id']);
@@ -341,7 +377,8 @@ final class TasksController extends Controller
             return $this->redirect($back . '/versions');
         }
         try {
-            $result = $this->app->taskEdits()->restore($agent, $task['id'], (int) $revision, $this->user());
+            $result = $this->queueEdit($agent, $task['id'],
+                fn() => $this->app->taskEdits()->restore($agent, $task['id'], (int) $revision, $this->user()));
         } catch (\DomainException $e) {
             $this->session->flash('error', $this->t($e->getMessage()));
             return $this->redirect($back . '/versions', ['rev' => $revision]);
@@ -358,6 +395,26 @@ final class TasksController extends Controller
     }
 
     // ---- helpers ----
+
+    /** Never rebase an open form onto a later import or guess the result of an edit already on the machine. */
+    private function queueEdit(array $agent, string $taskId, callable $queue): mixed
+    {
+        return $this->app->db()->transaction(function () use ($agent, $taskId, $queue) {
+            $current = $this->app->db()->one('SELECT * FROM agents WHERE id = ? FOR UPDATE', [$agent['id']]);
+            $task = $this->app->tasks()->find($agent['id'], $taskId);
+            $pending = $this->app->taskEdits()->pending($agent, $taskId);
+            $base = (int) ($task['revision'] ?? 0);
+            if ($current === null || $current['status'] !== 'approved' || TaskEdits::remoteEditOff($current)
+                || $current['credentials'] !== $agent['credentials'] || $current['edition'] !== $agent['edition']
+                || ($task === null && $pending === null) || !empty($task['deleted']) || $this->post('_base_revision') !== (string) $base) {
+                throw new \DomainException('commands.error.task_changed');
+            }
+            if ($pending !== null && ($pending['status'] !== 'queued' || ($pending['data']['base_revision'] ?? null) !== $base)) {
+                throw new \DomainException('commands.error.task_sync');
+            }
+            return $queue();
+        });
+    }
 
     /** @return array{0: ?array, 1: ?array} the agent and its task (deleted tasks included) */
     private function load(string $agentId, string $taskId): array

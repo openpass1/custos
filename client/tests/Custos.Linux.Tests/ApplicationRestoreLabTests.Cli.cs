@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using Custos.Core.Ipc;
+using Custos.Core.Model;
 using Custos.Linux.Profiles;
 using Custos.Service.Platform;
 
@@ -9,7 +10,7 @@ public sealed partial class ApplicationRestoreLabTests
 {
     private static async Task RestoreThroughCli(string site, LinuxBackupPlatform platform, CancellationToken token)
     {
-        // The harness checks the receipts before invoking the CLI. Keep direct engine results
+        // The harness and the CLI independently check the source receipts. Keep direct engine results
         // outside the working directories used by PHP, Dovecot and the SQL loader.
         var website = RestoreVerified(site, "shop", TestPlace.NewFolder("verified-site"), platform, token);
         var mailbox = RestoreVerified("dovecot", "mail", TestPlace.NewFolder("verified-mail"), platform, token);
@@ -44,6 +45,8 @@ public sealed partial class ApplicationRestoreLabTests
             string cli = Path.Combine(AppContext.BaseDirectory, "custos");
             string folder = $"/sets/{copy.Kind}";
             string target = TestPlace.NewFolder("cli");
+            File.SetUnixFileMode(target, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            string digest = File.ReadAllLines($"/receipts/{copy.Kind}.receipt")[2];
             var before = await Status();
             var list = Tool.Run(cli, ["restore", "list", "--from", folder], out string output);
             Assert.Equal(0, list.ExitCode);
@@ -53,17 +56,20 @@ public sealed partial class ApplicationRestoreLabTests
             Assert.True(lines.Length == 1 && lines[0].Split(' ', 2)[0] == copy.Header.RunId,
                 "The CLI must list exactly the run verified against the independent receipt.");
 
-            (int ExitCode, string Output) Start(string id) =>
-                Tool.Run(cli, ["restore", "start", "--from", folder, "--set", id, "--to", target]);
+            (int ExitCode, string Output) Start(string id, string receipt) =>
+                Tool.Run(cli, ["restore", "start", "--from", folder, "--set", id, "--to", target, "--manifest-sha256", receipt]);
 
             // A valid run ID from the other folder must never fall back to the only available set.
-            var rejected = Start(otherId);
+            var rejected = Start(otherId, digest);
             Assert.Equal(1, rejected.ExitCode);
             Assert.True(rejected.Output.Contains(otherId, StringComparison.Ordinal), "Expected a refusal for the other run.");
             Assert.Equal(before.JobId, (await Status()).JobId);
             Assert.Empty(Directory.EnumerateFileSystemEntries(target));
 
-            Assert.Equal(0, Start(copy.Header.RunId).ExitCode);
+            Assert.Equal(1, Start(copy.Header.RunId, new string('0', 64)).ExitCode);
+            Assert.Equal(RunStatuses.Error, (await Status()).Result?.Status);
+            Assert.Empty(Directory.EnumerateFileSystemEntries(target));
+            Assert.Equal(0, Start(copy.Header.RunId, digest).ExitCode);
             var completed = await Status();
             Assert.False(completed.Running);
             Assert.False(string.IsNullOrEmpty(completed.JobId));

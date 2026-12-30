@@ -13,7 +13,7 @@ namespace Custos.Desktop;
 /// computer, or on a server or a cloud drive given like a destination), pick a date, pick where to, restore. The
 /// service does the work, so the window may be closed meanwhile (RestoreForm of Custos.exe).
 /// </summary>
-internal sealed class RestoreDialog : FormDialog
+internal sealed partial class RestoreDialog : FormDialog
 {
     private static readonly TimeSpan ListTimeout = TimeSpan.FromMinutes(10);
 
@@ -40,7 +40,7 @@ internal sealed class RestoreDialog : FormDialog
         [Strings.RestoreExistingSkip, Strings.RestoreExistingOverwrite, Strings.RestoreExistingOlder], 0, 420);
 
     private readonly TextItem _dumps;
-    private readonly NoteItem _dumpsNote = new(DesktopStrings.RestoreDumpsNote) { IsVisible = false };
+    private readonly NoteItem _dumpsNote = new(Strings.RestoreDumpsNote) { IsVisible = false };
     private readonly ProgressItem _progress = new() { IsVisible = false };
     private readonly NoteItem _goesOn = new(Strings.RestoreGoesOn) { IsVisible = false };
     private readonly NoteItem _result = new(string.Empty) { IsVisible = false };
@@ -54,10 +54,11 @@ internal sealed class RestoreDialog : FormDialog
     private bool _searching;
     private bool _polling;
 
-    public RestoreDialog(ServiceMonitor monitor, string? taskId)
+    public RestoreDialog(ServiceMonitor monitor, string? taskId, RecoveryActions? recovery = null)
         : base(Strings.RestoreTitle, 860, sizable: true)
     {
         _monitor = monitor;
+        _recovery = recovery;
         _byTask = new RadioItem(_from, Strings.RestoreByTask, on: true);
         _task = new ChoiceItem(null, [], 0, 420) { Indent = 30 };
         _byFolder = new RadioItem(_from, Strings.RestoreByFolder);
@@ -83,6 +84,19 @@ internal sealed class RestoreDialog : FormDialog
         Items.Add(new NoteItem(Strings.RestorePasswordNote));
         Items.Add(_search);
         Items.Add(_found);
+        _trial = new ButtonItem("settings_backup_restore", DesktopStrings.RecoveryTrial, TrialAsync, ButtonLook.Outlined);
+        _export = RecoveryButton("save", DesktopStrings.RecoveryExport, ExportReceiptAsync);
+        _open = RecoveryButton("file_open", DesktopStrings.RecoveryOpen, OpenReceiptAsync);
+        _remove = ButtonItem.Of(null, DesktopStrings.RecoveryRemove, RemoveReceipt, ButtonLook.Text);
+        if (recovery is not null)
+        {
+            Items.Add(_trial);
+            Items.Add(_receiptHelp);
+            Items.Add(_export);
+            Items.Add(_open);
+            Items.Add(_receiptInfo);
+            Items.Add(_remove);
+        }
         Items.Add(_whereHeading);
         Items.Add(_toOriginal);
         Items.Add(_toFolder);
@@ -90,6 +104,18 @@ internal sealed class RestoreDialog : FormDialog
         Items.Add(_existing);
         Items.Add(_dumps);
         Items.Add(_dumpsNote);
+        _preview = RecoveryButton("description", DesktopStrings.RecoveryPreview, PreviewAsync);
+        _save = RecoveryButton("save", DesktopStrings.RecoverySave, SavePlanAsync);
+        _consent.OnChange = UpdateControls;
+        if (recovery is not null)
+        {
+            Items.Add(_preview);
+            Items.Add(_planWarning);
+            Items.Add(_plan);
+            Items.Add(_save);
+            Items.Add(_consent);
+            Items.Add(_recoveryIssue);
+        }
         Items.Add(_progress);
         Items.Add(_goesOn);
         Items.Add(_result);
@@ -108,7 +134,11 @@ internal sealed class RestoreDialog : FormDialog
             };
         }
 
-        _to.Items[0].OnChange = UpdateControls;
+        foreach (var item in _to.Items)
+        {
+            item.OnChange = OptionsChanged;
+        }
+        _target.OnChange = _existing.OnChange = _dumps.OnChange = OptionsChanged;
         _task.OnChange = ClearSets;
         _folder.OnChange = ClearSets;
         _account.OnChange = ClearSets;
@@ -127,7 +157,13 @@ internal sealed class RestoreDialog : FormDialog
                 _search.Press();
             }
         };
-        Closed += (_, _) => _poll.Stop();
+        Closed += (_, _) =>
+        {
+            _poll.Stop();
+            _closed = true;
+            _password.Load(null);
+            ClearReceipt();
+        };
         UpdateControls();
     }
 
@@ -140,16 +176,46 @@ internal sealed class RestoreDialog : FormDialog
     /// <summary>Starts the restore of the chosen set; the window stays open and shows how it goes.</summary>
     protected override async Task<bool> OkAsync()
     {
-        if (_running || _searching || Chosen() is not { } set)
+        if (_running || _searching || _workingRecovery || !HasAccess() || Chosen() is not { } set)
         {
             return false;
         }
 
+        if (_checked)
+        {
+            await RunRecoveryAsync(CheckedStartAsync, starting: true);
+            return false;
+        }
+
+        var request = PrepareRestore(set);
+        if (request is null)
+        {
+            return false;
+        }
+        int revision = _revision;
+        string question = Strings.RestoreQuestion(set, request.TargetFolder, request.DumpsFolder, request.Existing);
+        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, defaultNo: set.IsIncomplete)
+            || !Current(revision, set) || set.IsIncomplete != request.ExpectedIncomplete || _checked)
+        {
+            return false;
+        }
+
+        var started = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStart, request,
+            IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult, ListTimeout);
+        if (HasAccess())
+        {
+            Track(started);
+        }
+        return false;
+    }
+
+    private RestoreStartRequest? PrepareRestore(RestoreSetInfo set)
+    {
         if (!_toFolder.On && RestoreEngine.IsRemote(set.Header))
         {
             UpdateControls();
             ShowError(Messages.RestoreRemoteNeedsFolder);
-            return false;
+            return null;
         }
 
         string? target = null;
@@ -159,18 +225,18 @@ internal sealed class RestoreDialog : FormDialog
             if (!ValidFolder(target))
             {
                 _target.Error = Strings.RestoreChooseTarget;
-                return false;
+                return null;
             }
         }
 
         string? dumps = null;
-        if (target is null && set.Header.Databases.Count > 0 && _dumps.Value.Length > 0)
+        if (target is null && set.HasDumpFiles && _dumps.Value.Length > 0)
         {
             dumps = _dumps.Value;
             if (!ValidFolder(dumps))
             {
                 _dumps.Error = Strings.RestoreChooseTarget;
-                return false;
+                return null;
             }
         }
 
@@ -180,16 +246,8 @@ internal sealed class RestoreDialog : FormDialog
             2 => RestoreExisting.OverwriteOlder,
             _ => RestoreExisting.Skip,
         };
-        string question = target is null
-            ? Strings.Format(existing == RestoreExisting.Skip ? Strings.RestoreConfirmOriginal : Strings.RestoreConfirmOriginalOverwrite, set.Header.SetName)
-            : Strings.Format(Strings.RestoreConfirmFolder, set.Header.SetName, target);
-        if (!await Dialogs.Ask(this, question, Strings.RestoreStart, Strings.ButtonCancel) || Chosen() != set || _running || _searching)
-        {
-            return false;
-        }
-
         var source = Source();
-        var started = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStart, new RestoreStartRequest
+        return new RestoreStartRequest
         {
             TaskId = source.TaskId,
             Folder = source.Folder,
@@ -198,40 +256,56 @@ internal sealed class RestoreDialog : FormDialog
             Password = source.Password,
             Location = set.Location,
             SetRunId = set.Header.RunId,
+            ExpectedIncomplete = set.IsIncomplete,
             Where = set.Where,
             DestinationId = set.DestinationId,
             TargetFolder = target,
             DumpsFolder = dumps,
             Existing = existing,
-        },
-            IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult, ListTimeout);
+        };
+    }
+
+    private void Track(RestoreStartResult started)
+    {
         _jobId = started.JobId;
         _running = true;
         _result.Show(null);
         _progress.Percent = 0;
         _progress.Text = Strings.RestoreStarting;
-        _poll.Start();
+        if (_monitor.IsConnected)
+        {
+            _poll.Start();
+        }
         UpdateControls();
-        return false;
     }
 
     /// <summary>Shows the sets the service found (also used by the pictures).</summary>
     internal void ShowSets(RestoreListResult result)
     {
+        if (!HasAccess())
+        {
+            return;
+        }
         ClearSets();
         int at = Items.IndexOf(_found) + 1;
         var choices = new RadioGroup();
+        bool multipleDestinations = result.Sets.Select(s => s.DestinationId).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any();
         foreach (var set in result.Sets)
         {
             var header = set.Header;
             string size = set.Storage == "folder" ? Sizes.Format(header.SetBytes) : Sizes.Format(set.Bytes);
-            var item = new RadioItem(choices,
-                Describe.Time(header.StartedAt) + " · " + Words.BackupType(header.BackupType) + " · " + header.SetName + StorageSuffix(set),
+            string title = Describe.Time(header.StartedAt) + " · " + Words.BackupType(header.BackupType) + " · " + header.SetName + StorageSuffix(set);
+            if (multipleDestinations)
+            {
+                // Two destinations can hold copies of the same run with identical names and dates.
+                title += Environment.NewLine + CopyLocation(set);
+            }
+            var item = new RadioItem(choices, Strings.RestoreChoice(set, title),
                 Strings.Format(DesktopStrings.RestoreSetHint, Describe.Number(header.SetFileCount), size, set.Where),
                 on: _setItems.Count == 0)
             {
                 Tag = set,
-                OnChange = UpdateControls,
+                OnChange = SetChanged,
             };
             _setItems.Add(item);
             Items.Insert(at++, item);
@@ -241,6 +315,12 @@ internal sealed class RestoreDialog : FormDialog
         _found.Show(result.Problems.Count == 0 ? found : found + Environment.NewLine + string.Join(Environment.NewLine, result.Problems.Take(5)),
             result.Problems.Count == 0 ? Tone.Plain : Tone.Error);
         UpdateControls();
+    }
+
+    private static string CopyLocation(RestoreSetInfo set)
+    {
+        string label = TransferReview.Literal(set.Where);
+        return Guid.TryParse(set.DestinationId, out var id) ? "ID " + id.ToString("N")[^8..] + " · " + label : label;
     }
 
     private static string L(string label) => label.TrimEnd(':', ' ');
@@ -271,7 +351,14 @@ internal sealed class RestoreDialog : FormDialog
         _task.Options = [.. _tasks.Select(t => t.Name)];
         int index = _tasks.FindIndex(t => Describe.SameId(t.Id, taskId));
         _task.Load(index >= 0 ? index : 0);
-        if (_tasks.Count == 0)
+        if (taskId is not null && index < 0)
+        {
+            // The requested task may not have reached this snapshot yet. Do not automatically
+            // search the first available task just because it sorts to the top of the list.
+            _byFolder.Load();
+            _found.Show(DesktopStrings.RestoreTaskUnavailable, Tone.Caution);
+        }
+        else if (_tasks.Count == 0)
         {
             _byFolder.Load();
         }
@@ -289,7 +376,7 @@ internal sealed class RestoreDialog : FormDialog
 
     private void UpdateControls()
     {
-        bool idle = !_running && !_searching;
+        bool idle = !_running && !_searching && !_workingRecovery && !_revoked;
         _byTask.IsEnabled = idle && _tasks.Count > 0;
         _task.IsEnabled = idle && _byTask.On;
         _byFolder.IsEnabled = idle;
@@ -307,26 +394,27 @@ internal sealed class RestoreDialog : FormDialog
         // A copy of a Linux server goes into a folder only, as tars and dumps (CUSTOS-remote-pull.md 4.5).
         var set = Chosen();
         bool remote = set is not null && RestoreEngine.IsRemote(set.Header);
-        if (remote && !_toFolder.On)
+        if ((remote || _checked) && !_toFolder.On)
         {
             _toFolder.Load();
         }
 
         bool any = _setItems.Count > 0;
         _whereHeading.IsVisible = _toOriginal.IsVisible = _toFolder.IsVisible = _target.IsVisible = _existing.IsVisible = any;
-        _toOriginal.IsEnabled = idle && !remote;
+        _toOriginal.IsEnabled = idle && !remote && !_checked;
         _toFolder.IsEnabled = idle;
         _target.IsEnabled = idle && _toFolder.On;
-        _existing.IsEnabled = idle;
+        _existing.IsEnabled = idle && !_checked;
 
         // Dumps go into «db» of the other folder; to the original places they need a folder of their own.
-        bool dumps = set is { Header.Databases.Count: > 0 };
-        _dumpsNote.Text = remote ? Strings.RestoreRemoteNote : DesktopStrings.RestoreDumpsNote;
-        _dumpsNote.IsVisible = dumps || remote;
-        _dumps.IsVisible = dumps && _toOriginal.On;
-        _dumps.IsEnabled = idle;
-        AllowOk = idle && set is not null;
-        _stop.IsVisible = StopRequest is not null;
+        bool dumps = set is { HasDumpFiles: true };
+        _dumpsNote.Text = remote ? Strings.RestoreRemoteNote : Strings.RestoreDumpsNote;
+        _dumpsNote.IsVisible = !_checked && (dumps || remote);
+        _dumps.IsVisible = dumps && _toOriginal.On && !_checked;
+        _dumps.IsEnabled = idle && !_checked;
+        UpdateRecovery(set, idle);
+        AllowOk = idle && set is not null && (!_checked || CanStartChecked(set));
+        _stop.IsVisible = !_revoked && StopRequest is not null;
         _progress.IsVisible = _goesOn.IsVisible = _running;
     }
 
@@ -336,9 +424,13 @@ internal sealed class RestoreDialog : FormDialog
     /// </summary>
     private async Task ChooseStoreAsync()
     {
+        if (Busy || !HasAccess())
+        {
+            return;
+        }
         var start = _storeDestination ?? new TaskDestination { Kind = CustosEdition.IsLegacy ? DestinationKinds.Sftp : DestinationKinds.GDrive };
         var dialog = new DestinationDialog(new EditorContext(_monitor) { Owner = this }, start, isNew: _storeDestination is null, Strings.RestoreStoreTitle);
-        if (!await dialog.ShowAsync(this, _monitor))
+        if (!await dialog.ShowAsync(this, _monitor) || !HasAccess())
         {
             return;
         }
@@ -366,6 +458,7 @@ internal sealed class RestoreDialog : FormDialog
 
     private void ClearSets()
     {
+        ClearReceipt();
         foreach (var item in _setItems)
         {
             Items.Remove(item);
@@ -391,6 +484,10 @@ internal sealed class RestoreDialog : FormDialog
 
     private async Task SearchAsync()
     {
+        if (Busy || !HasAccess())
+        {
+            return;
+        }
         if (_byFolder.On && !ValidFolder(_folder.Value, allowShare: true))
         {
             _folder.Error = Strings.RestoreChooseFolder;
@@ -422,11 +519,11 @@ internal sealed class RestoreDialog : FormDialog
 
     private async Task StopAsync()
     {
-        if (StopRequest is { } request)
+        if (HasAccess() && StopRequest is { } request)
         {
             var result = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStop, request,
                 IpcJsonContext.Default.RestoreStopRequest, IpcJsonContext.Default.OkResult);
-            if (!result.Ok && StopRequest?.JobId == request.JobId)
+            if (HasAccess() && !result.Ok && StopRequest?.JobId == request.JobId)
             {
                 ShowError(result.Message);
             }
@@ -435,7 +532,7 @@ internal sealed class RestoreDialog : FormDialog
 
     private async void Poll()
     {
-        if (_polling)
+        if (_polling || !HasAccess())
         {
             return;
         }
@@ -446,7 +543,7 @@ internal sealed class RestoreDialog : FormDialog
         {
             var status = await _monitor.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance,
                 IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.RestoreStatusResult);
-            if (IsVisible && (job == _jobId || status.JobId == _jobId))
+            if (HasAccess() && IsVisible && (job == _jobId || status.JobId == _jobId))
             {
                 await ShowStatusAsync(status);
             }
@@ -496,11 +593,14 @@ internal sealed class RestoreDialog : FormDialog
         UpdateControls();
         if (status.Result is { } result)
         {
-            string line = Strings.Format(Strings.RestoreResultText, Words.Status(result.Status), Describe.Number(result.FilesRestored),
-                Describe.Number(result.FilesSkipped), Describe.Number(result.FilesFailed));
-            string text = line + (result.ErrorMessage is { } error ? Environment.NewLine + Environment.NewLine + error : string.Empty)
+            string text = Strings.RestoreSummary(result) + (result.ErrorMessage is { } error ? Environment.NewLine + Environment.NewLine + error : string.Empty)
                 + (status.LogFile is { } log ? Environment.NewLine + Environment.NewLine + Strings.Format(Strings.RestoreLogFile, log) : string.Empty);
-            _result.Show(text, result.Status == RunStatuses.Success ? Tone.Plain : Tone.Error);
+            _result.Show(text, result.Status switch
+            {
+                RunStatuses.Success => Tone.Plain,
+                RunStatuses.Warning => Tone.Caution,
+                _ => Tone.Error,
+            });
             if (wasRunning)
             {
                 await Dialogs.Show(this, text);
@@ -510,7 +610,7 @@ internal sealed class RestoreDialog : FormDialog
 
     private async Task BrowseAsync(TextItem box)
     {
-        if (await PickFolderAsync(this, Strings.RestoreChooseFolder, box.Value) is { } folder)
+        if (!Busy && HasAccess() && await PickFolderAsync(this, Strings.RestoreChooseFolder, box.Value) is { } folder && HasAccess())
         {
             box.Text = folder;
         }

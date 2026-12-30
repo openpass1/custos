@@ -114,16 +114,23 @@ function Assert-BackupState($Connection, $Snapshot, $Expected) {
     }
 
     $history = Invoke-CustosRequest $Connection history.get @{task_id=$Expected.TaskId}
-    $run = $history.runs[0]
-    if ($history.runs.Count -ne 1 -or $history.more -or $state.running -or $state.queued -or
-        $state.task_id -ne $Expected.TaskId -or $state.last_run.run_id -ne $Expected.RunId -or
-        $state.last_run.status -ne 'success' -or $run.task_id -ne $Expected.TaskId -or $run.run_id -ne $Expected.RunId -or
-        $run.trigger -ne 'manual' -or $run.backup_type -ne 'full' -or $run.bytes_written -ne $Expected.ArchiveBytes -or
-        !$run.finished_at -or $run.status -ne 'success' -or $run.errors -ne 0 -or $run.warnings -ne 0 -or
-        $run.destinations.Count -ne 1 -or $run.destinations[0].destination_id -ne $Expected.DestinationId -or
-        $run.destinations[0].status -ne 'success' -or $run.destinations[0].bytes -ne $Expected.ArchiveBytes -or
-        !$run.verify.ok -or $run.verify.sets_checked -ne 1 -or $run.verify.failed_sets.Count) {
-        throw 'Expected the original successful, verified backup in the task state and history.'
+    if ($history.runs.Count -ne $Expected.Points.Count -or $history.more -or $state.running -or $state.queued -or
+        @($history.runs | ForEach-Object started_at | Sort-Object -Unique).Count -ne $Expected.Points.Count -or
+        $state.task_id -ne $Expected.TaskId -or $state.last_run.run_id -ne $Expected.Points[-1].RunId -or
+        $state.last_run.status -ne 'success') {
+        throw 'Unexpected task state or number of backups.'
+    }
+    foreach ($point in $Expected.Points) {
+        $runs = @($history.runs | Where-Object run_id -eq $point.RunId)
+        $run = $runs[0]
+        if ($runs.Count -ne 1 -or $run.task_id -ne $Expected.TaskId -or
+            $run.trigger -ne 'manual' -or $run.backup_type -ne 'full' -or $run.bytes_written -ne $point.ArchiveBytes -or
+            !$run.finished_at -or $run.status -ne 'success' -or $run.errors -ne 0 -or $run.warnings -ne 0 -or
+            $run.destinations.Count -ne 1 -or $run.destinations[0].destination_id -ne $Expected.DestinationId -or
+            $run.destinations[0].status -ne 'success' -or $run.destinations[0].bytes -ne $point.ArchiveBytes -or
+            !$run.verify.ok -or $run.verify.sets_checked -ne 1 -or $run.verify.failed_sets.Count) {
+            throw 'Expected the original successful, verified backup in the task state and history.'
+        }
     }
 }
 
@@ -133,16 +140,15 @@ function New-LabBackup($Connection, $Root) {
     }
     $source = Join-Path $Root 'source'
     $copies = Join-Path $Root 'copies'
-    [void][IO.Directory]::CreateDirectory("$source/nested")
+    [void][IO.Directory]::CreateDirectory("$source/Подпапка")
     [void][IO.Directory]::CreateDirectory($copies)
     [IO.File]::WriteAllBytes("$source/original.bin", [byte[]](0..255))
-    [IO.File]::WriteAllText("$source/nested/Отчёт.bin", 'Данные до обновления')
+    [IO.File]::WriteAllText("$source/Подпапка/Отчёт.bin", 'Данные до обновления')
     [IO.File]::WriteAllText("$source/excluded.csv", 'excluded')
     $expected = @{
         Source=$source; Copies=$copies
-        Original=(Get-FileHash -LiteralPath "$source/original.bin").Hash
-        Nested=(Get-FileHash -LiteralPath "$source/nested/Отчёт.bin").Hash
-        Bytes=(Get-Item -LiteralPath "$source/original.bin").Length + (Get-Item -LiteralPath "$source/nested/Отчёт.bin").Length
+        Points=@()
+        Nested=(Get-FileHash -LiteralPath "$source/Подпапка/Отчёт.bin").Hash
     }
 
     # Only the old service receives a password, once. Keep it out of the expected results.
@@ -158,32 +164,52 @@ function New-LabBackup($Connection, $Root) {
         archive=@{format='zip'; encrypt=$true; password_credential_id=$secret.id}
         vss=@{enabled=$false}; layout=@{keep_top_dir=$false}; verify=@{every_runs=1}
     }}).task
-    if (!$task.id -or !$task.destinations[0].id -or !(Invoke-CustosRequest $Connection tasks.run @{task_id=$task.id}).ok) {
-        throw 'Could not start the original backup.'
-    }
-
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        if ($timer.Elapsed.TotalSeconds -ge 90) { throw 'Timed out waiting for the original backup.' }
-        Start-Sleep -Milliseconds 250
-        $snapshot = Invoke-CustosRequest $Connection agent.snapshot
-        $state = $snapshot.states[0]
-        # A run ID can be persisted before the service marks the task as running.
-    } while ($state.running -or $state.queued -or !$state.last_run.finished_at)
-
-    if (!$state.last_run.run_id -or $state.last_run.status -ne 'success') { throw 'Original backup failed.' }
+    if (!$task.id -or !$task.destinations[0].id) { throw 'Could not save the test task.' }
     $expected.TaskId = $task.id
     $expected.Revision = $task.revision
     $expected.CredentialId = $secret.id
     $expected.DestinationId = $task.destinations[0].id
-    $expected.RunId = $state.last_run.run_id
-    $archives = @(Get-ChildItem -LiteralPath $copies -Recurse -File -Filter '*.zip')
-    if ($archives.Count -ne 1) { throw 'Expected one ZIP.' }
-    $expected.Archive = $archives[0].FullName
-    $expected.ArchiveBytes = $archives[0].Length
-    $expected.Digest = (Get-FileHash -LiteralPath $expected.Archive).Hash
-    Assert-BackupState $Connection $snapshot $expected
-    $zip = [IO.Compression.ZipFile]::OpenRead($expected.Archive)
+    Add-LabBackupPoint $Connection $expected
+    [IO.File]::WriteAllText("$source/original.bin", 'second version')
+    # History orders runs by a timestamp with one-second resolution.
+    Start-Sleep -Milliseconds 1100
+    Add-LabBackupPoint $Connection $expected
+    [IO.File]::WriteAllText("$source/original.bin", 'changed after backup')
+    Write-Host 'Created and verified two encrypted ZIPs with different source data.'
+    return $expected
+}
+
+function Add-LabBackupPoint($Connection, $Expected) {
+    $source = $Expected.Source
+    $previousIds = @($Expected.Points | ForEach-Object RunId)
+    $previousFiles = @($Expected.Points | ForEach-Object Archive)
+    if (!(Invoke-CustosRequest $Connection tasks.run @{task_id=$Expected.TaskId}).ok) {
+        throw 'Could not start the backup.'
+    }
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        if ($timer.Elapsed.TotalSeconds -ge 90) { throw 'Timed out waiting for the backup.' }
+        Start-Sleep -Milliseconds 250
+        $snapshot = Invoke-CustosRequest $Connection agent.snapshot
+        $state = $snapshot.states[0]
+        # A run ID can be persisted before the service marks the task as running.
+    } while ($state.running -or $state.queued -or !$state.last_run.finished_at -or $state.last_run.run_id -in $previousIds)
+
+    if (!$state.last_run.run_id -or $state.last_run.status -ne 'success') { throw 'Backup failed.' }
+    $archives = @(Get-ChildItem -LiteralPath $Expected.Copies -Recurse -File -Filter '*.zip' |
+        Where-Object { $_.FullName -notin $previousFiles })
+    if ($archives.Count -ne 1) { throw 'Expected one new ZIP.' }
+    $point = @{
+        RunId=$state.last_run.run_id
+        Archive=$archives[0].FullName
+        ArchiveBytes=$archives[0].Length
+        Digest=(Get-FileHash -LiteralPath $archives[0].FullName).Hash
+        Original=(Get-FileHash -LiteralPath "$source/original.bin").Hash
+        Bytes=(Get-Item -LiteralPath "$source/original.bin").Length + (Get-Item -LiteralPath "$source/Подпапка/Отчёт.bin").Length
+    }
+    $Expected.Points += $point
+    Assert-BackupState $Connection $snapshot $Expected
+    $zip = [IO.Compression.ZipFile]::OpenRead($point.Archive)
     try {
         # Directory entries have no payload and may be unencrypted.
         $files = @($zip.Entries | Where-Object Name)
@@ -193,35 +219,43 @@ function New-LabBackup($Connection, $Root) {
             throw 'Expected two encrypted files and an encrypted manifest.'
         }
     } finally { $zip.Dispose() }
-    [IO.File]::WriteAllText("$source/original.bin", 'changed after backup')
-    Write-Host 'Created and verified an encrypted ZIP with two files and one successful run.'
-    return $expected
 }
 
 function Test-LabRecovery($Connection, $Root, $Expected) {
     Assert-BackupState $Connection $Connection.Snapshot $Expected
-    Write-Host 'The saved task, credential reference and original run survived the upgrade.'
+    Write-Host 'The saved task, credential reference and both runs survived the upgrade.'
 
     # A folder lookup cannot borrow the task password. Neither lookup supplies a password.
     $anonymous = Invoke-CustosRequest $Connection restore.list @{folder=$Expected.Copies}
-    if ($anonymous.sets.Count -ne 0 -or $anonymous.problems.Count -ne 1 -or
-        !$anonymous.problems[0].Contains($Expected.Archive, [StringComparison]::OrdinalIgnoreCase)) {
-        throw 'Expected the service to skip this ZIP without its password.'
+    if ($anonymous.sets.Count -ne 0 -or $anonymous.problems.Count -ne $Expected.Points.Count) {
+        throw 'Expected every ZIP to be skipped without the password.'
     }
     $listing = Invoke-CustosRequest $Connection restore.list @{task_id=$Expected.TaskId}
-    $set = $listing.sets[0]
-    if ($listing.problems.Count -or $listing.sets.Count -ne 1 -or $set.storage -ne 'zip' -or
-        $set.location -ne $Expected.Archive -or $set.destination_id -ne $Expected.DestinationId -or
-        $set.header.task_id -ne $Expected.TaskId -or $set.header.run_id -ne $Expected.RunId -or
-        $set.header.backup_type -ne 'full' -or $set.header.set_file_count -ne 2 -or $set.header.set_bytes -ne $Expected.Bytes) {
-        throw 'The original ZIP was not found through the saved task.'
+    if ($listing.problems.Count -or $listing.sets.Count -ne $Expected.Points.Count) {
+        throw 'Expected the original ZIPs through the saved task.'
     }
-    Write-Host 'The encrypted ZIP was unreadable by folder alone and opened through its task.'
+    foreach ($point in $Expected.Points) {
+        $problems = @($anonymous.problems | Where-Object { $_.Contains($point.Archive, [StringComparison]::OrdinalIgnoreCase) })
+        $matchesById = @($listing.sets | Where-Object { $_.header.run_id -eq $point.RunId })
+        $set = $matchesById[0]
+        if ($problems.Count -ne 1 -or $matchesById.Count -ne 1 -or $set.storage -ne 'zip' -or
+            $set.location -ne $point.Archive -or $set.destination_id -ne $Expected.DestinationId -or
+            $set.header.task_id -ne $Expected.TaskId -or $set.header.backup_type -ne 'full' -or
+            $set.header.set_file_count -ne 2 -or $set.header.set_bytes -ne $point.Bytes) {
+            throw 'The ZIP was not identified by the original run ID.'
+        }
+        $target = (New-Item -Path (Join-Path $Root ([Guid]::NewGuid().ToString('N'))) -ItemType Directory).FullName
+        Test-LabPointRecovery $Connection $Expected $point $set $target
+    }
+    foreach ($point in $Expected.Points) {
+        if ((Get-FileHash -LiteralPath $point.Archive).Hash -ne $point.Digest) { throw 'ZIP changed.' }
+    }
+    Write-Host 'Both encrypted ZIPs were skipped without the password and recovered through the saved task.'
+}
 
-    $target = Join-Path $Root 'restored'
-    [void](New-Item -Path $target -ItemType Directory)
+function Test-LabPointRecovery($Connection, $Expected, $Point, $Set, $Target) {
     $job = Invoke-CustosRequest $Connection restore.start @{
-        task_id=$Expected.TaskId; destination_id=$Expected.DestinationId; set_run_id=$Expected.RunId
+        task_id=$Expected.TaskId; destination_id=$Expected.DestinationId; set_run_id=$Point.RunId
         location=$set.location; where=$set.where; target_folder=$target
     }
     if (!$job.ok -or !$job.job_id -or !$job.log_file) { throw 'Restore was not accepted.' }
@@ -238,17 +272,16 @@ function Test-LabRecovery($Connection, $Root, $Expected) {
     $result = $status.result
     if (!$status.finished_at -or $result.status -ne 'success' -or $result.files_restored -ne 2 -or
         $result.files_skipped -ne 0 -or $result.files_failed -ne 0 -or $result.warnings -ne 0 -or
-        $result.bytes -ne $Expected.Bytes) {
+        $result.bytes -ne $Point.Bytes) {
         throw 'The restore did not finish cleanly.'
     }
     $source = $Expected.Source
     if (@(Get-ChildItem -LiteralPath $target -Recurse -File -Force).Count -ne 2 -or
-        (Get-FileHash -LiteralPath "$target/original.bin").Hash -ne $Expected.Original -or
-        (Get-FileHash -LiteralPath "$target/nested/Отчёт.bin").Hash -ne $Expected.Nested -or
+        (Get-FileHash -LiteralPath "$target/original.bin").Hash -ne $Point.Original -or
+        (Get-FileHash -LiteralPath "$target/Подпапка/Отчёт.bin").Hash -ne $Expected.Nested -or
         [IO.File]::ReadAllText("$source/original.bin") -cne 'changed after backup' -or
         [IO.File]::ReadAllText("$source/excluded.csv") -cne 'excluded' -or
-        (Get-FileHash -LiteralPath "$source/nested/Отчёт.bin").Hash -ne $Expected.Nested -or
-        (Get-FileHash -LiteralPath $Expected.Archive).Hash -ne $Expected.Digest) {
+        (Get-FileHash -LiteralPath "$source/Подпапка/Отчёт.bin").Hash -ne $Expected.Nested) {
         throw 'Recovered files, source or archive did not match.'
     }
     Write-Host 'Restored both original files to a new folder without password input. Source and ZIP unchanged.'

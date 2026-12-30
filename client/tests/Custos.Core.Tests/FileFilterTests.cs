@@ -82,6 +82,43 @@ public sealed class FileFilterTests
     }
 
     [Fact]
+    public void The_measurement_explains_the_same_omissions_as_the_actual_scan()
+    {
+        using var temp = new TempFolder();
+        foreach (string name in new[] { "copy.txt", "ignore.pdf", "sub/relative.txt", "absolute.txt", "skip/inside.txt", "target/backup.txt", "mount/remote.txt" })
+        {
+            temp.WriteFile("source/" + name, "data", DateTime.UtcNow);
+        }
+        string path = temp.Combine("source");
+        var source = new TaskSource { Path = path };
+        // Absolute Unix masks are interpreted by the Linux edition. Other platforms use a name mask here.
+        string absolute = CustosEdition.IsLinux || OperatingSystem.IsWindows() ? Path.Combine(path, "absolute.txt") : "absolute.txt";
+        var filter = new FileFilter(new TaskFilters
+        {
+            Include = ["*.txt"], Exclude = ["sub/relative.txt", absolute], ExcludeDirs = ["skip"],
+        });
+        var included = new List<string>();
+        var skipped = new Dictionary<string, string>(StringComparer.Ordinal);
+        var token = TestContext.Current.CancellationToken;
+        static string? Mounted(string read) => Path.GetFileName(read) == "mount" ? "mount boundary" : null;
+        static bool Destination(string _, string original) => Path.GetFileName(original) == "target";
+        var scan = SourceScanner.Scan(source, 0, path, filter, (_, reason) => Assert.Fail(reason), token,
+            skipFolder: Mounted, excludeFolder: Destination);
+        Assert.True(SourceScanner.Measure(source, path, filter, _ => { }, (_, reason) => Assert.Fail(reason), token,
+            skipFolder: Mounted, excludeFolder: Destination, onFile: (relative, _) => included.Add(relative),
+            onExcluded: (original, reason) => skipped.Add(Path.GetFileName(original), reason)));
+        Assert.Equal("copy.txt", Assert.Single(included));
+        Assert.Equal(Assert.Single(scan.Files).RelativePath, included[0]);
+        Assert.Equal(6, skipped.Count);
+        Assert.Equal(Messages.SelectionNoMatch, skipped["ignore.pdf"]);
+        Assert.Equal(Messages.Format(Messages.SelectionMask, "sub/relative.txt"), skipped["relative.txt"]);
+        Assert.Equal(Messages.Format(Messages.SelectionMask, absolute), skipped["absolute.txt"]);
+        Assert.Equal(Messages.Format(Messages.SelectionMask, "skip"), skipped["skip"]);
+        Assert.Equal(Messages.SelectionDestination, skipped["target"]);
+        Assert.Equal("mount boundary", skipped["mount"]);
+    }
+
+    [Fact]
     public void Measuring_sources_reports_filtered_bytes_without_waiting_for_the_walk_to_finish()
     {
         using var temp = new TempFolder();

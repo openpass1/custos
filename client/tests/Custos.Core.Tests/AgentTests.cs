@@ -293,6 +293,32 @@ public sealed class ConfigStoreTests : IDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public void A_locked_task_file_cannot_reenable_an_old_task_or_lose_the_current_one(bool hasBackup)
+    {
+        var saved = _store.SaveTask(new TaskDefinition { Name = "Docs", Enabled = hasBackup }, null, "local:a", Now).Saved;
+        if (hasBackup)
+        {
+            saved.Enabled = false;
+            _store.SaveTask(saved, saved.Revision, "local:a", Now);
+        }
+
+        string path = _temp.Combine("config", ConfigStore.TasksFileName);
+        Assert.Equal(hasBackup, File.Exists(path + ".bak"));
+        byte[] before = File.ReadAllBytes(path);
+        using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            Assert.ThrowsAny<IOException>(() => _store.Load());
+            Assert.False(Assert.Single(_store.GetTasks()).Enabled);
+        }
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Empty(Directory.GetFiles(_temp.Combine("config"), ConfigStore.TasksFileName + ".damaged-*"));
+        _store.Load();
+        Assert.False(Assert.Single(_store.GetTasks()).Enabled);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public void A_settings_access_error_cannot_restore_an_older_permission_or_panel_url(bool changeAddressLast)
     {
         _store.SaveSettings(new AgentSettings { AllowRemoteEdit = true });

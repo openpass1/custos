@@ -633,6 +633,38 @@ public sealed class DialogTests
         Assert.Equal(full.SetName, form.SetList.Items[1].SubItems[2].Text);
     });
 
+    [Theory]
+    [InlineData("ru-RU")]
+    [InlineData("en-US")]
+    public void An_incomplete_set_is_marked_before_and_after_recovering_its_files(string culture) => Sta.Run(culture, () =>
+    {
+        using var monitor = Samples.Monitor();
+        using var form = new RestoreForm(monitor, Samples.OfficeId);
+        form.Show();
+        Sta.Pump();
+        var partial = new Core.Ipc.RestoreSetInfo
+        {
+            Location = @"D:\Backup\partial",
+            Header = new() { SetName = "Partial", Databases = [new() { Engine = DbEngines.MySql, Name = "shop", Ok = false }] },
+        };
+        form.ShowSets(new() { Sets = [partial, new() { Location = @"D:\Backup\older", Header = new() { SetName = "Older" } }] });
+        Sta.Pump();
+
+        Assert.StartsWith(Core.Messages.RestoreSetIncompleteLabel, form.SetList.Items[0].SubItems[2].Text, StringComparison.Ordinal);
+        Assert.Equal("Older", form.SetList.Items[1].SubItems[2].Text);
+        Assert.False(Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreDumpsFolder).Visible);
+        Assert.True(Sta.Find<Button>(form).Single(b => b.Text == Strings.RestoreStart).Enabled);
+        string prompt = Strings.RestoreQuestion(partial, null, null, Core.Backup.RestoreExisting.Overwrite);
+        Assert.Contains(Core.Messages.RestoreSetIncomplete, prompt, StringComparison.Ordinal);
+        Assert.DoesNotContain(Strings.RestoreSkipDumps, prompt, StringComparison.Ordinal);
+        Assert.Contains(Strings.Format(Strings.RestoreConfirmOriginalOverwrite, "Partial"), prompt, StringComparison.Ordinal);
+
+        form.ShowStatus(new() { Result = new() { Status = RunStatuses.Warning, SourceIncomplete = true, FilesRestored = 1, FilesSkipped = 2, Warnings = 1 } });
+        Assert.True(Sta.ShowsPart(form, Core.Messages.RestoreSetIncomplete));
+        Assert.True(Sta.ShowsPart(form, Core.Messages.RestoreSkippedCheck));
+        Assert.True(Sta.ShowsPart(form, Strings.Format(Strings.HistoryWarnings, "1")));
+    });
+
     [Fact]
     public void The_restore_window_can_only_stop_the_displayed_job() => Sta.Run("ru-RU", () =>
     {
@@ -684,6 +716,9 @@ public sealed class DialogTests
         var note = Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreDumpsNote);
         Assert.True(note.Visible);
         Assert.True(Sta.Find<Label>(form).Single(l => l.Text == Strings.RestoreDumpsFolder).Visible);
+        var set = Assert.IsType<Core.Ipc.RestoreSetInfo>(form.SetList.Items[0].Tag);
+        Assert.Contains(Strings.RestoreSkipDumps, Strings.RestoreQuestion(set, null, null, Core.Backup.RestoreExisting.Skip), StringComparison.Ordinal);
+        Assert.Contains(@"D:\Dump\db", Strings.RestoreQuestion(set, null, @"D:\Dump", Core.Backup.RestoreExisting.Skip), StringComparison.Ordinal);
 
         form.SetList.Items[1].Selected = true;
         Sta.Pump();

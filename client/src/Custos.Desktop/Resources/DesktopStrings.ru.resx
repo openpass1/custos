@@ -574,6 +574,12 @@
   <data name="RestoreSetHint" xml:space="preserve">
     <value>{0} файлов · {1} · {2}</value>
   </data>
+  <data name="RestoreCopyFrom" xml:space="preserve">
+    <value>Место хранения копии — {0}</value>
+  </data>
+  <data name="RestoreTaskUnavailable" xml:space="preserve">
+    <value>Выбранного задания пока нет в списке. Откройте восстановление после обновления списка или выберите источник вручную.</value>
+  </data>
   <data name="LinuxCloudAppMissing" xml:space="preserve">
     <value>Для входа в {0} укажите Client ID собственного приложения, затем продолжите вход в этом окне.</value>
   </data>
@@ -896,9 +902,6 @@
   </data>
   <data name="DbFindNothing" xml:space="preserve">
     <value>Серверы не найдены. Выберите СУБД и укажите папку с утилитами вручную.</value>
-  </data>
-  <data name="RestoreDumpsNote" xml:space="preserve">
-    <value>Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.</value>
   </data>
   <data name="DbToolsFound" xml:space="preserve">
     <value>Найдены утилиты, состояние сервера неизвестно</value>
@@ -1505,5 +1508,581 @@
   </data>
   <data name="ApplicationFailed" xml:space="preserve">
     <value>Служба не смогла подтвердить план. Проверьте профиль и шаблон и повторите попытку.</value>
+  </data>
+  <data name="TemplateAuthor" xml:space="preserve">
+    <value>Создать шаблон копирования</value>
+  </data>
+  <data name="TemplateChoose" xml:space="preserve">
+    <value>1 из 4 · Что передать</value>
+  </data>
+  <data name="TemplateIntro" xml:space="preserve">
+    <value>Создайте подписанный набор правил копирования. Получатель сам выберет файлы, базы данных и назначения. Исходное задание останется без изменений.</value>
+  </data>
+  <data name="TemplateTitle" xml:space="preserve">
+    <value>Название для получателя</value>
+  </data>
+  <data name="TemplateTitleHint" xml:space="preserve">
+    <value>До 96 знаков. Подойдут буквы, цифры, пробелы и знаки - _ . , ( ) +. Не указывайте личные данные и имена компьютеров.</value>
+  </data>
+  <data name="TemplateBasis" xml:space="preserve">
+    <value>Основа</value>
+  </data>
+  <data name="TemplateBlank" xml:space="preserve">
+    <value>С нуля</value>
+  </data>
+  <data name="TemplateSelectionHint" xml:space="preserve">
+    <value>Отметьте нужные части задания. Пути и адреса ниже помогут их узнать. Если изменить выбор, на следующем шаге придётся настроить правила заново.</value>
+  </data>
+  <data name="TemplateCopyFilters" xml:space="preserve">
+    <value>Взять маски и исключения из задания</value>
+  </data>
+  <data name="TemplateLocal" xml:space="preserve">
+    <value>Что остаётся на этом компьютере</value>
+  </data>
+  <data name="TemplatePrivate" xml:space="preserve">
+    <value>CUSTOS не переносит имена и идентификаторы заданий, пути, адреса серверов, учётные записи, пароли, скрипты и команды. Получатель заново задаёт имена баз и исключения для них, параметры снимков томов, назначения и расписания. Закрытый ключ остаётся у вас.</value>
+  </data>
+  <data name="TemplateNext" xml:space="preserve">
+    <value>Далее</value>
+  </data>
+  <data name="TemplateEdit" xml:space="preserve">
+    <value>2 из 4 · Входы и фильтры</value>
+  </data>
+  <data name="TemplateSlots" xml:space="preserve">
+    <value>Задайте имена входам, чтобы получатель мог выбрать источник для каждого. Всего до {0} входов. Имена от 1 до 32 знаков, без повторов. Первый знак — строчная латинская буква. Допустимы a–z, цифры, дефис и подчёркивание.</value>
+  </data>
+  <data name="TemplateFileSlot" xml:space="preserve">
+    <value>Источник файлов</value>
+  </data>
+  <data name="TemplateDbSlot" xml:space="preserve">
+    <value>База данных</value>
+  </data>
+  <data name="TemplateSubfolders" xml:space="preserve">
+    <value>Подпапки</value>
+  </data>
+  <data name="TemplateAddSource" xml:space="preserve">
+    <value>Добавить папку или файл</value>
+  </data>
+  <data name="TemplateAddDatabase" xml:space="preserve">
+    <value>Добавить базу данных</value>
+  </data>
+  <data name="TemplateQuiesce" xml:space="preserve">
+    <value>Для согласованной копии вручную приостановите запись в файлы и базы данных на всё время копирования. CUSTOS не приостановит запись автоматически.</value>
+  </data>
+  <data name="TemplateDirect" xml:space="preserve">
+    <value>Маски и фильтры по атрибутам действуют на содержимое папок. Отдельно выбранный файл копируется независимо от этих фильтров.</value>
+  </data>
+  <data name="TemplateMasks" xml:space="preserve">
+    <value>По одной маске на строку. Используйте * и ?, в относительных путях ставьте /, например cache/old. Чтобы разрешить любые имена файлов, оставьте поле «Только файлы» пустым.</value>
+  </data>
+  <data name="TemplatePreview" xml:space="preserve">
+    <value>Проверить шаблон</value>
+  </data>
+  <data name="TemplateReview" xml:space="preserve">
+    <value>3 из 4 · Проверьте описание и выберите ключ</value>
+  </data>
+  <data name="TemplateIdentity" xml:space="preserve">
+    <value>Шаблон {0} · Редакция {1} · CUSTOS от {2}</value>
+  </data>
+  <data name="TemplateTree" xml:space="preserve">
+    <value>Папка с подпапками</value>
+  </data>
+  <data name="TemplateFlat" xml:space="preserve">
+    <value>Папка без подпапок</value>
+  </data>
+  <data name="TemplateRestore" xml:space="preserve">
+    <value>Порядок восстановления</value>
+  </data>
+  <data name="TemplateFiles" xml:space="preserve">
+    <value>Файлы</value>
+  </data>
+  <data name="TemplateVerify" xml:space="preserve">
+    <value>Проверка восстановленных данных</value>
+  </data>
+  <data name="TemplatePublic" xml:space="preserve">
+    <value>Описание, включая название, имена входов и маски, видно каждому, у кого есть файл. Проверьте, нет ли личных данных. В пакет также входят открытый ключ и подпись.</value>
+  </data>
+  <data name="TemplateJson" xml:space="preserve">
+    <value>Точный JSON для подписи (UTF-8)</value>
+  </data>
+  <data name="TemplateKeyHeading" xml:space="preserve">
+    <value>Ключ подписи автора</value>
+  </data>
+  <data name="TemplateProtect" xml:space="preserve">
+    <value>Храните .custos-key в своей закрытой локальной папке, отдельно от шаблона, вне общих папок и папок синхронизации. Никому не передавайте файл ключа и пароль. Открывайте только свой ключ.</value>
+  </data>
+  <data name="TemplateKey" xml:space="preserve">
+    <value>Ключ подписи</value>
+  </data>
+  <data name="TemplateNew" xml:space="preserve">
+    <value>Создать ключ</value>
+  </data>
+  <data name="TemplateExisting" xml:space="preserve">
+    <value>Открыть свой ключ</value>
+  </data>
+  <data name="TemplatePassword" xml:space="preserve">
+    <value>Пароль ключа</value>
+  </data>
+  <data name="TemplatePasswordHint" xml:space="preserve">
+    <value>Нужно не менее {0} знаков, хотя бы один из них — не пробел. Пароль остаётся в этом окне. CUSTOS не сможет его восстановить.</value>
+  </data>
+  <data name="TemplateCreateKey" xml:space="preserve">
+    <value>Сохранить новый ключ…</value>
+  </data>
+  <data name="TemplateOpenKey" xml:space="preserve">
+    <value>Открыть свой ключ…</value>
+  </data>
+  <data name="TemplateConfirm" xml:space="preserve">
+    <value>4 из 4 · Сверьте ключ и описание</value>
+  </data>
+  <data name="TemplateKeyCreated" xml:space="preserve">
+    <value>Новый закрытый ключ сохранён</value>
+  </data>
+  <data name="TemplateKeyOpened" xml:space="preserve">
+    <value>Ключ подписи открыт</value>
+  </data>
+  <data name="TemplateCopy" xml:space="preserve">
+    <value>Скопировать отпечаток</value>
+  </data>
+  <data name="TemplateCopied" xml:space="preserve">
+    <value>Отпечаток скопирован</value>
+  </data>
+  <data name="TemplateCopyFailed" xml:space="preserve">
+    <value>Выделите отпечаток выше и скопируйте вручную.</value>
+  </data>
+  <data name="TemplateIndependent" xml:space="preserve">
+    <value>Передайте весь отпечаток по другому доверенному каналу, чтобы получатель мог сверить ваш ключ.</value>
+  </data>
+  <data name="TemplateConsent" xml:space="preserve">
+    <value>Я проверил описание и подтверждаю подпись этим ключом</value>
+  </data>
+  <data name="TemplateSign" xml:space="preserve">
+    <value>Подписать и сохранить…</value>
+  </data>
+  <data name="TemplatePackage" xml:space="preserve">
+    <value>Подписанный шаблон CUSTOS</value>
+  </data>
+  <data name="TemplateDone" xml:space="preserve">
+    <value>Шаблон готов к передаче</value>
+  </data>
+  <data name="TemplateSaved" xml:space="preserve">
+    <value>Подписанный шаблон сохранён</value>
+  </data>
+  <data name="TemplateSend" xml:space="preserve">
+    <value>Передайте только файл .custos-template. Файл .custos-key и пароль оставьте у себя.</value>
+  </data>
+  <data name="TemplateAccess" xml:space="preserve">
+    <value>Подключитесь как локальный администратор и откройте мастер заново. Если связь прервалась во время записи, проверьте, сохранился ли файл.</value>
+  </data>
+  <data name="TemplateUnsupported" xml:space="preserve">
+    <value>В этом задании нет переносимых источников или требуется отдельное разрешение. Выберите «С нуля» или задание с локальными файлами, сетевыми папками или поддерживаемыми базами.</value>
+  </data>
+  <data name="TemplateSelection" xml:space="preserve">
+    <value>Выберите хотя бы одну папку, файл или базу данных.</value>
+  </data>
+  <data name="TemplateUnique" xml:space="preserve">
+    <value>У каждого входа должно быть своё имя.</value>
+  </data>
+  <data name="TemplateInvalidMasks" xml:space="preserve">
+    <value>Укажите до {0} относительных масок длиной до 256 знаков каждая. Проверьте повторы и локальные пути. Если фильтры задания не подходят, отключите их перенос и введите правила вручную.</value>
+  </data>
+  <data name="TemplateInvalid" xml:space="preserve">
+    <value>Проверьте название и имена входов. Уберите локальные идентификаторы и IP-адреса. В шаблоне допускается до {0} входов.</value>
+  </data>
+  <data name="TemplateLarge" xml:space="preserve">
+    <value>Описание больше 64 КиБ. Сократите фильтры.</value>
+  </data>
+  <data name="TemplateInvalidKey" xml:space="preserve">
+    <value>Проверьте пароль и выберите свой локальный файл .custos-key.</value>
+  </data>
+  <data name="TemplateKeyChanged" xml:space="preserve">
+    <value>Перед подписанием ключ изменился. Откройте свой ключ заново и проверьте отпечаток.</value>
+  </data>
+  <data name="TemplateExists" xml:space="preserve">
+    <value>Это имя занято. Выберите другое. Существующие файлы сохранятся без изменений.</value>
+  </data>
+  <data name="TemplateWriteFailed" xml:space="preserve">
+    <value>Выберите новый файл в доступной для записи локальной папке.</value>
+  </data>
+  <data name="TemplateFailed" xml:space="preserve">
+    <value>Не удалось завершить шаг. Проверьте введённые данные и локальные файлы.</value>
+  </data>
+  <data name="TemplateOpen" xml:space="preserve">
+    <value>Открыть шаблон копирования…</value>
+  </data>
+  <data name="TemplateCreated" xml:space="preserve">
+    <value>Создано выключенное задание. После первой копии проверьте восстановление.</value>
+  </data>
+  <data name="TemplateOpenHeading" xml:space="preserve">
+    <value>1 из 5 · Откройте подписанный шаблон</value>
+  </data>
+  <data name="TemplateChooseFile" xml:space="preserve">
+    <value>Выбрать файл…</value>
+  </data>
+  <data name="TemplateOffline" xml:space="preserve">
+    <value>Выберите файл .custos-template. CUSTOS проверит подпись и покажет правила даже без подключения к службе. Источники и настройки останутся без изменений, копирование не запустится.</value>
+  </data>
+  <data name="TemplatePublisher" xml:space="preserve">
+    <value>Отпечаток ключа издателя (SHA-256)</value>
+  </data>
+  <data name="TemplateDigest" xml:space="preserve">
+    <value>Хеш описания (SHA-256)</value>
+  </data>
+  <data name="TemplateTrustHint" xml:space="preserve">
+    <value>Получите у издателя полный отпечаток из 64 знаков по другому доверенному каналу. Для продолжения введите полученное значение. Не копируйте отпечаток из шаблона.</value>
+  </data>
+  <data name="TemplateExpectedPublisher" xml:space="preserve">
+    <value>Отпечаток из независимого источника</value>
+  </data>
+  <data name="TemplateReviewReceived" xml:space="preserve">
+    <value>2 из 5 · Проверьте правила и издателя</value>
+  </data>
+  <data name="TemplateConfigure" xml:space="preserve">
+    <value>Настроить на этом компьютере</value>
+  </data>
+  <data name="TemplateSignatureOk" xml:space="preserve">
+    <value>Подпись верна. Личность издателя нужно проверить отдельно.</value>
+  </data>
+  <data name="TemplateReadOnly" xml:space="preserve">
+    <value>Чтобы создать задание, подключитесь к службе с правами локального администратора и откройте шаблон заново.</value>
+  </data>
+  <data name="TemplateRecipientAccess" xml:space="preserve">
+    <value>Сеанс администратора завершён. Подключитесь к службе и откройте шаблон заново.</value>
+  </data>
+  <data name="TemplateUnknownSave" xml:space="preserve">
+    <value>Нет подтверждения о сохранении. Проверьте список заданий перед следующей попыткой.</value>
+  </data>
+  <data name="TemplateUnsupportedVersion" xml:space="preserve">
+    <value>Для шаблона нужна совместимая версия CUSTOS. Проверьте установленную версию.</value>
+  </data>
+  <data name="TemplateCapability" xml:space="preserve">
+    <value>Установленная версия не поддерживает все возможности, нужные этому шаблону.</value>
+  </data>
+  <data name="TemplateUntrusted" xml:space="preserve">
+    <value>Отпечатки не совпадают. Уточните полный отпечаток SHA-256 у издателя по другому доверенному каналу.</value>
+  </data>
+  <data name="TemplateBadPackage" xml:space="preserve">
+    <value>Не удалось открыть подписанный шаблон. Проверьте файл, формат и подпись. Размер файла ограничен 96 КиБ.</value>
+  </data>
+  <data name="TemplatePickFailed" xml:space="preserve">
+    <value>Не удалось открыть окно выбора. Введите полный путь вручную.</value>
+  </data>
+  <data name="TemplateInputs" xml:space="preserve">
+    <value>3 из 5 · Подберите источники для каждого входа</value>
+  </data>
+  <data name="TemplateTaskName" xml:space="preserve">
+    <value>Имя задания на этом компьютере</value>
+  </data>
+  <data name="TemplateBindingHelp" xml:space="preserve">
+    <value>Для каждого входа выберите свой источник. Подписанные правила отбора сохранятся. Указывайте полные пути без переменных. Сетевой путь можно указать только для папки.</value>
+  </data>
+  <data name="TemplateBindingProblem" xml:space="preserve">
+    <value>Проверьте имя задания и заполните все обязательные входы.</value>
+  </data>
+  <data name="TemplateSourceProblem" xml:space="preserve">
+    <value>Укажите полный локальный путь без переменных. Для папки также подойдёт путь к сетевому ресурсу.</value>
+  </data>
+  <data name="TemplateDatabaseProblem" xml:space="preserve">
+    <value>Проверьте тип базы, подключение, учётную запись и выбранные имена.</value>
+  </data>
+  <data name="TemplateDatabaseList" xml:space="preserve">
+    <value>Укажите точные имена баз данных или схем, по одному в строке.</value>
+  </data>
+  <data name="TemplateDatabaseNames" xml:space="preserve">
+    <value>Введите хотя бы одно имя. Уберите повторы, управляющие символы, * и ?.</value>
+  </data>
+  <data name="TemplateDatabasePath" xml:space="preserve">
+    <value>Укажите полный локальный путь без переменных и сетевых ресурсов.</value>
+  </data>
+  <data name="TemplateDatabaseAccount" xml:space="preserve">
+    <value>Выберите сохранённую учётную запись базы данных, подходящую для этого подключения.</value>
+  </data>
+  <data name="TemplateDatabaseHost" xml:space="preserve">
+    <value>Укажите адрес сервера базы данных без логина, пароля и строки подключения.</value>
+  </data>
+  <data name="TemplateDatabaseCreate" xml:space="preserve">
+    <value>При добавлении учётная запись сразу сохранится в CUSTOS, даже если вы отмените мастер. Существующие учётные записи останутся без изменений.</value>
+  </data>
+  <data name="TemplateDatabaseLocal" xml:space="preserve">
+    <value>Подключаться через локальный сокет Linux</value>
+  </data>
+  <data name="TemplateDatabaseLoopback" xml:space="preserve">
+    <value>Для локального сокета укажите localhost, 127.0.0.1 или ::1. Для MySQL и MariaDB нужен порт 3306.</value>
+  </data>
+  <data name="TemplateTargets" xml:space="preserve">
+    <value>4 из 5 · Выберите назначения и расписание</value>
+  </data>
+  <data name="TemplateTargetProblem" xml:space="preserve">
+    <value>Проверьте параметры назначения, учётную запись и отпечаток сервера.</value>
+  </data>
+  <data name="TemplateCloudZip" xml:space="preserve">
+    <value>Для облачного диска нужен ZIP. Во все назначения будут записываться ZIP-архивы.</value>
+  </data>
+  <data name="TemplateScheduleProblem" xml:space="preserve">
+    <value>Проверьте расписание. Совместное копирование файлов и баз запускается вручную без запуска пропущенных заданий.</value>
+  </data>
+  <data name="TemplateManual" xml:space="preserve">
+    <value>Задание запускается только вручную. На всё время копирования приостановите запись в файлы и базы данных. CUSTOS не сделает это автоматически.</value>
+  </data>
+  <data name="TemplatePauseConsent" xml:space="preserve">
+    <value>На время каждой копии я приостановлю запись в файлы и базы данных</value>
+  </data>
+  <data name="TemplateRoles" xml:space="preserve">
+    <value>В файл _users.sql также попадут пользователи и роли всего сервера. Там могут быть права доступа и хеши паролей за пределами выбранных баз.</value>
+  </data>
+  <data name="TemplateRolesConsent" xml:space="preserve">
+    <value>Разрешаю копировать пользователей и роли всего сервера</value>
+  </data>
+  <data name="TemplateServiceCheck" xml:space="preserve">
+    <value>Проверка службой</value>
+  </data>
+  <data name="TemplateCheckHelp" xml:space="preserve">
+    <value>Служба читает метаданные источников и каталог баз данных. В каждом назначении она может создать папку, записать и удалить тестовые файлы. Выбирайте хранилища, где разрешено удаление. При WORM, S3 Object Lock или неизвестном статусе блокировки S3 запись и создание задания недоступны. На удалённых хранилищах ограничения имён проверяются при копировании. Каждая проверка занимает до 5 минут.</value>
+  </data>
+  <data name="TemplateCheckConsent" xml:space="preserve">
+    <value>Разрешаю проверить выбранные источники, базы и назначения, записать и удалить тестовые файлы</value>
+  </data>
+  <data name="TemplateCheck" xml:space="preserve">
+    <value>Проверить и показать план</value>
+  </data>
+  <data name="TemplateReviewPlan" xml:space="preserve">
+    <value>5 из 5 · Проверьте план службы</value>
+  </data>
+  <data name="TemplatePlan" xml:space="preserve">
+    <value>Результат проверки службы</value>
+  </data>
+  <data name="TemplateIncompletePlan" xml:space="preserve">
+    <value>Служба не подтвердила план. Вернитесь назад, проверьте параметры и повторите проверку.</value>
+  </data>
+  <data name="TemplateDisabled" xml:space="preserve">
+    <value>План действует 10 минут. Перед сохранением служба повторит проверку. Если состав изменится, понадобится новый план. Задание останется выключенным. Копирование сейчас не запустится.</value>
+  </data>
+  <data name="TemplateApplyConsent" xml:space="preserve">
+    <value>Я проверил план и разрешаю повторную проверку и создание выключенного задания</value>
+  </data>
+  <data name="TemplateApply" xml:space="preserve">
+    <value>Сохранить выключенным</value>
+  </data>
+  <data name="TemplateChanged" xml:space="preserve">
+    <value>Настройки изменились. Заново выберите источники, учётные записи и назначения, затем запросите новый план.</value>
+  </data>
+  <data name="TemplateAccountPending" xml:space="preserve">
+    <value>Ожидаем обновления списка учётных записей от службы. Повторите попытку через несколько секунд.</value>
+  </data>
+  <data name="TemplateDestinationHelp" xml:space="preserve">
+    <value>Укажите путь без переменных. Служба проверит назначение после вашего согласия в мастере. Выберите хранилище без запрета записи и удаления.</value>
+  </data>
+  <data name="TemplateDefaults" xml:space="preserve">
+    <value>CUSTOS проверяет каждую полную копию. Шифрование, автоудаление, снимки томов и перенос прав на файлы выключены. Защитите хранилище и регулярно проверяйте свободное место.</value>
+  </data>
+  <data name="TemplatePlainConnection" xml:space="preserve">
+    <value>Передача идёт без шифрования. Другие участники сети могут увидеть данные или реквизиты доступа. По возможности используйте SFTP, FTPS или HTTPS.</value>
+  </data>
+  <data name="TemplateSftpKey" xml:space="preserve">
+    <value>Введите отпечаток ключа SFTP-сервера из доверенного источника. Подойдёт формат OpenSSH с префиксом SHA256: и 43 знаками после него.</value>
+  </data>
+  <data name="TemplateTlsKey" xml:space="preserve">
+    <value>Для сертификата, которому система не доверяет, введите отпечаток SHA-256 из доверенного источника. Нужны 64 шестнадцатеричные цифры, допустимы разделители в виде двоеточий. В остальных случаях оставьте поле пустым.</value>
+  </data>
+  <data name="TemplateNewRevision" xml:space="preserve">
+    <value>Новая редакция из файла…</value>
+  </data>
+  <data name="TemplateRevisionSource" xml:space="preserve">
+    <value>1 из 4 · Проверьте исходный шаблон</value>
+  </data>
+  <data name="TemplateRevisionHelp" xml:space="preserve">
+    <value>Откройте последнюю подписанную редакцию. При совместимых входах идентификатор сохранится, номер редакции увеличится на один. Сохраните результат в новый файл. Если ключ подписи утерян, вернитесь назад и создайте новый шаблон с другим идентификатором.</value>
+  </data>
+  <data name="TemplateRevisionSlots" xml:space="preserve">
+    <value>Для обновления установленных заданий сохраните имена и типы входов и движки БД. Для другого набора входов потребуется отдельный шаблон.</value>
+  </data>
+  <data name="TemplateRevisionOld" xml:space="preserve">
+    <value>Правила прежней редакции</value>
+  </data>
+  <data name="TemplateRevisionNew" xml:space="preserve">
+    <value>Новая редакция для подписи</value>
+  </data>
+  <data name="TemplateRevisionKey" xml:space="preserve">
+    <value>Откройте прежний ключ подписи с этим отпечатком</value>
+  </data>
+  <data name="TemplateWrongPublisher" xml:space="preserve">
+    <value>Отпечаток ключа не совпадает с отпечатком издателя шаблона. Выберите ключ, которым подписан исходный файл.</value>
+  </data>
+  <data name="TemplateRevisionLimit" xml:space="preserve">
+    <value>Достигнут предел номера редакции. Создайте новый шаблон с другим идентификатором.</value>
+  </data>
+  <data name="TemplateRevisionError" xml:space="preserve">
+    <value>Идентификатор шаблона, номер редакции или минимальная версия клиента изменились. Откройте исходный файл заново и проверьте новые правила.</value>
+  </data>
+  <data name="TemplateInstalled" xml:space="preserve">
+    <value>Эта редакция уже установлена</value>
+  </data>
+  <data name="TemplateLegacy" xml:space="preserve">
+    <value>Нет проверенной истории установки</value>
+  </data>
+  <data name="TemplateIncompatible" xml:space="preserve">
+    <value>Входы или местные настройки несовместимы</value>
+  </data>
+  <data name="TemplateChangeStopped" xml:space="preserve">
+    <value>Задание осталось без изменений. Проверьте исходный шаблон и типы входов задания. Для нового задания понадобятся отдельный идентификатор шаблона и свои назначения.</value>
+  </data>
+  <data name="TemplateUpdate" xml:space="preserve">
+    <value>Проверьте новую редакцию</value>
+  </data>
+  <data name="TemplateRollback" xml:space="preserve">
+    <value>Эта редакция установлена. Проверьте возврат к предыдущей</value>
+  </data>
+  <data name="TemplateChangeRevisions" xml:space="preserve">
+    <value>Редакция {0} → {1} · Наибольшая принятая редакция {2}</value>
+  </data>
+  <data name="TemplateRollbackHelp" xml:space="preserve">
+    <value>Вернуть можно только предыдущие сохранённые правила. Изменятся будущие запуски. Существующие копии останутся на месте. После возврата для следующего обновления понадобится редакция выше {0}.</value>
+  </data>
+  <data name="TemplateUpdateHelp" xml:space="preserve">
+    <value>Задание сохранит местное имя, пути, учётные записи, назначения и расписание. Перед проверкой доступа выясните, какие файлы дополнительно попадут в копию и какие перестанут копироваться.</value>
+  </data>
+  <data name="TemplateEdited" xml:space="preserve">
+    <value>После установки задание изменяли на этом компьютере. Сверьте текущие привязки и поля ниже.</value>
+  </data>
+  <data name="TemplateChangeOriginal" xml:space="preserve">
+    <value>Исходные правила</value>
+  </data>
+  <data name="TemplateChangeCurrent" xml:space="preserve">
+    <value>Сейчас в задании</value>
+  </data>
+  <data name="TemplateChangeProposed" xml:space="preserve">
+    <value>Предлагаемые правила</value>
+  </data>
+  <data name="TemplateChangeUnchanged" xml:space="preserve">
+    <value>Правила отбора остались прежними.</value>
+  </data>
+  <data name="TemplateChangeKeep" xml:space="preserve">
+    <value>Это поле не меняется. Сохранится местное значение.</value>
+  </data>
+  <data name="TemplateChangeRecursive" xml:space="preserve">
+    <value>Включать подпапки для {0}</value>
+  </data>
+  <data name="TemplateChangeConflict" xml:space="preserve">
+    <value>Местное и предлагаемое значения менялись отдельно. Выберите, какое сохранить.</value>
+  </data>
+  <data name="TemplateConflict" xml:space="preserve">
+    <value>Для всех спорных полей</value>
+  </data>
+  <data name="TemplateConflictDecide" xml:space="preserve">
+    <value>Выберите решение</value>
+  </data>
+  <data name="TemplateConflictLocal" xml:space="preserve">
+    <value>Оставить местные значения</value>
+  </data>
+  <data name="TemplateConflictIncoming" xml:space="preserve">
+    <value>Применить предложенные значения</value>
+  </data>
+  <data name="TemplateChangeConsent" xml:space="preserve">
+    <value>Я проверил изменения правил и разрешаю новый состав копии, включая дополнительные файлы</value>
+  </data>
+  <data name="TemplateRollbackPlan" xml:space="preserve">
+    <value>Проверьте план возврата прежних правил</value>
+  </data>
+  <data name="TemplateUpdatePlan" xml:space="preserve">
+    <value>Проверьте план обновления</value>
+  </data>
+  <data name="TemplateSaveChangeConsent" xml:space="preserve">
+    <value>Разрешаю повторную проверку и изменение этого задания. После сохранения оно будет выключено.</value>
+  </data>
+  <data name="TemplateChangeSaved" xml:space="preserve">
+    <value>Правила сохранены. Задание выключено. Проверьте его перед включением.</value>
+  </data>
+  <data name="TemplateChangeResult" xml:space="preserve">
+    <value>Итоговые правила отбора</value>
+  </data>
+  <data name="TemplateRevisionStructure" xml:space="preserve">
+    <value>Состав входов изменился. Установленные задания не смогут принять эту редакцию. Верните прежние имена и типы входов и движки БД либо сохраните правила с новым идентификатором.</value>
+  </data>
+  <data name="TemplateRevisionFork" xml:space="preserve">
+    <value>Создать из этих правил отдельный шаблон с новым идентификатором</value>
+  </data>
+  <data name="TemplateChangeDisables" xml:space="preserve">
+    <value>Сейчас задание включено. После сохранения проверенного плана оно будет выключено.</value>
+  </data>
+  <data name="TemplateRollbackConsent" xml:space="preserve">
+    <value>Разрешаю повторную проверку и возврат к правилам редакции {0} с показанными местными настройками. Задание будет выключено.</value>
+  </data>
+  <data name="TemplateRollbackApply" xml:space="preserve">
+    <value>Вернуть правила и выключить задание</value>
+  </data>
+  <data name="TemplateChangeDeadline" xml:space="preserve">
+    <value>План действует 10 минут. Перед сохранением служба ещё раз проверит состав. Существующие резервные копии останутся без изменений.</value>
+  </data>
+  <data name="RecoveryReceipt" xml:space="preserve">
+    <value>Квитанция восстановления CUSTOS</value>
+  </data>
+  <data name="RecoveryHelp" xml:space="preserve">
+    <value>Используйте квитанцию от доверенного администратора. Заранее сохраните её на отдельном носителе. Квитанцию рядом с копией можно подменить вместе с ней.</value>
+  </data>
+  <data name="RecoveryTrial" xml:space="preserve">
+    <value>Пробное восстановление по квитанции службы</value>
+  </data>
+  <data name="RecoveryTrialConsent" xml:space="preserve">
+    <value>Я доверяю квитанции из истории службы и ознакомился с инструкцией и предупреждениями.</value>
+  </data>
+  <data name="RecoveryExport" xml:space="preserve">
+    <value>Сохранить квитанцию выбранной точки…</value>
+  </data>
+  <data name="RecoveryExported" xml:space="preserve">
+    <value>Квитанция сохранена. Храните её отдельно от копии и защитите от изменений.</value>
+  </data>
+  <data name="RecoveryOpen" xml:space="preserve">
+    <value>Открыть доверенную квитанцию…</value>
+  </data>
+  <data name="RecoveryLoaded" xml:space="preserve">
+    <value>Квитанция для {0} · наборов в цепочке {1} · SHA-256 последнего манифеста {2}</value>
+  </data>
+  <data name="RecoveryReopen" xml:space="preserve">
+    <value>Выберите точку и заново откройте её квитанцию. Восстановление по квитанции станет доступно после просмотра инструкции.</value>
+  </data>
+  <data name="RecoveryRemove" xml:space="preserve">
+    <value>Отключить квитанцию и вернуться к обычному восстановлению</value>
+  </data>
+  <data name="RecoveryPlan" xml:space="preserve">
+    <value>Инструкция по восстановлению</value>
+  </data>
+  <data name="RecoveryPreview" xml:space="preserve">
+    <value>Показать инструкцию без записи файлов</value>
+  </data>
+  <data name="RecoveryLimits" xml:space="preserve">
+    <value>Нужна существующая пустая локальная папка без ссылок. В Linux владельцем должен быть root, права 0700, а все родительские каталоги должны быть защищены от записи посторонними. CUSTOS проверит содержимое файлов при восстановлении. При сбое часть файлов может остаться в папке. Перед использованием результата проверьте журнал.</value>
+  </data>
+  <data name="RecoverySave" xml:space="preserve">
+    <value>Сохранить инструкцию в текстовый файл…</value>
+  </data>
+  <data name="RecoverySaved" xml:space="preserve">
+    <value>Инструкция сохранена. Ограничьте доступ к ней, так как в ней могут быть пути и имена баз данных.</value>
+  </data>
+  <data name="RecoveryKeepEmpty" xml:space="preserve">
+    <value>Сохраните файл в другом месте, чтобы папка восстановления оставалась пустой.</value>
+  </data>
+  <data name="RecoveryConsent" xml:space="preserve">
+    <value>Я доверяю источнику отдельно сохранённой квитанции и ознакомился с инструкцией и предупреждениями.</value>
+  </data>
+  <data name="RecoveryStart" xml:space="preserve">
+    <value>Восстановить по квитанции</value>
+  </data>
+  <data name="RecoveryAccess" xml:space="preserve">
+    <value>Подключитесь как локальный администратор и снова откройте восстановление. Если запрос уже был отправлен, проверьте состояние восстановления перед повтором.</value>
+  </data>
+  <data name="RecoveryFileError" xml:space="preserve">
+    <value>Укажите новое имя файла в доступной локальной папке без ссылок. Для квитанций используйте .custos-receipt, для инструкций .txt. Существующие файлы сохранятся без изменений.</value>
+  </data>
+  <data name="RecoveryInvalidPlan" xml:space="preserve">
+    <value>Служба вернула некорректную или слишком большую инструкцию. Прежде чем запускать восстановление, запросите инструкцию заново.</value>
+  </data>
+  <data name="RecoveryTooLarge" xml:space="preserve">
+    <value>Параметры и квитанция превышают допустимый размер запроса к службе. Проверьте пути и квитанцию.</value>
+  </data>
+  <data name="RecoveryFailed" xml:space="preserve">
+    <value>Не удалось выполнить операцию. Проверьте точку восстановления и права на локальные файлы.</value>
+  </data>
+  <data name="RecoveryUnknownStart" xml:space="preserve">
+    <value>Служба не подтвердила запуск. Проверьте состояние восстановления и целевую папку перед повтором.</value>
   </data>
 </root>

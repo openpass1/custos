@@ -9,6 +9,7 @@
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
+use Custos\Domain\Templates;
 
 $def = $task['def'];
 $application = isset($def['application']);
@@ -22,9 +23,9 @@ $editable = ordinary_controls($agent) && !TaskEdits::remoteEditOff($agent);
 $canSave = $editable && TaskForm::editError($def, $agent['edition'] ?? '') === null;
 $running = in_array($task['status'], ['running', 'paused'], true);
 // A button that sends a command to the task, with a question first when given.
-$command = function (string $action, string $class, string $iconName, ?string $confirm = null) use ($taskUrl, $check): string {
+$command = function (string $action, string $class, string $iconName, ?string $confirm = null) use ($task, $taskUrl, $check): string {
     return '<form method="post" action="' . e(url($taskUrl . '/' . $action)) . '"' . ($confirm === null ? '' : ' data-confirm="' . e($confirm) . '"') . '>'
-        . csrf_field() . ($action === 'run' ? application_fields($check) : '') . '<button type="submit"' . ($class === '' ? '' : ' class="' . e($class) . '"') . '>' . icon($iconName)
+        . csrf_field() . task_control_fields($action, $task, $check) . '<button type="submit"' . ($class === '' ? '' : ' class="' . e($class) . '"') . '>' . icon($iconName)
         . e(t('task.action.' . $action)) . '</button></form>';
 };
 ?>
@@ -40,7 +41,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
             <div class="dropdown-menu">
                 <?php foreach ($others as $sibling): ?>
                     <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/' . $sibling['id'])) ?>">
-                        <?= e($sibling['name']) ?><?= badge($sibling['status']) ?>
+                        <?= e($sibling['name']) ?><?= badge($sibling['status'], task_status_label($sibling)) ?>
                     </a>
                 <?php endforeach ?>
             </div>
@@ -48,7 +49,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
     <?php endif ?>
 </div>
 <div class="page-head">
-    <h1><?= e($task['name']) ?> <?= badge($task['status']) ?>
+    <h1><?= e($task['name']) ?> <?= badge($task['status'], task_status_label($task)) ?>
         <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?><?= badge($flag) ?><?php endforeach ?>
         <?php if (!empty($task['deleted'])): ?><?= badge('deleted', t('tasks.deleted')) ?><?php endif ?>
     </h1>
@@ -92,7 +93,9 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                             <?php if ($canSave): ?>
                                 <a class="menu-item" href="<?= e(url('/agents/' . $agent['id'] . '/tasks/new', ['from' => $task['id']])) ?>"><?= icon('copy') ?><?= e(t('task.action.clone')) ?></a>
                             <?php endif ?>
-                            <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
+                            <?php if (Templates::sourceError($def) === null): ?>
+                                <a class="menu-item" href="<?= e(url('/templates/new', ['agent' => $agent['id'], 'task' => $task['id']])) ?>"><?= icon('template') ?><?= e(t('task.action.template')) ?></a>
+                            <?php endif ?>
                             <?php if ($versionCount > 0): ?>
                                 <a class="menu-item" href="<?= e(url($taskUrl . '/versions')) ?>"><?= icon('clock') ?><?= e(t('task.action.history')) ?></a>
                             <?php endif ?>
@@ -122,6 +125,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
 <?php endif ?>
 <?php if (!$application && $templateLink !== null): ?>
     <p class="note"><?= e(t('task.template', ['name' => $templateLink['name'], 'revision' => (int) $templateLink['template_revision']])) ?>
+        <?= badge($templateLink['command_status'] ?? 'unconfirmed') ?>
         <?php if ((int) $templateLink['template_revision'] < (int) $templateLink['revision']): ?><?= badge('warning', t('task.template.outdated', ['revision' => (int) $templateLink['revision']])) ?><?php endif ?>
         <a href="<?= e(url('/templates/' . $templateLink['id'])) ?>"><?= e(t('task.template.open')) ?></a></p>
 <?php endif ?>
@@ -154,10 +158,21 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 </dd>
             <?php endif ?>
             <dt><?= e(t('tasks.col.last_run')) ?></dt>
-            <dd><?php if ($task['last_run_id'] !== null): ?>
-                    <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
+            <dd><?php if (isset($check['last_attempt'])): ?>
+                    <?= application_attempt_link($task, $check['last_attempt']) ?>
+                <?php elseif (isset($task['unreported'])): ?>
+                    <a href="<?= e(url('/runs/' . $task['unreported']['id'])) ?>"><?= e(fmt_time($task['unreported']['started_at'])) ?></a>
+                    <?= badge('no_finish') ?>
+                <?php elseif ($task['last_run_id'] !== null): ?>
+                    <?= last_run_link($task, badge($task['last_run_status'])) ?> <?= e(fmt_time($task['last_run_at'])) ?>
                 <?php else: ?><?= e(t('tasks.never')) ?><?php endif ?></dd>
-            <dt><?= e(t('tasks.col.last_success')) ?></dt><dd><?= e(fmt_time($task['last_success_at'])) ?></dd>
+            <dt><?= e(t('tasks.col.last_success')) ?></dt>
+            <dd>
+                <?= e(fmt_time($task['last_success_at'])) ?>
+                <?php if (!empty($task['age_limit_exceeded']) && $task['last_success_at'] !== null && !empty($task['waiting_for_slot']) && $task['status'] === 'ok'): ?>
+                    <span class="note"><?= e(t('schedule.on_time')) ?></span>
+                <?php endif ?>
+            </dd>
             <dt><?= e(t('task.watched')) ?></dt>
             <dd><?= e($task['watched'] ? t('task.watched.since', ['time' => fmt_time($task['watch_from'] ?? $task['first_seen_at'])]) : t('task.watched.no')) ?></dd>
             <dt><?= e(t('tasks.col.revision')) ?></dt>
@@ -169,16 +184,46 @@ $command = function (string $action, string $class, string $iconName, ?string $c
             <details id="restore-local" open>
                 <summary><?= e(t('restore.local_title')) ?></summary>
                 <p><?= e(t('restore.local_intro')) ?></p>
-                <ol>
-                    <li>
-                        <?php if (($agent['linux_client'] ?? null) !== 'cli'): ?>
-                            <?= e(t('restore.local_task', ['agent' => $agent['name'], 'task' => $task['name']])) ?>
-                        <?php endif ?>
-                        <?= e(t('restore.local_folder')) ?>
-                    </li>
-                    <li><?= e(t('restore.local_target')) ?></li>
-                </ol>
-                <p class="hint"><?= e(t($application ? 'restore.local_application' : 'restore.local_helper')) ?></p>
+                <?php if (($def['application']['kind'] ?? '') === 'carbonio' || ($def['application']['capture'] ?? '') === 'lvm'): ?>
+                    <ol>
+                        <li><?= e(t('restore.strict_check')) ?></li>
+                        <li><?= e(t('restore.strict_target')) ?></li>
+                    </ol>
+                <?php else: ?>
+                    <?php $headless = ($agent['linux_client'] ?? null) === 'cli'; ?>
+                    <?php if (\Custos\Domain\Agents::isLinux($agent)): ?>
+                        <details<?= $headless ? ' open' : '' ?>>
+                            <summary><?= e(t('restore.cli_title')) ?></summary>
+                            <?php if ($application): ?>
+                                <p><?= e(t('restore.cli_receipt')) ?></p>
+                                <p><code>sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored --manifest-sha256 HEX</code></p>
+                                <p><strong><?= e(t('restore.cli_standard')) ?></strong></p>
+                            <?php endif ?>
+                            <ol>
+                                <li><?= e(t('restore.cli_list')) ?>
+                                    <p><code>sudo custos restore list --from /mnt/backup</code></p></li>
+                                <li><?= e(t('restore.cli_start')) ?>
+                                    <p><code>sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored</code></p></li>
+                                <li><?= e(t('restore.cli_status')) ?>
+                                    <p><code>sudo custos restore status</code></p></li>
+                            </ol>
+                            <p><?= e(t('restore.cli_task', ['id' => $task['id']])) ?></p>
+                        </details>
+                    <?php endif ?>
+                    <details<?= $headless ? '' : ' open' ?>>
+                        <summary><?= e(t('restore.desktop_title')) ?></summary>
+                        <ol>
+                            <li>
+                                <?php if (!$headless): ?>
+                                    <?= e(t('restore.local_task', ['agent' => $agent['name'], 'task' => $task['name']])) ?>
+                                <?php endif ?>
+                                <?= e(t('restore.local_folder')) ?>
+                            </li>
+                            <li><?= e(t('restore.local_target')) ?></li>
+                        </ol>
+                    </details>
+                    <p class="hint"><?= e(t($application ? 'restore.local_application' : 'restore.local_helper')) ?></p>
+                <?php endif ?>
             </details>
         <?php endif ?>
     </section>

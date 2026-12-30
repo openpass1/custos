@@ -102,7 +102,7 @@ final class TaskEdits
      *
      * @param array{id: int, login: string} $user
      */
-    public function upsert(array $agent, array $task, int $baseRevision, array $secrets, array $user): string
+    public function upsert(array $agent, array $task, int $baseRevision, array $secrets, array $user, bool $requireBaseRevision = false): string
     {
         if (($error = TaskForm::editError($task, $agent['edition'] ?? '')) !== null) {
             throw new \DomainException($error);
@@ -120,9 +120,24 @@ final class TaskEdits
                 'secret_enc' => Crypto::encryptSecret($secret['password'], $key),
             ];
         }
+        // A cloud sign-in may replace the user while retaining the local credential id. Bind the
+        // selected display name separately from task data, without sending a second copy of the name.
+        $cloud = [];
+        if ($requireBaseRevision && TaskForm::cloudKinds($task) !== []) {
+            $accounts = self::credentials($agent);
+            foreach ($task['destinations'] as $d) {
+                if (in_array($d['kind'] ?? '', TaskForm::CLOUD_KINDS, true)) {
+                    $id = $d['credential_id'] ?? '';
+                    $cloud[$id] = Templates::cloudBinding($accounts[$id] ?? null, $d['kind'])
+                        ?? throw new \InvalidArgumentException(Templates::STALE);
+                }
+            }
+        }
         return $this->commands->queue($agent['id'], 'task.upsert', [
             'task' => self::object($task),
             'base_revision' => $baseRevision,
+            ...($requireBaseRevision ? ['require_base_revision' => true] : []),
+            ...($cloud !== [] ? ['cloud_bindings' => (object) $cloud] : []),
             'secrets' => $encrypted,
         ], $user);
     }

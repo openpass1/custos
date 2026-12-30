@@ -233,7 +233,9 @@ internal sealed class MonitorSettingsSection
             return;
         }
 
-        string? current = _monitor.Snapshot?.Server.ServerUrl;
+        var hello = _monitor.Status.Hello;
+        var server = _monitor.Snapshot?.Server;
+        string? current = server?.ServerUrl;
         if (current is not null && !MonitorClient.HaveSameServerUrl(current, normalized)
             && !await Dialogs.Ask(_owner, Strings.Format(DesktopStrings.MonitorSwitchConfirm, DisplayUrl(current) ?? "—", DisplayUrl(normalized)),
                 Strings.ServerConnectButton, Strings.ButtonCancel))
@@ -241,13 +243,14 @@ internal sealed class MonitorSettingsSection
             return;
         }
 
-        if (!await IsCurrentAsync(current))
+        if (!await IsCurrentAsync(hello, server))
         {
             return;
         }
 
-        var result = await _monitor.RequestAsync(PipeProtocol.Methods.ServerConnect, new ServerConnectRequest { ServerUrl = normalized, Code = code },
-            IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult);
+        var request = new ServerConnectRequest { ServerUrl = normalized, Code = code, ExpectedBindingStamp = server?.BindingStamp };
+        var result = await _monitor.RequestAsync(PipeProtocol.Methods.ServerConnect, request,
+            IpcJsonContext.Default.ServerConnectRequest, IpcJsonContext.Default.OkResult, retryAfterUnlock: false);
         if (result.Ok)
         {
             EndChangingServer();
@@ -261,16 +264,18 @@ internal sealed class MonitorSettingsSection
 
     private async Task ResetAsync()
     {
+        var hello = _monitor.Status.Hello;
         var server = _monitor.Snapshot?.Server;
-        if (server?.ServerUrl is not { } current
+        if (server?.ServerUrl is null
             || !await Dialogs.Ask(_owner, Strings.Format(Strings.ServerResetConfirm, server.ServerHost ?? "—"), Strings.Yes, Strings.No)
-            || !await IsCurrentAsync(current))
+            || !await IsCurrentAsync(hello, server))
         {
             return;
         }
 
-        var result = await _monitor.RequestAsync(PipeProtocol.Methods.ServerReset, EmptyRequest.Instance,
-            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult);
+        var request = new ServerResetRequest { ExpectedBindingStamp = server.BindingStamp };
+        var result = await _monitor.RequestAsync(PipeProtocol.Methods.ServerReset, request,
+            IpcJsonContext.Default.ServerResetRequest, IpcJsonContext.Default.OkResult, retryAfterUnlock: false);
         if (result.Ok)
         {
             EndChangingServer();
@@ -354,14 +359,18 @@ internal sealed class MonitorSettingsSection
         }
     }
 
-    private async Task<bool> IsCurrentAsync(string? previous)
+    private async Task<bool> IsCurrentAsync(HelloResult? hello, ServerLinkInfo? previous)
     {
         if (!await _monitor.EnsureUnlockedAsync())
         {
             return false;
         }
 
-        if (MonitorClient.HaveSameServerUrl(_monitor.Snapshot?.Server.ServerUrl, previous))
+        // A service restarted during confirmation may not understand a conditional write.
+        if (hello is { IsAdmin: true } && _monitor.IsConnected && ReferenceEquals(hello, _monitor.Status.Hello)
+            && previous is not null && _monitor.Snapshot?.Server is { } current
+            && MonitorClient.HaveSameServerUrl(current.ServerUrl, previous.ServerUrl)
+            && current.WorkspaceChangeStamp == previous.WorkspaceChangeStamp)
         {
             return true;
         }

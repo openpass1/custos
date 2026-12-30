@@ -1,4 +1,7 @@
+using System.Text.Json;
+using Custos.Core.Agent;
 using Custos.Core.Backup;
+using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Storage;
 using Microsoft.Data.Sqlite;
@@ -73,6 +76,170 @@ public sealed class AgentDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Queue_state_stays_local_and_a_failed_replacement_preserves_the_original()
+    {
+        var task = new TaskDefinition { Revision = 2, Name = "Private schedule" };
+        var slot = ScheduledRun.For(task, RunTriggers.Schedule, Start, Start);
+        var queue = new PendingRuns();
+        var original = new QueuedRun
+        {
+            TaskId = task.Id, Trigger = slot.Trigger, ScheduledFor = Start, QueuedAt = Start, PendingSlot = slot,
+        };
+        Assert.True(queue.TryEnqueue(original, _ => _database.QueueScheduledRun(slot)));
+        var replacement = new QueuedRun { TaskId = task.Id, Trigger = RunTriggers.Manual, ImportStamp = 1 };
+        Assert.Throws<IOException>(() => queue.TryEnqueue(replacement, _ => throw new IOException("unavailable")));
+        Assert.Same(original, queue.Find(task.Id));
+        Assert.Equal(slot, Assert.Single(_database.PendingScheduledRuns()));
+        var snapshot = new AgentSnapshot { Queue = queue.Snapshot(_ => 0) };
+        string wire = JsonSerializer.Serialize(snapshot, IpcJsonContext.Default.AgentSnapshot);
+        Assert.DoesNotContain("pending_slot", wire, StringComparison.Ordinal);
+        Assert.DoesNotContain(slot.TaskBinding, wire, StringComparison.Ordinal);
+        Assert.DoesNotContain(task.Name, wire, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Upgrading_v12_keeps_consumed_slots_without_inventing_pending_runs()
+    {
+        var task = new TaskDefinition { Revision = 4 };
+        string path = _temp.Combine("db", "custos.db");
+        _database.SetLastSlot(task.Id, Start);
+        _database.SaveRun(Record("before", task.Id, Start, RunStatuses.Success));
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "DROP TABLE scheduled_runs; PRAGMA user_version=12;";
+            command.ExecuteNonQuery();
+        }
+
+        var upgraded = new AgentDatabase(path);
+        Assert.Equal(Start, upgraded.GetLastSlot(task.Id));
+        Assert.Empty(upgraded.PendingScheduledRuns());
+        Assert.Equal("before", Assert.Single(upgraded.GetHistory(task.Id, 10)).RunId);
+        Assert.False(upgraded.QueueScheduledRun(ScheduledRun.For(task, RunTriggers.Schedule, Start, Start)));
+        Assert.True(upgraded.QueueScheduledRun(ScheduledRun.For(task, RunTriggers.Schedule, Start.AddMonths(1), Start.AddMonths(1))));
+    }
+
+    [Fact]
+    public void Queued_slot_and_start_rollback_together_on_failed_writes()
+    {
+        var task = new TaskDefinition { Revision = 4 };
+        var slot = ScheduledRun.For(task, RunTriggers.Schedule, Start, Start.AddTicks(27));
+        var record = Record("first", task.Id, Start, null);
+        string path = _temp.Combine("db", "custos.db");
+        using var connection = new SqliteConnection($"Data Source={path};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TRIGGER reject_queue BEFORE INSERT ON scheduled_runs BEGIN SELECT RAISE(ABORT,'no space'); END;
+            CREATE TRIGGER reject_start BEFORE INSERT ON runs BEGIN SELECT RAISE(ABORT,'no space'); END;
+            """;
+        command.ExecuteNonQuery();
+        _database.SetLastSlot(task.Id, Start.AddMonths(-1));
+        Assert.Throws<SqliteException>(() => _database.QueueScheduledRun(slot));
+        Assert.Equal(Start.AddMonths(-1), _database.GetLastSlot(task.Id));
+        Assert.Empty(_database.PendingScheduledRuns());
+        command.CommandText = "DROP TRIGGER reject_queue";
+        command.ExecuteNonQuery();
+
+        Assert.True(_database.QueueScheduledRun(slot));
+        Assert.False(_database.QueueScheduledRun(slot));
+        Assert.Equal(Start, _database.GetLastSlot(task.Id));
+        Assert.Throws<SqliteException>(() => _database.StartScheduledRun(slot, record, task));
+        var restart = new AgentDatabase(path);
+        Assert.Equal(slot, Assert.Single(restart.PendingScheduledRuns()));
+        Assert.Empty(restart.GetHistory(task.Id, 10));
+        command.CommandText = "DROP TRIGGER reject_start";
+        command.ExecuteNonQuery();
+        Assert.True(restart.StartScheduledRun(slot, record, task));
+        Assert.False(restart.StartScheduledRun(slot, Record("again", task.Id, Start, null), task));
+        var afterCrash = new AgentDatabase(path);
+        Assert.Equal(1, afterCrash.CloseInterruptedRuns("interrupted"));
+        Assert.Empty(afterCrash.PendingScheduledRuns());
+        Assert.Equal(RunStatuses.Aborted, Assert.Single(afterCrash.GetHistory(task.Id, 10)).Status);
+        Assert.False(afterCrash.QueueScheduledRun(slot));
+    }
+
+    [Fact]
+    public void Scheduled_run_cannot_authorize_another_revision_or_replacement()
+    {
+        var task = new TaskDefinition { Revision = 2, WorkspaceDatabaseId = TaskDefinition.NewId() };
+        var slot = ScheduledRun.For(task, RunTriggers.CatchUp, Start, Start.AddHours(1));
+        Assert.True(_database.QueueScheduledRun(slot));
+        var record = Record("old", task.Id, Start, null);
+        record.Trigger = RunTriggers.CatchUp;
+        var edited = task.Clone();
+        edited.Revision++;
+        Assert.False(_database.StartScheduledRun(slot, record, edited));
+        edited.Revision--;
+        edited.WorkspaceDatabaseId = TaskDefinition.NewId();
+        Assert.False(_database.StartScheduledRun(slot, record, edited));
+        Assert.Empty(_database.GetHistory(task.Id, 10));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScheduledRun.For(task, RunTriggers.Manual, Start, Start));
+        Assert.Throws<ArgumentOutOfRangeException>(() => ScheduledRun.For(task, RunTriggers.Remote, Start, Start));
+        _database.ForgetTask(task.Id);
+        Assert.Empty(_database.PendingScheduledRuns());
+    }
+
+    [Fact]
+    public void Expired_slot_survives_restart_as_refused_and_cannot_consume_a_replacement()
+    {
+        var task = new TaskDefinition { Revision = 1 };
+        var slot = ScheduledRun.For(task, RunTriggers.Schedule, Start, Start);
+        Assert.True(_database.QueueScheduledRun(slot));
+        _database.MarkScheduledRunExpired(slot);
+        _database.MarkScheduledRunExpired(slot);
+        string path = _temp.Combine("db", "custos.db");
+        var restart = new AgentDatabase(path);
+        var expired = Assert.Single(restart.PendingScheduledRuns());
+        Assert.Equal(slot with { Expired = true }, expired);
+        Assert.False(restart.QueueScheduledRun(expired));
+        var record = Record("refused", task.Id, Start, null);
+        Assert.False(restart.StartScheduledRun(expired, record, task));
+        Assert.False(restart.StartScheduledRun(slot, record, task)); // The runner still has the pre-expiry object.
+        Assert.Empty(restart.GetHistory(task.Id, 1));
+
+        // A service from before the expiry fix reads the binding literally on a package rollback.
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT task_binding FROM scheduled_runs";
+            var oldReader = slot with { TaskBinding = Assert.IsType<string>(command.ExecuteScalar()) };
+            Assert.False(oldReader.Matches(task));
+        }
+
+        var next = ScheduledRun.For(task, RunTriggers.Schedule, Start.AddMonths(1), Start.AddMonths(1));
+        Assert.True(restart.QueueScheduledRun(next));
+        restart.MarkScheduledRunExpired(slot);
+        restart.CancelScheduledRun(expired);
+        Assert.Equal(next, Assert.Single(restart.PendingScheduledRuns()));
+        Assert.True(restart.StartScheduledRun(next, Record("next", task.Id, next.ScheduledFor, null), task));
+        Assert.Empty(restart.PendingScheduledRuns());
+    }
+
+    [Fact]
+    public void Cancellation_does_not_rewind_the_cursor_or_cancel_a_newer_request()
+    {
+        var task = new TaskDefinition { Revision = 1 };
+        var slot = ScheduledRun.For(task, RunTriggers.Schedule, Start, Start);
+        var other = ScheduledRun.For(new TaskDefinition { Revision = 1 }, RunTriggers.Schedule, Start, Start);
+        var next = ScheduledRun.For(task, RunTriggers.Schedule, Start.AddDays(1), Start.AddDays(1));
+        Assert.True(_database.QueueScheduledRun(slot));
+        Assert.True(_database.QueueScheduledRun(other));
+        _database.CancelScheduledRun(slot);
+        Assert.False(_database.QueueScheduledRun(slot));
+        Assert.False(_database.StartScheduledRun(slot, Record("first", task.Id, Start, null), task));
+        Assert.True(_database.QueueScheduledRun(next));
+        _database.CancelScheduledRun(slot);
+        var restart = new AgentDatabase(_temp.Combine("db", "custos.db"));
+        Assert.Equal([other, next], restart.PendingScheduledRuns());
+        restart.CancelAllScheduledRuns();
+        Assert.Empty(_database.PendingScheduledRuns());
+        Assert.Equal(next.ScheduledFor, _database.GetLastSlot(task.Id));
+    }
+
+    [Fact]
     public void History_keeps_runs_newest_first()
     {
         var full = Record("run-1", "task", Start, RunStatuses.Success);
@@ -92,6 +259,73 @@ public sealed class AgentDatabaseTests : IDisposable
         Assert.Equal(13, history[1].SourceVolumeBytes);
         Assert.Null(history[0].SourceVolumeBytes);
         Assert.Equal("run-3", _database.GetLastSuccessfulRuns()["other"].RunId);
+    }
+
+    [Fact]
+    public void Application_history_binds_both_writes_to_the_plan_and_breaks_same_second_ties()
+    {
+        var task = new TaskDefinition { Revision = 2, Application = new("wordpress", new string('A', 64)) };
+        var other = new TaskDefinition { Revision = 2, Application = task.Application };
+        var first = Record(TaskDefinition.NewId(), task.Id, Start, RunStatuses.Success);
+        var next = Record(TaskDefinition.NewId(), task.Id, Start.AddMilliseconds(10), null);
+        _database.SaveRun(first, "protected", task);
+        _database.SaveRun(next, applicationTask: task);
+        _database.SaveRun(Record(TaskDefinition.NewId(), other.Id, Start, RunStatuses.Error), applicationTask: other);
+
+        var attempts = _database.GetLastApplicationAttempts([other, task]);
+        Assert.Equal(2, attempts.Count);
+        Assert.Equal(new ApplicationAttempt(Guid.Parse(next.RunId), Start, ApplicationAttempt.Running), attempts[task.Id]);
+        Assert.Equal(RunStatuses.Error, attempts[other.Id].Status);
+        Assert.Equal(next.RunId, _database.GetHistory(task.Id, 2)[0].RunId);
+        Assert.Equal(next.RunId, _database.GetLastRuns()[task.Id].RunId);
+        Assert.Equal(first.RunId, _database.GetLastSuccessfulRuns()[task.Id].RunId);
+
+        Assert.Equal(1, _database.CloseInterruptedRuns("interrupted"));
+        Assert.Equal(RunStatuses.Aborted, _database.GetLastApplicationAttempts([task])[task.Id].Status);
+        Assert.Equal("protected", _database.GetApplicationReceipts(task.Id, first.RunId).ProtectedReceipts);
+        var retry = Record(TaskDefinition.NewId(), task.Id, Start.AddSeconds(1), null);
+        _database.SaveRun(retry, applicationTask: task);
+        retry.Status = RunStatuses.Warning;
+        retry.FinishedAt = Start.AddMinutes(2);
+        _database.SaveRun(retry, "new receipt", task);
+        Assert.Equal(new ApplicationAttempt(Guid.Parse(retry.RunId), retry.StartedAt, RunStatuses.Warning),
+            _database.GetLastApplicationAttempts([task])[task.Id]);
+
+        var replacement = task.Clone();
+        replacement.Revision++;
+        Assert.Empty(_database.GetLastApplicationAttempts([replacement]));
+        replacement.Revision = task.Revision;
+        replacement.Application = new("wordpress", new string('B', 64));
+        Assert.Empty(_database.GetLastApplicationAttempts([replacement]));
+        _database.DeleteRunsBefore(Start.AddDays(1));
+        Assert.Empty(_database.GetLastApplicationAttempts([task]));
+    }
+
+    [Fact]
+    public void A_v10_history_preserves_receipts_without_guessing_an_attempt_or_using_an_older_result()
+    {
+        string path = _temp.Combine("db", "custos.db");
+        var task = new TaskDefinition { Revision = 1, Application = new("dovecot", new string('A', 64)) };
+        var previous = Record(TaskDefinition.NewId(), task.Id, Start, RunStatuses.Success);
+        _database.SaveRun(previous, "preview receipt");
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "ALTER TABLE runs DROP COLUMN application_binding; PRAGMA user_version=10;";
+            command.ExecuteNonQuery();
+        }
+        var upgraded = new AgentDatabase(path);
+        Assert.Equal("preview receipt", upgraded.GetApplicationReceipts(task.Id, previous.RunId).ProtectedReceipts);
+        Assert.Empty(upgraded.GetLastApplicationAttempts([task]));
+        var known = Record(TaskDefinition.NewId(), task.Id, Start.AddMinutes(1), RunStatuses.Success);
+        upgraded.SaveRun(known, applicationTask: task);
+        Assert.Equal(Guid.Parse(known.RunId), upgraded.GetLastApplicationAttempts([task])[task.Id].RunId);
+        // Corrupt new rows and rows written after a downgrade must not expose older results as current.
+        upgraded.SaveRun(Record(TaskDefinition.NewId(), task.Id, Start.AddMinutes(2), "/private/path"), applicationTask: task);
+        Assert.Empty(upgraded.GetLastApplicationAttempts([task]));
+        upgraded.SaveRun(Record(TaskDefinition.NewId(), task.Id, Start.AddMinutes(3), RunStatuses.Error));
+        Assert.Empty(upgraded.GetLastApplicationAttempts([task]));
     }
 
     [Fact]

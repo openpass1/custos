@@ -81,12 +81,12 @@ internal static class Dialogs
         await dialog.ShowDialog<object?>(owner);
     }
 
-    public static async Task<bool> Ask(Window owner, string text, string yes, string? no = null, string? title = null)
+    public static async Task<bool> Ask(Window owner, string text, string yes, string? no = null, string? title = null, bool defaultNo = false)
     {
         var dialog = new DialogWindow(title ?? Strings.AppTitle);
         dialog.Body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
-        dialog.AddButton(no ?? Strings.ButtonCancel, () => dialog.Close(false));
-        dialog.AddButton(yes, () => dialog.Close(true), main: true);
+        dialog.AddButton(no ?? Strings.ButtonCancel, () => dialog.Close(false)).IsDefault = defaultNo;
+        dialog.AddButton(yes, () => dialog.Close(true), main: true).IsDefault = !defaultNo;
         return await dialog.ShowDialog<bool?>(owner) == true;
     }
 

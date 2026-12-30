@@ -86,21 +86,55 @@ public sealed class RemoteBackupTests : IDisposable
         Assert.False(full.ContainsKey("var/www/site/new.txt"));
     }
 
-    [Fact]
-    public void A_7z_archive_lists_the_files_before_the_tar_and_restore_still_takes_them_from_the_tar()
+    [Theory]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void An_early_manifest_lists_the_files_before_the_tar_and_restore_still_takes_them_from_the_tar(string format)
     {
-        // ZIP that packs by name as 7-Zip does: custos-set.json comes before db/ and files.tar.
-        _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
-        var task = Task(ArchiveFormats.Zip);
+        SevenZipCheck.SkipUnlessAvailable(format);
+        if (format == ArchiveFormats.Zip)
+        {
+            // Exercise the same ordering on hosts without a native 7-Zip library.
+            _platform.ArchivesOverride = new NameSortingArchives(_platform.Archives);
+        }
+        var task = Task(format);
         Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
         _server.Now += 3600;
         _server.AddFile("/var/www/site/index.php", "v2");
         var second = Run(task, Start.AddDays(1));
         Assert.True(second.Status == RunStatuses.Success, Log());
 
-        var www = ReadTar(Path.Combine(Restore(Sets(task), second.SetName!), "var-www.tar"));
+        var sets = Sets(task);
+        Assert.All(sets, set => Assert.False(SetCatalog.IsIncomplete(set.Header)));
+        var www = ReadTar(Path.Combine(Restore(sets, second.SetName!), "var-www.tar"));
         Assert.Equal("v2", www["var/www/site/index.php"]);
         Assert.Equal("old", www["var/www/old.txt"]);
+    }
+
+    [Fact]
+    public void An_old_SevenZip_without_its_required_tar_is_incomplete_even_without_file_digests()
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        _server.Databases.Clear();
+        var task = Task(ArchiveFormats.SevenZip);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        var original = Assert.Single(Sets(task));
+        string text;
+        using (var reader = new ArchiveAccess(_platform.Archives, null).Open(original))
+        using (var manifest = SetCatalog.ExtractManifest(reader))
+        {
+            Assert.NotNull(manifest);
+            text = Encoding.UTF8.GetString(manifest.ToArray());
+        }
+        SevenZipCheck.RewriteTextArchive(_platform.Archives, original.Location,
+            new Dictionary<string, string> { [SetManifest.FileName] = text });
+        Assert.True(SetCatalog.IsIncomplete(Assert.Single(Sets(task)).Header));
+        _server.Now += 3600;
+        _server.AddFile("/var/www/site/index.php", "v2");
+        task.Verify.StoredEveryDays = 1;
+        var next = Run(task, Start.AddDays(1));
+        Assert.Equal(BackupTypes.Full, next.BackupType);
+        Assert.Contains(next.Verify.Checks, item => item.RunId == original.Header.RunId && !item.Ok);
     }
 
     [Fact]
@@ -299,7 +333,19 @@ public sealed class RemoteBackupTests : IDisposable
         var broken = Run(task, Start.AddDays(1));
         Assert.Equal(RunStatuses.Error, broken.Status);
         Assert.Contains(broken.Databases, d => d.Name == "site_db" && !d.Ok);
-        Assert.Equal(2, Sets(task).Count);
+        var sets = Sets(task);
+        Assert.Equal(2, sets.Count);
+        string target = _temp.Combine("Partial");
+        var restored = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = sets, Set = sets.Single(s => s.Header.SetName == broken.SetName),
+            TargetFolder = target, Access = new ArchiveAccess(_platform.Archives, null),
+        }, TestContext.Current.CancellationToken);
+        Assert.True(restored.SourceIncomplete);
+        Assert.Equal(RunStatuses.Warning, restored.Status);
+        string guide = File.ReadAllText(Path.Combine(target, "README.txt"));
+        Assert.Contains(Messages.RestoreSetIncomplete, guide, StringComparison.Ordinal);
+        Assert.DoesNotContain("mariadb site_db < db/mariadb/site_db.sql", guide, StringComparison.Ordinal);
 
         _server.BrokenDumps.Clear();
         _server.Now += 3600;

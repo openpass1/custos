@@ -19,6 +19,7 @@ public sealed record TaskBackupState(
     // A non-absolute internal namespace, never a path from a local scan or remote archive.
     internal const string SnapshotNamespace = ":custos/ssh/";
     internal bool HasSnapshotHistory { get; init; }
+    internal bool SharedWritePending { get; init; }
 
     public static readonly TaskBackupState Empty = new(null, null, null, 0);
 }
@@ -39,6 +40,9 @@ public interface IFileStateStore
     /// <summary>Files by original path (case-insensitive).</summary>
     /// <param name="baseFull">The state of the last full copy instead of the last copy of any type.</param>
     Dictionary<string, FileStamp> LoadFileState(string taskId, bool baseFull);
+
+    /// <summary>A shared copy can replace files before publishing its manifest. Invalidate reuse until commit.</summary>
+    void MarkSharedWrite(string taskId);
 
     /// <summary>Replaces the state after a successful run; a full run also becomes the new base.</summary>
     void CommitRun(string taskId, CommittedRun run, IReadOnlyCollection<KeyValuePair<string, FileStamp>> files);
@@ -72,12 +76,29 @@ public sealed class MemoryFileStateStore : IFileStateStore
         }
     }
 
+    public void MarkSharedWrite(string taskId)
+    {
+        lock (_lock)
+        {
+            if (_states.TryGetValue(taskId, out var state))
+            {
+                _states[taskId] = state with { SharedWritePending = true };
+            }
+        }
+    }
+
     public void CommitRun(string taskId, CommittedRun run, IReadOnlyCollection<KeyValuePair<string, FileStamp>> files)
     {
         ArgumentNullException.ThrowIfNull(run);
         lock (_lock)
         {
-            var copy = new Dictionary<string, FileStamp>(files, PathNames.Comparer);
+            // Overlapping sources can emit several entries for one original path. Match
+            // AgentDatabase's INSERT OR REPLACE semantics for the tracking index.
+            var copy = new Dictionary<string, FileStamp>(files.Count, PathNames.Comparer);
+            foreach (var file in files)
+            {
+                copy[file.Key] = file.Value;
+            }
             _files[(taskId, false)] = copy;
             var state = _states.TryGetValue(taskId, out var current) ? current : TaskBackupState.Empty;
             state = state with
@@ -86,6 +107,7 @@ public sealed class MemoryFileStateStore : IFileStateStore
                 CompressionRatio = run.CompressionRatio ?? state.CompressionRatio,
                 LastRunId = run.RunId,
                 SourceMounts = run.SourceMounts,
+                SharedWritePending = false,
                 HasSnapshotHistory = copy.Keys.Any(k => k.StartsWith(TaskBackupState.SnapshotNamespace, StringComparison.Ordinal)),
             };
             if (run.BackupType == Model.BackupTypes.Full)

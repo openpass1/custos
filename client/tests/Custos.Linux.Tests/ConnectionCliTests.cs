@@ -1,3 +1,4 @@
+using System.IO.Pipes;
 using Custos.Core;
 using Custos.Core.Cloud;
 using Custos.Core.Ipc;
@@ -14,6 +15,58 @@ public sealed class ConnectionCliTests
     [Fact]
     public Task Panel_and_cloud_commands_unlock_only_their_connection_and_keep_secrets_separate() =>
         WorkspaceAccessIpcTests.WithAgentAsync(Environment.GetEnvironmentVariable("CUSTOS_CONNECTION_CLI_LAB"), ExerciseAsync);
+
+    [Theory]
+    [InlineData("https://other.invalid", 1)]
+    [InlineData("https://CUSTOS.EXAMPLE.LAN:443/", 0)]
+    public async Task Connect_only_reports_success_for_the_requested_panel(string observedUrl, int expectedExit)
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_CONNECTION_CLI_LAB") is "1" or "user",
+            "Requires its own Linux service socket.");
+        Assert.False(TestPlace.Installed);
+        Assert.Equal(TestPlace.Socket, PipeProtocol.UnixSocketPath);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        limit.CancelAfter(TimeSpan.FromSeconds(15));
+        var token = limit.Token;
+        var json = IpcJsonContext.Default;
+        await using var pipe = new NamedPipeServerStream(TestPlace.Socket, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        await using var channel = new PipeChannel(pipe, PipeProtocol.MaxRequestBytes);
+        var cli = RunAsync(expectedExit, ["connect", FakeMonitorServer.Url + "#" + FakeMonitorServer.RegistrationKey], cancellationToken: token);
+        await pipe.WaitForConnectionAsync(token);
+        async Task<PipeMessage> Receive(string method)
+        {
+            var message = await channel.ReceiveAsync(token);
+            Assert.NotNull(message);
+            Assert.Equal(method, message.Method);
+            return message;
+        }
+
+        var hello = await Receive(PipeProtocol.Methods.Hello);
+        await channel.SendAsync(PipeMessage.Success(hello.Id!.Value, new HelloResult
+        {
+            Protocol = PipeProtocol.Version, ServiceVersion = CustosInfo.Version, State = PipeProtocol.ServiceStates.Running,
+            StartedAt = DateTimeOffset.UtcNow, IsAdmin = true,
+        }, json.HelloResult), token);
+        var snapshot = new AgentSnapshot { Server = { ConditionalBindingSupported = true, WorkspaceChangeStamp = "before" } };
+        var before = await Receive(PipeProtocol.Methods.Snapshot);
+        await channel.SendAsync(PipeMessage.Success(before.Id!.Value, snapshot, json.AgentSnapshot), token);
+        var connect = await Receive(PipeProtocol.Methods.ServerConnect);
+        Assert.Equal("before", connect.GetData(json.ServerConnectRequest).ExpectedBindingStamp);
+        await channel.SendAsync(PipeMessage.Success(connect.Id!.Value, OkResult.Instance, json.OkResult), token);
+
+        // A second administrator can switch panels after the write but before the first status poll.
+        var after = await Receive(PipeProtocol.Methods.Snapshot);
+        snapshot.Server.ServerUrl = observedUrl;
+        snapshot.Server.State = ServerLinkStates.Approved;
+        snapshot.Server.WorkspaceChangeStamp = "after";
+        await channel.SendAsync(PipeMessage.Success(after.Id!.Value, snapshot, json.AgentSnapshot), token);
+        string output = await cli;
+        if (expectedExit != 0)
+        {
+            Assert.Contains(LinuxStrings.CliPanelChanged, output, StringComparison.Ordinal);
+            Assert.DoesNotContain(observedUrl, output, StringComparison.Ordinal);
+        }
+    }
 
     private static async Task ExerciseAsync(ServiceClient client, FakeMonitorServer panel, bool admin, CancellationToken token)
     {

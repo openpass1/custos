@@ -127,6 +127,22 @@ final class WorkspaceTest extends TestCase
         $this->assertSame(303, $res->status, $res->body);
     }
 
+    public function testDashboardPeriodIsScopedToTheInstallationAndAccountAcrossSignIns(): void
+    {
+        $scope = function (string $mount): string {
+            $response = $this->app->handle(new Request('GET', $mount . '/', basePath: $mount, https: true));
+            $this->assertSame(200, $response->status);
+            $this->assertSame(1, preg_match('/data-fleet-history="([a-f0-9]{24})"/', $response->body, $matches));
+            return $matches[1];
+        };
+        $owner = $scope('');
+        $this->assertNotSame($owner, $scope('/other'));
+        $this->login('operator');
+        $this->assertNotSame($owner, $scope(''));
+        $this->login('owner');
+        $this->assertSame($owner, $scope(''));
+    }
+
     public function testCloudSignInUsesOnlyAgentKeyAndConsumesTheParent(): void
     {
         $base = $this->base;
@@ -192,6 +208,216 @@ final class WorkspaceTest extends TestCase
         $this->send('cloudcheck', ['parent' => $list, 'account' => $account, 'provider' => 'gdrive']);
         $this->assertSame([], $this->heartbeat());
         $this->assertSame(404, $this->get($base, ['operation' => $list])->status);
+    }
+
+    public function testMachineExplainsTheWorkspaceWithoutGrantingOrDisclosingAccess(): void
+    {
+        $machine = '/agents/' . $this->client->agentId;
+        $lang = $this->app->lang();
+        $this->assertStringContainsString(e($lang->get('workspace.intro')), $this->get($this->base)->body);
+        $http = $this->get($machine, https: false)->body;
+        foreach (['id="workspace-lock"', '<summary>', '#i-lock', e($lang->get('workspace.lock.https')), 'config.php'] as $text) {
+            $this->assertStringContainsString($text, $http);
+        }
+        $this->assertStringNotContainsString($this->base, $http);
+        $denied = $this->get($this->base, https: false);
+        $this->assertSame(403, $denied->status);
+        $this->assertSame('no-store', $denied->header('Cache-Control'));
+        $this->assertStringContainsString('href="' . $machine . '"', $denied->body);
+        $this->assertStringNotContainsString('workspace/list', $denied->body);
+
+        $this->login('operator');
+        foreach ([true, false] as $https) {
+            $page = $this->get($machine, https: $https)->body;
+            $this->assertStringNotContainsString($this->base, $page);
+            $this->assertStringNotContainsString('id="workspace-lock"', $page);
+            $denied = $this->get($this->base, https: $https);
+            $this->assertSame(403, $denied->status);
+            foreach ([$machine, 'EXEC-01', 'config.php', $this->revision] as $text) {
+                $this->assertStringNotContainsString($text, $denied->body);
+            }
+        }
+        $this->login('owner');
+        $this->grant(['browse']);
+        $this->login('operator');
+        $this->assertStringContainsString($this->base, $this->get($machine)->body);
+        $this->assertStringNotContainsString($this->base, $this->get($machine, https: false)->body);
+        $this->assertStringContainsString(e($lang->get('workspace.intro_limited')), $this->get($this->base)->body);
+        $this->assertStringNotContainsString('workspace/check', $this->get($this->base)->body);
+
+        $this->login('owner');
+        foreach ([
+            ['workspace' => null, 'agent_version' => '1.7.4', 'linux_client' => 'cli'],
+            ['workspace' => null, 'linux_client' => 'desktop'],
+            ['workspace' => null, 'workspace_revoked' => true],
+        ] as $i => $report) {
+            $this->heartbeat($report);
+            $page = $this->get($machine)->body;
+            $this->assertStringContainsString(e($lang->get('workspace.lock.' . ['upgrade', 'pending', 'revoked'][$i])), $page);
+            $this->assertStringContainsString('--workspace-root', $page);
+            $this->assertSame($i === 2, str_contains($page, $this->base), 'Preserve the release page after explicit revocation.');
+        }
+        $this->heartbeat(['agent_version' => '1.7.4']);
+        $this->assertStringContainsString($this->base, $this->get($machine)->body, 'Capabilities take precedence over a version string.');
+        $this->heartbeat(['edition' => 'standard', 'workspace' => null]);
+        $page = $this->get($machine)->body;
+        $this->assertStringNotContainsString('id="workspace-lock"', $page);
+        $this->assertStringNotContainsString($this->base, $page);
+        $this->assertSame(403, $this->get($this->base)->status);
+    }
+
+    public function testMachineDistinguishesRootAndWriteFailuresForTheOperator(): void
+    {
+        foreach (['unsafe_path' => 'root', 'not_writable' => 'write', 'not_allowed' => 'permission'] as $code => $hint) {
+            $id = $this->send('check', ['path' => '/srv/backup']);
+            $this->heartbeat();
+            $this->reply($id, ['code' => $code], status: 'failed');
+            $page = $this->get($this->base, ['operation' => $id])->body;
+            $this->assertStringContainsString(e($this->app->lang()->get('workspace.retry.' . $hint)), $page);
+        }
+    }
+
+    public function testMachineCopiesKeepAttemptsWritesAndChecksSeparate(): void
+    {
+        $agent = $this->client->agentId;
+        $task = Crypto::uuid4();
+        $local = Crypto::uuid4();
+        $nas = Crypto::uuid4();
+        $targets = [['id' => $local, 'kind' => 'local', 'path' => '/hidden/files'],
+            ['id' => $nas, 'kind' => 'unc', 'path' => '//hidden/nas']];
+        $definition = ['id' => $task, 'name' => 'Files <test>', 'enabled' => true, 'revision' => 1,
+            'backup_type' => 'full', 'destinations' => $targets];
+        $this->config(2, [$definition]);
+        $copy = function (string $destination) use ($agent, $task): string {
+            $page = $this->get("/agents/$agent")->body;
+            $this->assertSame(1, preg_match('~id="target-' . $task . '-' . $destination . '".*?</tr>~s', $page, $match));
+            return $match[0];
+        };
+        $runs = [];
+        foreach (['01', '02', '03', '04'] as $day) {
+            $id = $runs[$day] = Crypto::uuid4();
+            $start = ['run_id' => $id, 'task_id' => $task, 'task_revision' => 1,
+                'backup_type' => 'full', 'trigger' => 'manual', 'started_at' => "2026-03-{$day}T08:00:00Z"];
+            $this->assertTrue($this->client->call('POST', 'agent/runs/start', $start)->ok());
+            $reports = [['destination_id' => $local, 'status' => 'success', 'set_name' => "set-$day", 'bytes' => 12]];
+            if ($day !== '04') {
+                $reports[] = ['destination_id' => $nas, 'status' => $day === '01' ? 'success' : 'error', 'bytes' => 42];
+            }
+            $this->assertTrue($this->client->call('POST', 'agent/runs/finish', $start + [
+                'status' => $day === '04' || $day === '01' ? 'success' : 'error',
+                'finished_at' => "2026-03-{$day}T08:15:00Z", 'destinations' => $reports,
+            ])->ok());
+        }
+        $this->assertTrue($this->client->call('POST', 'agent/inventory', ['destinations' => [[
+            'task_id' => $task, 'task_revision' => 1, 'destination_id' => $local, 'kind' => 'local', 'path' => '/hidden/files',
+            'sets' => [
+                ['name' => 'set-04', 'time' => '2026-03-04T08:00:00Z', 'verified_at' => '2026-03-04T10:00:00Z',
+                    'verify_ok' => true, 'incomplete' => true],
+                ['name' => 'set-03', 'time' => '2026-03-03T08:00:00Z', 'verified_at' => '2026-03-03T10:00:00Z',
+                    'verify_ok' => true, 'incomplete' => false],
+            ],
+        ]]])->ok());
+        $row = $copy($nas);
+        foreach (['/runs/' . $runs['01'], '01.03.2026 08:15', t('machine.copies.errors', ['n' => 2]), t('run.no_destination')] as $value) {
+            $this->assertStringContainsString($value, $row);
+        }
+        $this->assertStringNotContainsString('/runs/' . $runs['04'], $row);
+        $row = $copy($local);
+        foreach (['/runs/' . $runs['04'], '/runs/' . $runs['03'], t('run.verify.partial'), '03.03.2026 10:00', '04.03.2026 10:00'] as $value) {
+            $this->assertStringContainsString($value, $row);
+        }
+        $this->assertStringNotContainsString('04.03.2026 08:15', $row);
+
+        // A.8 before the completeness field. A successful byte check cannot certify the set.
+        foreach ([true, false] as $ok) {
+            $this->assertTrue($this->client->call('POST', 'agent/inventory', ['destinations' => [[
+                'task_id' => $task, 'destination_id' => $nas, 'kind' => 'unc', 'path' => '//hidden/nas',
+                'sets' => [['name' => 'old', 'time' => '2026-03-01T08:00:00Z',
+                    'verify_ok' => $ok, 'verified_at' => '2026-03-01T09:00:00Z']],
+            ]]])->ok());
+            $row = $copy($nas);
+            $this->assertStringContainsString(t($ok ? 'storage.set.bytes_only' : 'application.state.mismatch'), $row);
+            $this->assertStringNotContainsString('badge-ok', $row);
+        }
+
+        $empty = ['run_id' => Crypto::uuid4(), 'started_at' => '2026-03-04T18:00:00Z'] + $start;
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', $empty)->ok());
+        $this->assertTrue($this->client->call('POST', 'agent/runs/finish', $empty + [
+            'status' => 'success', 'finished_at' => '2026-03-04T18:15:00Z', 'destinations' => [
+                ['destination_id' => $local, 'status' => 'success', 'bytes' => 0],
+                ['destination_id' => $nas, 'status' => 'success'],
+            ],
+        ])->ok());
+        $this->assertStringContainsString(t('machine.copies.no_set'), $copy($local));
+        $row = $copy($nas);
+        $this->assertStringContainsString(t('machine.copies.unknown'), $row);
+        $this->assertStringNotContainsString(t('machine.copies.no_set'), $row);
+        $this->assertStringNotContainsString('badge-ok', $row);
+        $this->assertStringContainsString('/runs/' . $runs['01'], $row);
+
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', [
+            'run_id' => Crypto::uuid4(), 'started_at' => '2026-03-05T08:00:00Z',
+        ] + $start)->ok());
+        $this->assertStringContainsString(t('status.no_finish'), $copy($nas));
+        $this->login('operator');
+        $this->assertStringNotContainsString('/hidden/', $copy($local));
+        $targets[0]['path'] = '/different';
+        $this->config(3, [['revision' => 2, 'destinations' => $targets] + $definition]);
+        $row = $copy($local);
+        $this->assertStringNotContainsString('03.03.2026 10:00', $row);
+        $this->assertStringNotContainsString('/runs/' . $runs['03'], $row);
+    }
+
+    public function testMachineDatabasePositionDoesNotImplyAWrite(): void
+    {
+        $this->databaseHeartbeat();
+        $task = Crypto::uuid4();
+        $this->config(2, [['id' => $task, 'name' => 'Database', 'enabled' => true, 'revision' => 1, 'workspace_database' => true]]);
+        $start = ['run_id' => Crypto::uuid4(), 'task_id' => $task, 'task_revision' => 1,
+            'backup_type' => 'full', 'trigger' => 'remote', 'started_at' => '2026-03-01T10:00:00Z'];
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', $start)->ok());
+        $destinations = [
+            ['destination_id' => Crypto::uuid4(), 'status' => 'success', 'set_name' => '#3'],
+            ['destination_id' => Crypto::uuid4(), 'status' => 'success', 'set_name' => '#2', 'bytes' => 0],
+            ['destination_id' => Crypto::uuid4(), 'status' => 'success', 'set_name' => '#4', 'bytes' => 25],
+        ];
+        $this->assertTrue($this->client->call('POST', 'agent/runs/finish', $start + [
+            'status' => 'success', 'finished_at' => '2026-03-01T10:03:00Z', 'destinations' => $destinations,
+        ])->ok());
+        $page = $this->get('/agents/' . $this->client->agentId)->body;
+        foreach ($destinations as $d) {
+            $number = $d['set_name'];
+            $this->assertStringNotContainsString($d['destination_id'], $page);
+            $this->assertSame(1, preg_match('~' . t('machine.copies.target', ['n' => $number]) . '.*?</tr>~s', $page, $match));
+            $this->assertSame($number === '#4', str_contains($match[0], '01.03.2026 10:03'));
+            $this->assertSame($number === '#2', str_contains($match[0], t('machine.copies.no_set')));
+        }
+    }
+
+    public function testMachineApplicationRecheckNeverTurnsAnOldReceiptIntoCurrentAvailability(): void
+    {
+        $agent = $this->client->agentId;
+        $task = Crypto::uuid4();
+        $dest = Crypto::uuid4();
+        $run = Crypto::uuid4();
+        $plan = str_repeat('A', 64);
+        $this->config(2, [['id' => $task, 'name' => 'App', 'enabled' => true, 'revision' => 1, 'backup_type' => 'full',
+            'destinations' => [['id' => $dest]], 'application' => ['version' => 1, 'kind' => 'wordpress', 'plan_id' => $plan]]]);
+        $this->heartbeat(['config_revision' => 2, 'application_version' => 1, 'remote_restore' => true, 'application_checks' => [[
+            'task_id' => $task, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => true, 'readiness' => 'ready',
+            'last_attempt' => ['run_id' => Crypto::uuid4(), 'status' => 'aborted', 'started_at' => '2026-03-05T11:00:00Z'],
+            'destinations' => [['destination_id' => $dest, 'state' => 'missing', 'checked_at' => '2026-03-06T12:15:00Z',
+                'run_id' => $run, 'verified_run_id' => $run, 'verified_at' => '2026-03-04T12:00:00Z']],
+        ]]]);
+        $page = $this->get("/agents/$agent")->body;
+        $this->assertSame(1, preg_match('~id="copies-' . $task . '".*?</tbody>~s', $page, $match));
+        foreach ([t('application.state.missing'), t('machine.copies.review'), t('machine.copies.history'), t('application.no_report'),
+            '04.03.2026 12:00', '06.03.2026 12:15', '#restore-local'] as $value) {
+            $this->assertStringContainsString($value, $match[0]);
+        }
+        foreach (["/runs/$run", '/backup-restore', 'badge-ok'] as $value) {
+            $this->assertStringNotContainsString($value, $match[0]);
+        }
     }
 
     public function testRealRoutesExplicitConsentNoReplayOrUnprivilegedAccess(): void
@@ -458,6 +684,7 @@ final class WorkspaceTest extends TestCase
         $helper = Crypto::uuid4();
         $files = Crypto::uuid4();
         $application = Crypto::uuid4();
+        $profile = Crypto::uuid4();
         $agent = $this->client->agentId;
         $base = "/agents/$agent/tasks";
         $caps = ['remote_restore' => true, 'application_version' => 1, 'application_checks' => []];
@@ -468,6 +695,9 @@ final class WorkspaceTest extends TestCase
             ['id' => $files, 'name' => 'Documents', 'backup_type' => 'full'] + $common,
             ['id' => $application, 'name' => 'Site', 'application' => [
                 'version' => 1, 'kind' => 'wordpress', 'plan_id' => str_repeat('D', 64),
+            ]] + $common,
+            ['id' => $profile, 'name' => 'Office', 'application' => [
+                'version' => 2, 'kind' => 'office', 'capture' => 'logical', 'plan_id' => str_repeat('A', 64),
             ]] + $common,
         ]);
         $page = $this->get("$base/$files")->body;
@@ -493,9 +723,69 @@ final class WorkspaceTest extends TestCase
         }
         $this->assertSame([], $this->heartbeat(['linux_client' => 'cli'] + $caps));
         $this->assertSame(303, $this->post('/profile', ['language' => 'en', 'theme' => 'auto'])->status);
-        $headless = $this->get("$base/$helper")->body;
-        $this->assertStringContainsString('Backups in the folder', $headless);
-        $this->assertStringNotContainsString('Backups of the task', $headless);
+        foreach (['owner' => 'In a Linux terminal', 'operator' => 'В терминале Linux'] as $role => $title) {
+            if ($role === 'operator') {
+                $this->login($role);
+            }
+            foreach ([$helper, $application, $profile] as $id) {
+                $headless = $this->get("$base/$id")->body;
+                $this->assertMatchesRegularExpression("~<details open>\\s*<summary>$title</summary>~", $headless);
+                $this->assertStringContainsString('sudo custos restore list --from /mnt/backup', $headless);
+                $this->assertStringContainsString('sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored', $headless);
+                $this->assertStringContainsString('sudo custos restore status', $headless);
+                $this->assertSame($id !== $helper, str_contains($headless,
+                    'sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored --manifest-sha256 HEX'));
+                $this->assertSame($id !== $helper, str_contains($headless, $role === 'owner'
+                    ? 'Standard recovery without a receipt' : 'Обычное восстановление без квитанции'));
+                $this->assertStringContainsString("--task $id", $headless);
+                $this->assertStringContainsString('--destination', $headless);
+                $this->assertStringContainsString($role === 'owner' ? 'Backups in the folder' : 'Копии в папке', $headless);
+                foreach (['Backups of the task', 'Копии задания', '/private/', '--original', '--password', '/backup-restore', 'strict.json'] as $hidden) {
+                    $this->assertStringNotContainsString($hidden, $headless);
+                }
+                $this->assertSame($role === 'owner' ? 404 : 403, $this->post("$base/$id/backup-restore/start")->status);
+            }
+        }
+        $this->assertSame([], $this->heartbeat(['edition' => 'legacy', 'workspace' => null]));
+        $this->config(3, [['id' => $files, 'name' => 'Legacy SSH', 'backup_type' => 'full', 'revision' => 2,
+            'sources' => [['kind' => 'ssh', 'host' => 'files.test']]] + $common]);
+        $legacy = $this->get("$base/$files")->body;
+        $this->assertStringContainsString('Legacy SSH', $legacy);
+        $this->assertStringNotContainsString('sudo custos restore', $legacy);
+        $this->assertStringNotContainsString('id="restore-local"', $legacy);
+    }
+
+    public function testPhysicalApplicationCopiesHaveTheirOwnLocalRecoverySteps(): void
+    {
+        $base = '/agents/' . $this->client->agentId . '/tasks';
+        $this->heartbeat(['linux_client' => 'cli', 'remote_restore' => true, 'application_version' => 1]);
+        $common = ['enabled' => true, 'revision' => 1, 'backup_type' => 'full'];
+        $carbonio = Crypto::uuid4();
+        $profile = Crypto::uuid4();
+        $this->config(2, [
+            ['id' => $carbonio, 'name' => 'Mail', 'application' => [
+                'version' => 1, 'kind' => 'carbonio', 'plan_id' => str_repeat('C', 64),
+            ]] + $common,
+            ['id' => $profile, 'name' => 'Storage', 'application' => [
+                'version' => 2, 'kind' => 'storage', 'capture' => 'lvm', 'plan_id' => str_repeat('B', 64),
+            ]] + $common,
+        ]);
+        foreach (['ru', 'en'] as $language) {
+            if ($language === 'en') {
+                $this->assertSame(303, $this->post('/profile', ['language' => 'en', 'theme' => 'auto'])->status);
+            }
+            foreach ([$carbonio, $profile] as $id) {
+                $page = $this->get("$base/$id")->body;
+                foreach (['id="restore-local"', 'strict.json', 'capture.tar.gz', 'archive_sha256'] as $expected) {
+                    $this->assertStringContainsString($expected, $page);
+                }
+                foreach (['sudo custos restore', 'Копии задания', 'Backups in the folder', '/backup-restore'] as $hidden) {
+                    $this->assertStringNotContainsString($hidden, $page);
+                }
+                $this->assertSame(404, $this->post("$base/$id/backup-restore/list")->status);
+            }
+        }
+        $this->assertSame([], $this->heartbeat());
     }
 
     public function testRunReportsLeadOnlyToCurrentLocalInstructionsForBothRoles(): void
@@ -1326,6 +1616,10 @@ final class WorkspaceTest extends TestCase
         $this->assertStringNotContainsString('SECRET', $report);
         $this->assertStringNotContainsString('workspace_database:storage', $report);
         $this->assertStringNotContainsString('SECRET', json_encode($this->app->db()->all('SELECT * FROM runs')));
+        $machine = $this->get("/agents/$agent")->body;
+        $this->assertStringContainsString(t('machine.copies.target', ['n' => '#3']), $machine);
+        $this->assertStringNotContainsString($finish['destinations'][0]['destination_id'], $machine);
+        $this->assertStringNotContainsString("$url/backup-restore", $machine);
         $this->login('owner');
         $this->databaseHeartbeat();
         $this->assertSame(200, $this->get("$url/backup-restore")->status);

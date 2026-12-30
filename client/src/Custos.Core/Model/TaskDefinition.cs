@@ -29,6 +29,10 @@ public sealed class TaskDefinition
 
     public int Revision { get; set; }
 
+    /// <summary>Local queue guard. Regenerated on import or startup. Only the imported IDs persist locally.</summary>
+    [JsonIgnore]
+    public long ImportStamp { get; internal set; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public ApplicationReference? Application { get; set; }
 
@@ -96,8 +100,13 @@ public sealed class TaskDefinition
     public static string NewId() => Guid.NewGuid().ToString();
 
     /// <summary>A deep copy.</summary>
-    public TaskDefinition Clone() =>
-        JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(this, ConfigJsonContext.Default.TaskDefinition), ConfigJsonContext.Default.TaskDefinition)!;
+    public TaskDefinition Clone()
+    {
+        var type = ConfigJsonContext.Default.TaskDefinition;
+        var copy = JsonSerializer.Deserialize(JsonSerializer.SerializeToUtf8Bytes(this, type), type)!;
+        copy.ImportStamp = ImportStamp;
+        return copy;
+    }
 }
 
 /// <summary>When an incremental or differential task makes a full copy anyway (section 6.1).</summary>

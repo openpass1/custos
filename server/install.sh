@@ -23,6 +23,10 @@ STATE_FILE=/etc/custos/install.conf
 DB_NAME=custos
 DB_USER=custos
 
+# Limit the password to the administrator creation step. Avoid argv and unrelated child processes.
+admin_password=${CUSTOS_ADMIN_PASSWORD:-}
+github_token=${GITHUB_TOKEN:-}
+unset CUSTOS_ADMIN_PASSWORD GITHUB_TOKEN
 mode=install
 dir=/var/www/custos
 dir_given=false
@@ -53,7 +57,8 @@ Options:
                        when anything fails
   --package=FILE       use this custos-server zip instead of downloading the newest release from GitHub
   --url=URL            address of the site as people and agents open it, for example http://custos.lan or
-                       http://192.0.2.10 (asked if not given)
+                       http://192.0.2.10 (asked if not given). Use HTTP only on a trusted local network.
+                       Without TLS, your password and session ID can be intercepted. Prefer HTTPS.
   --admin=LOGIN        login of the first administrator; the password comes from the environment variable
                        CUSTOS_ADMIN_PASSWORD (without --admin both are asked)
   --language=ru|en     default language of the site (default: ru)
@@ -78,6 +83,13 @@ EOF
 say() { printf '\n==> %s\n' "$*"; }
 ok() { printf '[ok] %s\n' "$*"; }
 warn() { printf '[warning] %s\n' "$*" >&2; }
+warn_http() {
+    if [ "$language" = en ]; then
+        warn "Use HTTP only on a trusted local network. Without TLS, your password and session ID can be intercepted. Prefer HTTPS."
+    else
+        warn "Используйте HTTP только в доверенной локальной сети. Без TLS пароль и идентификатор сеанса можно перехватить. По возможности включите HTTPS."
+    fi
+}
 die() {
     printf '[error] %s\n' "$*" >&2
     # Tells on_error that the reason is already printed, also from inside $(...).
@@ -117,7 +129,7 @@ trap 'rm -rf "$workdir"' EXIT
 
 # A command that fails without its own message stops the script; this names it, so the stop is never silent.
 set -o errtrace
-# shellcheck disable=SC2329 # called by the ERR trap below
+# shellcheck disable=SC2317,SC2329 # called by the ERR trap below
 on_error() {
     # Once: not again for the line that used a failed $(...), and not after die() has given the reason.
     [ "$BASH_SUBSHELL" = 0 ] && [ ! -e "$workdir/stopped" ] || return 0
@@ -152,11 +164,12 @@ as_site_user() {
 }
 
 github_curl() {
-    local auth=()
-    if [ -n "${GITHUB_TOKEN:-}" ]; then
-        auth=(-H "Authorization: Bearer $GITHUB_TOKEN")
+    if [ -n "$github_token" ]; then
+        # Header on stdin keeps the repository token out of the process list.
+        curl -fsSL --retry 3 -H @- "$@" <<< "Authorization: Bearer $github_token"
+    else
+        curl -fsSL --retry 3 "$@"
     fi
-    curl -fsSL --retry 3 "${auth[@]}" "$@"
 }
 
 # Downloads the newest published server release into $workdir and checks it against its SHA256SUMS.txt.
@@ -187,7 +200,7 @@ download_release() {
         }')
     [ -n "$line" ] || die "No published CUSTOS Control Panel release found on github.com/$REPO. Download custos-server-<version>.zip by hand and pass --package=FILE."
     IFS=$'\t' read -r name url api_url sums_url sums_api_url <<< "$line"
-    if [ -n "${GITHUB_TOKEN:-}" ]; then
+    if [ -n "$github_token" ]; then
         # A private repository serves release files only through the API.
         url=$api_url
         sums_url=$sums_api_url
@@ -334,6 +347,7 @@ if [ -z "$url" ]; then
     echo
     echo "Address of the site: how people and agents will open it, for example http://custos.lan or http://${guess:-192.0.2.10}."
     echo "A name needs a DNS record (or a line in the hosts file of each computer) that points to this server."
+    warn_http
     read -r -p "Address [http://${guess:-localhost}]: " url
     url=${url:-http://${guess:-localhost}}
 fi
@@ -359,8 +373,9 @@ fi
 [[ "$timezone" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] || die "Wrong time zone: $timezone"
 
 if [ "$assume_yes" = true ] && [ ! -f "$dir/server/config/config.php" ]; then
-    [ -n "$admin" ] && [ -n "${CUSTOS_ADMIN_PASSWORD:-}" ] \
-        || die "--yes on a new site needs --admin=LOGIN and the password in CUSTOS_ADMIN_PASSWORD."
+    if [ -z "$admin" ] || [ -z "$admin_password" ]; then
+        die "--yes on a new site needs --admin=LOGIN and the password in CUSTOS_ADMIN_PASSWORD."
+    fi
 fi
 
 say "Installing packages (nginx, MariaDB, PHP)"
@@ -435,7 +450,9 @@ say "Database"
 if [[ "$db_password" =~ ^[A-Za-z0-9_.-]+$ ]]; then
     # The site connects to 127.0.0.1; depending on name resolution MariaDB sees that as localhost or as
     # 127.0.0.1, so the user exists for both.
-    mariadb <<SQL
+    # A MariaDB failure can echo the password-bearing SQL in full.
+    install -m 600 /dev/null "$workdir/database-error.txt"
+    if ! mariadb 2>"$workdir/database-error.txt" <<SQL
 CREATE DATABASE IF NOT EXISTS \`$DB_NAME\` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 CREATE USER IF NOT EXISTS '$DB_USER'@'localhost' IDENTIFIED BY '$db_password';
 CREATE USER IF NOT EXISTS '$DB_USER'@'127.0.0.1' IDENTIFIED BY '$db_password';
@@ -445,19 +462,22 @@ GRANT ALL PRIVILEGES ON \`$DB_NAME\`.* TO '$DB_USER'@'localhost';
 GRANT ALL PRIVILEGES ON \`$DB_NAME\`.* TO '$DB_USER'@'127.0.0.1';
 FLUSH PRIVILEGES;
 SQL
+    then
+        code=$(sed -nE 's/^ERROR ([0-9]+).*/ (error \1)/p' "$workdir/database-error.txt" | head -n 1)
+        die "MariaDB could not prepare the Control Panel database$code. Check the service and administrator permissions."
+    fi
     ok "Database $DB_NAME, user $DB_USER"
 fi
 
 if [ ! -f "$config" ]; then
-    runuser -u "$site_user" -- cp "$dir/server/config/config.example.php" "$config"
-    sed -i \
-        -e "s|'password' => 'change-me',|'password' => '$db_password',|" \
-        -e "s|'url' => 'http://custos.lan',|'url' => '$url',|" \
-        -e "s|'timezone' => 'UTC',|'timezone' => '$timezone',|" \
-        "$config"
-    chmod 600 "$config"
-    chown "$site_user:" "$config"
-    if ! grep -q "'password' => '$db_password'," "$config" || ! grep -q "'url' => '$url'," "$config"; then
+    # Create a private file before inserting any credentials. Keep the password out of process arguments.
+    runuser -u "$site_user" -- install -m 600 "$dir/server/config/config.example.php" "$config"
+    runuser -u "$site_user" -- sed -i -f - "$config" <<SED
+s|'password' => 'change-me',|'password' => '$db_password',|
+s|'url' => 'http://custos.lan',|'url' => '$url',|
+s|'timezone' => 'UTC',|'timezone' => '$timezone',|
+SED
+    if ! grep -qF -f - "$config" <<< "'password' => '$db_password'," || ! grep -qF "'url' => '$url'," "$config"; then
         die "Could not fill in $config: compare it with config.example.php."
     fi
     ok "Settings written to $config (address $url, time zone $timezone)"
@@ -498,10 +518,16 @@ fi
 site_conf=/etc/nginx/sites-available/custos
 if [ -f "$site_conf" ] && grep -q 'managed by Certbot' "$site_conf"; then
     ok "nginx site $site_conf has a certificate from Certbot and is left as it is"
+    if ! grep -q 'access_log /var/log/nginx/custos-access.log custos_safe;' "$site_conf"; then
+        warn "Check nginx access logs before sharing links. Exclude the URL, headers and Referer. See server/INSTALL.en.md."
+    fi
 else
     cat > "$site_conf" <<EOF
 # CUSTOS Control Panel, written by install.sh
+# A wall link or one-time agent installer can carry a credential in the query, path or Referer.
+log_format custos_safe '\$remote_addr \$time_iso8601 "\$request_method" \$status \$body_bytes_sent';
 server {
+    access_log /var/log/nginx/custos-access.log custos_safe;
     listen 80$default_server;
 $listen_v6
     server_name $host;
@@ -539,12 +565,38 @@ ok "nginx serves $url from $dir/server/public"
 # ---------------------------------------------------------------------------------------------------------------
 # Install: the site itself
 
+# Generate the registration code only after establishing the requested address.
+if [ "$https" = true ]; then
+    say "HTTPS certificate from Let's Encrypt for $host"
+    apt-get install -y -q --no-install-recommends certbot python3-certbot-nginx
+    certbot_args=(--nginx -d "$host" --non-interactive --agree-tos --redirect)
+    if [ -n "$email" ]; then certbot_args+=(-m "$email"); else certbot_args+=(--register-unsafely-without-email); fi
+    if ! certbot "${certbot_args[@]}"; then
+        warn_http
+        die "Certificate setup failed. Restrict HTTP access and check DNS and nginx before retrying --https. No connection string issued."
+    fi
+    # Change only the installer-managed URL for this exact host. Never issue an HTTP link on a TLS run.
+    tls_url="https://$host"
+    # shellcheck disable=SC2016 # PHP code
+    configured=$(as_site_user "$php_bin" -r '$c = require "config/config.php"; echo $c["url"] ?? "";')
+    if [ "$configured" = "http://$host" ] || [ "$configured" = "http://$host:80" ]; then
+        literal=${configured//./\\.}
+        as_site_user sed -i "s|'url' => '$literal',|'url' => '$tls_url',|" config/config.php
+    fi
+    # shellcheck disable=SC2016 # PHP code
+    url=$(as_site_user "$php_bin" -r '$c = require "config/config.php"; echo $c["url"] ?? "";')
+    [ "$url" = "$tls_url" ] || die "Check the HTTPS address in $config. No connection string issued."
+    ok "The site is configured for HTTPS. Check certificate renewal with certbot renew --dry-run."
+fi
+
 say "Installing the site"
+# The installer prints the connection string for the administrator. tee must never create a world-readable copy.
+install -m 600 /dev/null "$workdir/install.txt"
 install_args=(--cron-added)
 [ -z "$language" ] || install_args+=("--language=$language")
 if [ -n "$admin" ]; then
     install_args+=("--admin-login=$admin")
-    as_site_user env "CUSTOS_ADMIN_PASSWORD=${CUSTOS_ADMIN_PASSWORD:-}" "$php_bin" bin/install.php "${install_args[@]}" \
+    CUSTOS_ADMIN_PASSWORD="$admin_password" as_site_user "$php_bin" bin/install.php "${install_args[@]}" \
         | tee "$workdir/install.txt"
 else
     # install.php asks for the login and the password of the first administrator itself.
@@ -556,20 +608,6 @@ printf '# CUSTOS Control Panel background jobs, written by install.sh\n%s\n' "$c
 chmod 644 /etc/cron.d/custos
 as_site_user "$php_bin" bin/cron.php > /dev/null || warn "The first run of bin/cron.php failed; see $dir/server/var/log."
 ok "Cron job /etc/cron.d/custos runs bin/cron.php every minute"
-
-if [ "$https" = true ]; then
-    say "HTTPS certificate from Let's Encrypt for $host"
-    apt-get install -y -q --no-install-recommends certbot python3-certbot-nginx
-    certbot_args=(--nginx -d "$host" --non-interactive --agree-tos --redirect)
-    if [ -n "$email" ]; then certbot_args+=(-m "$email"); else certbot_args+=(--register-unsafely-without-email); fi
-    if certbot "${certbot_args[@]}"; then
-        sed -i "s|'url' => 'http://$host\(:[0-9]*\)\?',|'url' => 'https://$host',|" "$config"
-        url="https://$host"
-        ok "The site works over HTTPS; the certificate renews by itself"
-    else
-        warn "No certificate: the site keeps working over HTTP. Check that $host points to this server and that port 80 is open, then run the script again with --https."
-    fi
-fi
 
 mkdir -p "$(dirname "$STATE_FILE")"
 printf '# Written by the CUSTOS Control Panel install.sh; used by install.sh --update.\nDIR=%s\nPHP=%s\n' "$dir" "$php_version" > "$STATE_FILE"

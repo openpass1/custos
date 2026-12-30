@@ -18,9 +18,18 @@ This edition is the program for Windows 10 and 11 built for old Windows; its cha
 ## 2.0.0
 
 ### Improved
+- The task preview now reminds you to pause application writes when backing up files and databases together.
+- Review local account mappings and open settings before importing tasks. Imported tasks start disabled by default.
+- Identify incomplete backups before recovery and see a warning after files have been restored.
+- See when files and databases may reflect different times and how to repeat a restore that skipped files.
 - Apply the selected overwrite policy when recovering database dumps and instructions.
 
 ### Fixed
+- Keep queued backups after a clock correction and wait until their scheduled time before starting them.
+- Keep expired backups from starting after a clock correction and restart if the queue could not remove them.
+- Detect file changes that preserve both size and modification time when selecting local and network files.
+- Stop publication of separate backup sets when files change during a combined database and file backup.
+- Keep local changes when a Control Panel template arrives with an outdated task revision.
 - Keep program password approvals local to the connection that supplied the password.
 - Prevent an incomplete SQL dump from replacing a usable file during recovery.
 

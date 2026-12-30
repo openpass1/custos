@@ -28,6 +28,8 @@ en.Account=CUSTOS Control Panel administrator
 ru.Account=Администратор панели управления CUSTOS
 en.AccountHint=Choose a password for the admin account.
 ru.AccountHint=Задайте пароль учётной записи admin.
+en.HttpWarning=When you sign in over HTTP, your password and session ID travel without TLS encryption and can be intercepted. Use HTTP only on a trusted local network. Enable HTTPS whenever possible.
+ru.HttpWarning=При входе по HTTP пароль и идентификатор сеанса передаются без шифрования (TLS). Их можно перехватить. Используйте HTTP только в доверенной локальной сети. По возможности включите HTTPS.
 en.Password=Password (at least 8 characters)
 ru.Password=Пароль (не менее 8 символов)
 en.Repeat=Confirm password
@@ -83,7 +85,8 @@ begin
   // Inno remembers the old default group on upgrade. Keep custom groups.
   if WizardGroupValue = 'CUSTOS Monitor' then
     WizardForm.GroupEdit.Text := 'CUSTOS Control Panel';
-  Account := CreateInputQueryPage(wpWelcome, CustomMessage('Account'), CustomMessage('AccountHint'), '');
+  Account := CreateInputQueryPage(wpWelcome, CustomMessage('Account'), CustomMessage('AccountHint'),
+    CustomMessage('HttpWarning'));
   Account.Add(CustomMessage('Password'), True);
   Account.Add(CustomMessage('Repeat'), True);
 end;

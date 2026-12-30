@@ -2023,7 +2023,10 @@ Google Диск, Яндекс Диск, Dropbox — папка в облачно
     <value>Дампы баз в папку:</value>
   </data>
   <data name="RestoreDumpsNote" xml:space="preserve">
-    <value>В наборе есть дампы баз данных. Они восстанавливаются файлами .sql в папку «db» вместе с README.txt о том, как загрузить их в сервер; сам CUSTOS в сервер их не загружает. Без папки дампы не восстанавливаются.</value>
+    <value>Выберите папку для восстановления файлов баз данных. CUSTOS поместит их в подпапку db вместе с инструкцией README.txt. Для импорта используйте средства СУБД. Без папки CUSTOS пропустит базы.</value>
+  </data>
+  <data name="RestoreSkipDumps" xml:space="preserve">
+    <value>Папка для дампов не указана. CUSTOS пропустит базы данных.</value>
   </data>
   <data name="CardDatabases" xml:space="preserve">
     <value>Базы данных</value>
@@ -2704,6 +2707,57 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
   <data name="ToolExportFile" xml:space="preserve">
     <value>Экспорт заданий в файл…</value>
   </data>
+  <data name="TransferWarning" xml:space="preserve">
+    <value>Только для доверенного переноса. Даже с паролем любой, у кого есть файл, может прочитать и изменить имена компьютеров и учётных записей, пути, адреса, комментарии, внешние команды и аргументы. В них могут быть секреты. При запуске задание может выполнить эти команды. Повторный импорт с тем же ID заменит локальные правки.</value>
+  </data>
+  <data name="TransferSettings" xml:space="preserve">
+    <value>Показать пути, команды и аргументы</value>
+  </data>
+  <data name="TransferExtra" xml:space="preserve">
+    <value>Добавить неиспользуемые учётные записи ({0})</value>
+  </data>
+  <data name="TransferReplace" xml:space="preserve">
+    <value>Заменит на этом компьютере «{0}» (ревизия {1}).</value>
+  </data>
+  <data name="TransferKeyConflict" xml:space="preserve">
+    <value>Для «{0}» различаются открытые ключи SSH. Закрытый ключ из файла не применяется.</value>
+  </data>
+  <data name="TransferAppConflict" xml:space="preserve">
+    <value>Для «{0}» различаются облачные приложения. Токен из файла не применяется.</value>
+  </data>
+  <data name="TransferBindAccounts" xml:space="preserve">
+    <value>Использовать указанные местные учётные записи</value>
+  </data>
+  <data name="TransferLocalAccount" xml:space="preserve">
+    <value>ID записи «{0}» из файла принадлежит местной записи «{1}». Логин или параметры доступа отличаются. Задание будет использовать местную запись. Секрет из файла для неё не применяется.</value>
+  </data>
+  <data name="TransferState" xml:space="preserve">
+    <value>Включено в файле: {0}</value>
+  </data>
+  <data name="TransferOmitted" xml:space="preserve">
+    <value>Пропущено заданий, требующих местной настройки: {0}.</value>
+  </data>
+  <data name="ImportEnabled" xml:space="preserve">
+    <value>Оставить задания включёнными, как в файле</value>
+  </data>
+  <data name="ImportDisabled" xml:space="preserve">
+    <value>По умолчанию задания добавляются отключёнными. Если оставить их включёнными, запуск по расписанию возможен сразу.</value>
+  </data>
+  <data name="ImportDoneDisabled" xml:space="preserve">
+    <value>Задания отключены. Проверьте их перед включением или ручным запуском.</value>
+  </data>
+  <data name="ImportTrust" xml:space="preserve">
+    <value>Я доверяю источнику этого файла</value>
+  </data>
+  <data name="ImportReplace" xml:space="preserve">
+    <value>Заменить местные задания с потерей правок ({0})</value>
+  </data>
+  <data name="ImportOpenSecrets" xml:space="preserve">
+    <value>Использовать сохранённые секреты из файла</value>
+  </data>
+  <data name="ExportProtect" xml:space="preserve">
+    <value>Добавить и зашифровать сохранённые секреты</value>
+  </data>
   <data name="ExportTitle" xml:space="preserve">
     <value>Экспорт заданий</value>
   </data>
@@ -2735,10 +2789,10 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Учётные записи в файле: с паролем — {0}, SSH-ключей — {1}, облачных аккаунтов — {2}.</value>
   </data>
   <data name="ExportNoSecretsNote" xml:space="preserve">
-    <value>Без этой отметки паролей в файле нет, его можно хранить где угодно. При импорте пароли учётных записей и пароль архивов придётся ввести заново, SSH-ключи создать заново, облачные аккаунты подключить заново. Запишите пароль архивов: без него уже сделанные копии не открыть.</value>
+    <value>Сохранённые секреты в файл не попадут. Запишите пароль архивов отдельно, чтобы открыть старые копии.</value>
   </data>
   <data name="ExportSecretsNote" xml:space="preserve">
-    <value>Пароли учётных записей, пароли архивов, SSH-ключи и токены облачных аккаунтов попадут в файл в зашифрованном виде (AES-256). Без пароля экспорта их не прочитает никто, в том числе CUSTOS: запомните или запишите его. Храните файл не на этом компьютере, например на флешке или в сетевой папке.</value>
+    <value>Пароль экспорта защищает только сохранённые пароли, закрытые ключи, облачные токены и секреты их приложений. Храните пароль отдельно.</value>
   </data>
   <data name="ExportSave" xml:space="preserve">
     <value>Сохранить…</value>
@@ -2750,7 +2804,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Отметьте хотя бы одно задание.</value>
   </data>
   <data name="ExportDone" xml:space="preserve">
-    <value>Сохранено заданий без паролей: {0}.
+    <value>В файл без раздела секретов записано заданий: {0}.
 
 Файл: {1}</value>
   </data>
@@ -2774,13 +2828,13 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Файл:</value>
   </data>
   <data name="ImportFileNote" xml:space="preserve">
-    <value>Файл, сохранённый командой «Экспорт заданий в файл…» на этом или другом компьютере. Задания сохраняют свои идентификаторы: «Восстановить» найдёт копии, которые они сделали раньше, а хранение продолжит удалять старые по своим правилам.</value>
+    <value>Импортируйте только из доверенного источника. До включения проверьте пути, учётные записи и команды. По правилам хранения могут удаляться старые копии.</value>
   </data>
   <data name="ImportFileFrom" xml:space="preserve">
     <value>Выгружен с компьютера {0} {1}, CUSTOS {2}.</value>
   </data>
   <data name="ImportFileNoSecrets" xml:space="preserve">
-    <value>Паролей и ключей в файле нет.</value>
+    <value>В файле нет зашифрованного раздела сохранённых секретов.</value>
   </data>
   <data name="ImportFileHasSecrets" xml:space="preserve">
     <value>В файле есть пароли и ключи, зашифрованные паролем экспорта. Они ещё не открыты.</value>
@@ -2798,7 +2852,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Пароль экспорта</value>
   </data>
   <data name="ExportPasswordAsk" xml:space="preserve">
-    <value>В файле зашифрованы пароли и ключи заданий. Введите пароль, который задали при экспорте:</value>
+    <value>Зашифрованы только сохранённые секреты. Пароль экспорта не подтверждает подлинность настроек задания. Введите пароль экспорта:</value>
   </data>
   <data name="ExportPasswordEmpty" xml:space="preserve">
     <value>Введите пароль экспорта.</value>
@@ -2831,13 +2885,13 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Это задание уже есть на компьютере («{0}»): задание из файла заменит его. Снимите отметку, чтобы оставить своё.</value>
   </data>
   <data name="RemarkPasswordMissing" xml:space="preserve">
-    <value>Пароля учётной записи {0} в файле нет: введите его ниже. Если оставить поле пустым, задание придёт отключённым.</value>
+    <value>Нужен пароль учётной записи {0}. Введите его ниже или задание останется отключённым.</value>
   </data>
   <data name="RemarkArchivePasswordMissing" xml:space="preserve">
-    <value>Пароля архивов в файле нет: введите его ниже. Без него уже сделанные архивы не открыть. Если оставить поле пустым, задание придёт отключённым.</value>
+    <value>Введите пароль архивов ниже. Без него уже созданные архивы не открыть. Если оставить поле пустым, задание останется отключённым.</value>
   </data>
   <data name="RemarkSshKeyMissing" xml:space="preserve">
-    <value>SSH-ключа {0} в файле нет: задание придёт отключённым. Создайте новый ключ («Изменить» → «Источники» → Linux-сервер → «Создать новый ключ»), добавьте его строку на сервер и включите задание.</value>
+    <value>SSH-ключ {0} недоступен. Задание останется отключённым. Создайте новый ключ («Изменить» → «Источники» → Linux-сервер → «Создать новый ключ»), добавьте его строку на сервер и включите задание.</value>
   </data>
   <data name="RemarkCloudMissing" xml:space="preserve">
     <value>Аккаунт {0} на этом компьютере не подключён: задание придёт отключённым. Подключите его заново (Настройки → список учётных записей → «Подключить заново…») и включите задание.</value>
@@ -2846,7 +2900,7 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
     <value>Пароли и ключи этого задания есть в файле, зашифрованные паролем экспорта. Откройте их кнопкой «Ввести пароль экспорта…» вверху. Без них пароли можно ввести ниже, а задание с SSH-ключом или облачным аккаунтом придёт отключённым.</value>
   </data>
   <data name="ImportFileAccounts" xml:space="preserve">
-    <value>Пароли, которых нет в файле. Введите каждый один раз; задание, у которого пароль останется пустым, придёт отключённым:</value>
+    <value>Введите пароль каждой указанной учётной записи. Если оставить поле пустым, связанные задания останутся отключёнными.</value>
   </data>
   <data name="ImportFileAccountsLocked" xml:space="preserve">
     <value>Пароли файла не открыты, поэтому введите здесь пароли учётных записей и архивов (не пароль экспорта). Задание, у которого пароль останется пустым, придёт отключённым:</value>
@@ -2954,6 +3008,37 @@ for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf "$f"; done
   </data>
   <data name="TaskTestQueued" xml:space="preserve">
     <value>Проверка задания в очереди. Результаты появятся в журнале.</value>
+  </data>
+  <data name="TaskPreviewOpen" xml:space="preserve">
+    <value>Состав копии</value>
+  </data>
+  <data name="TaskPreviewTitle" xml:space="preserve">
+    <value>Состав копии · {0}</value>
+  </data>
+  <data name="TaskPreviewTime" xml:space="preserve">
+    <value>Дата проверки — {0}</value>
+  </data>
+  <data name="TaskPreviewFiles" xml:space="preserve">
+    <value>Выбрано файлов — {0}
+Пропущено файлов и папок — {1}</value>
+  </data>
+  <data name="TaskPreviewDatabases" xml:space="preserve">
+    <value>Выбрано баз данных — {0}</value>
+  </data>
+  <data name="TaskPreviewMissing" xml:space="preserve">
+    <value>Не найдено баз данных — {0}</value>
+  </data>
+  <data name="TaskPreviewShared" xml:space="preserve">
+    <value>Несколько назначений используют один том.</value>
+  </data>
+  <data name="TaskPreviewFailed" xml:space="preserve">
+    <value>При проверке произошла ошибка. Результаты могут быть неполными.</value>
+  </data>
+  <data name="TaskPreviewIncomplete" xml:space="preserve">
+    <value>Часть проверок выполнить не удалось.</value>
+  </data>
+  <data name="TaskPreviewUnavailable" xml:space="preserve">
+    <value>Не удалось открыть результаты проверки. Проверьте права администратора и повторите тест сохранённого задания.</value>
   </data>
   <data name="ShortenPaths" xml:space="preserve">
     <value>Сокращать несовместимые имена и пути в копии</value>

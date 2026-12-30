@@ -1,4 +1,5 @@
 using Custos.Core;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Linux.Cli;
@@ -45,15 +46,81 @@ public sealed class RestoreCliTests(ServiceFixture service)
         string target = TestPlace.NewFolder("cli-restored");
         Assert.Equal(1, await Commands.RunAsync(["restore", "start", "--task", task.Id, "--set", run.RunId, "--to", target]));
         Assert.Empty(Directory.GetFileSystemEntries(target));
-        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--task", task.Id, "--set", run.RunId,
-            "--destination", task.Destinations[1].Id, "--to", target]));
-        Assert.Equal(0, await Commands.RunAsync(["restore", "status"]));
+        var token = TestContext.Current.CancellationToken;
+        string[] start = ["restore", "start", "--task", task.Id, "--set", run.RunId,
+            "--destination", task.Destinations[1].Id, "--to", target];
+        string first = await CliProcess.RunAsync(0, start, cancellationToken: token);
+        Assert.DoesNotContain(Messages.RestoreSkippedCheck, first, StringComparison.Ordinal);
         Assert.Equal(1, await Commands.RunAsync(["restore", "stop"]));
         foreach (string name in ServiceTests.Files)
         {
             string found = Assert.Single(Directory.GetFiles(target, Path.GetFileName(name), SearchOption.AllDirectories));
             Assert.Equal(ServiceTests.Content(name), File.ReadAllText(found));
         }
+
+        string edited = Assert.Single(Directory.GetFiles(target, "a.txt", SearchOption.AllDirectories));
+        File.WriteAllText(edited, "edited after restore");
+        string repeated = await CliProcess.RunAsync(0, start, cancellationToken: token);
+        string status = await CliProcess.RunAsync(0, ["restore", "status"], cancellationToken: token);
+        string counts = LinuxStrings.Format(LinuxStrings.CliRestoreResult, Messages.StatusSuccess, 0, ServiceTests.Files.Length, 0, 0);
+        foreach (string output in new[] { repeated, status })
+        {
+            Assert.Contains(counts, output, StringComparison.Ordinal);
+            Assert.Contains(Messages.RestoreSkippedCheck, output, StringComparison.Ordinal);
+        }
+        Assert.Equal("edited after restore", File.ReadAllText(edited));
+    }
+
+    [Fact]
+    public async Task An_incomplete_set_remains_selectable_and_the_cli_reports_partial_recovery()
+    {
+        var (source, destination) = ServiceTests.Folders("cli-incomplete");
+        var task = await service.SaveAsync(ServiceTests.NewTask("CLI partial restore", source, destination));
+        var run = await service.RunAsync(task.Id);
+        Assert.Equal(RunStatuses.Success, run.Status);
+
+        var initial = await service.RequestAsync(PipeProtocol.Methods.RestoreList, new RestoreListRequest { Folder = destination },
+            IpcJsonContext.Default.RestoreListRequest, IpcJsonContext.Default.RestoreListResult);
+        var selected = Assert.Single(initial.Sets);
+        Assert.False(selected.IsIncomplete);
+
+        // Model the manifest produced when the database server was unreachable.
+        var set = Assert.Single(SetCatalog.Scan(destination, task.Id));
+        var (header, files) = SetCatalog.ReadManifest(set, null);
+        header.Status = RunStatuses.Error;
+        header.Databases.Add(new ManifestDatabase { Engine = DbEngines.MySql, Name = "shop", Ok = false, Error = "private diagnostic" });
+        using (var stream = File.Create(Path.Combine(set.Location, SetManifest.FileName)))
+        {
+            SetManifest.Write(stream, header, files);
+        }
+
+        string target = TestPlace.NewFolder("cli-partial-result");
+        var changed = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreStart,
+            new RestoreStartRequest
+            {
+                Folder = destination, Location = selected.Location, SetRunId = selected.Header.RunId,
+                ExpectedIncomplete = selected.IsIncomplete, TargetFolder = target,
+            }, IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult));
+        Assert.Equal(PipeProtocol.Errors.Conflict, changed.Code);
+        Assert.Empty(Directory.GetFileSystemEntries(target));
+
+        var token = TestContext.Current.CancellationToken;
+        string listing = await CliProcess.RunAsync(0, ["restore", "list", "--from", destination], cancellationToken: token);
+        Assert.Contains(run.RunId, listing, StringComparison.Ordinal);
+        Assert.Contains(Messages.RestoreSetIncompleteLabel, listing, StringComparison.Ordinal);
+        string started = await CliProcess.RunAsync(1, ["restore", "start", "--from", destination, "--set", run.RunId, "--to", target],
+            cancellationToken: token);
+        Assert.Contains(Messages.RestoreSetIncompleteLabel, started, StringComparison.Ordinal);
+        Assert.Contains(Messages.RestoreSetIncomplete, started, StringComparison.Ordinal);
+        string status = await CliProcess.RunAsync(1, ["restore", "status"], cancellationToken: token);
+        Assert.Contains(Messages.RestoreSetIncomplete, status, StringComparison.Ordinal);
+        Assert.DoesNotContain("private diagnostic", listing + started + status, StringComparison.Ordinal);
+        var completed = await service.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance,
+            IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.RestoreStatusResult);
+        Assert.True(completed.Result is { Status: RunStatuses.Warning, SourceIncomplete: true, Warnings: 1, FilesFailed: 0 });
+        string found = Assert.Single(Directory.GetFiles(target, "a.txt", SearchOption.AllDirectories));
+        Assert.Equal(ServiceTests.Content("a.txt"), File.ReadAllText(found));
+        Assert.False(Directory.Exists(Path.Combine(target, "db")));
     }
 
     [Fact]
@@ -200,6 +267,13 @@ public sealed class RestoreCliTests(ServiceFixture service)
             new RestoreStartRequest { Folder = folder, Location = "any-set", TargetFolder = folder },
             IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult));
         Assert.Equal(PipeProtocol.Errors.Forbidden, deniedStart.Code);
+        var deniedList = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreApplicationList,
+            new RestoreListRequest { Folder = folder }, IpcJsonContext.Default.RestoreListRequest, IpcJsonContext.Default.RestoreListResult));
+        Assert.Equal(PipeProtocol.Errors.Forbidden, deniedList.Code);
+        var deniedApplication = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreApplication,
+            new RestoreStartRequest { Folder = folder, Location = "any-set", TargetFolder = folder, ManifestSha256 = new string('0', 64) },
+            IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult));
+        Assert.Equal(PipeProtocol.Errors.Forbidden, deniedApplication.Code);
         var deniedStop = await Assert.ThrowsAsync<ServiceRequestException>(() => service.RequestAsync(PipeProtocol.Methods.RestoreStop,
             EmptyRequest.Instance, IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.OkResult));
         Assert.Equal(PipeProtocol.Errors.Forbidden, deniedStop.Code);

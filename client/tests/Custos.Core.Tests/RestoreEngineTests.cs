@@ -76,7 +76,11 @@ public sealed class RestoreEngineTests : IDisposable
         Assert.Equal("newer local", File.ReadAllText(a));
 
         var skip = Restore(sets, sets[2], target, RestoreExisting.Skip);
+        Assert.Equal(RunStatuses.Success, skip.Status);
+        Assert.Equal(0, skip.FilesRestored);
+        Assert.Equal(0, skip.Warnings);
         Assert.Equal(2, skip.FilesSkipped);
+        Assert.Contains((RunLogLevel.Info, Messages.RestoreSkippedCheck), _log.Lines);
         Assert.Equal("newer local", File.ReadAllText(a));
 
         var older = Restore(sets, sets[2], target, RestoreExisting.OverwriteOlder);
@@ -84,7 +88,9 @@ public sealed class RestoreEngineTests : IDisposable
         Assert.Equal("gamma", File.ReadAllText(c));
         Assert.Equal(1, older.FilesSkipped);
 
+        _log.Lines.Clear();
         Restore(sets, sets[2], target, RestoreExisting.Overwrite);
+        Assert.DoesNotContain(_log.Lines, line => line.Message == Messages.RestoreSkippedCheck);
         Assert.Equal("alpha 2", File.ReadAllText(a));
     }
 
@@ -185,6 +191,26 @@ public sealed class RestoreEngineTests : IDisposable
     }
 
     [Fact]
+    public void A_file_only_manifest_without_a_status_still_restores_as_before()
+    {
+        var task = NewTask(ArchiveFormats.None);
+        Assert.Equal(RunStatuses.Success, Run(task, Start).Status);
+        string path = Path.Combine(Assert.Single(Scan(task)).Location, SetManifest.FileName);
+        var old = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        Assert.True(old.Remove("status"));
+        File.WriteAllText(path, old.ToJsonString());
+
+        var sets = Scan(task);
+        var set = Assert.Single(sets);
+        Assert.False(SetCatalog.IsIncomplete(set.Header));
+        string target = _temp.Combine("Legacy");
+        var restored = Restore(sets, set, target);
+        Assert.False(restored.SourceIncomplete);
+        Assert.Equal(RunStatuses.Success, restored.Status);
+        Assert.Equal("alpha", Read(target, "Data", "a.txt"));
+    }
+
+    [Fact]
     public void An_old_manifest_cannot_substitute_an_earlier_version_even_if_the_size_matches()
     {
         var task = NewTask(ArchiveFormats.None);
@@ -199,7 +225,8 @@ public sealed class RestoreEngineTests : IDisposable
             var (header, files) = SetCatalog.ReadManifest(set, null);
             header.PreviousRunId = null;
             using var output = File.Create(Path.Combine(set.Location, SetManifest.FileName));
-            SetManifest.Write(output, header, files);
+            // Legacy sets had neither a previous run ID nor hashes for inherited files.
+            SetManifest.Write(output, header, files.Select(f => f.InSet ? f : f with { Sha256 = null }));
         }
         sets = Scan(task);
         string healthy = _temp.Combine("Legacy");
@@ -208,6 +235,7 @@ public sealed class RestoreEngineTests : IDisposable
         string target = _temp.Combine("Recovered");
         var result = Restore([sets[0], sets[2]], sets[2], target);
         Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.True(result.SourceIncomplete);
         Assert.Equal(1, result.FilesFailed);
         Assert.False(File.Exists(Path.Combine(target, "Data", "a.txt")));
         Assert.Equal("gamma", Read(target, "Data", "c.txt"));
@@ -291,8 +319,14 @@ public sealed class RestoreEngineTests : IDisposable
 
         Assert.Equal(RunStatuses.Warning, result.Status);
         Assert.Equal(1, result.Warnings);
+        Assert.True(result.SourceIncomplete);
         Assert.Equal("alpha", Read(target, "Data", "a.txt"));
         Assert.Equal("beta", Read(target, "Data", "sub", "b.txt"));
+        string local = _temp.WriteFile("Protected/Data/a.txt", "keep", Modified.AddDays(-1));
+        var protectedResult = Restore(sets, sets[1], _temp.Combine("Protected"), RestoreExisting.Overwrite);
+        Assert.True(protectedResult.SourceIncomplete);
+        Assert.Equal(1, protectedResult.FilesSkipped);
+        Assert.Equal("keep", File.ReadAllText(local));
     }
 
     [Theory]

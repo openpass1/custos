@@ -155,7 +155,7 @@ final class Web
         try {
             $response = $this->dispatch($request);
         } catch (\Throwable $e) {
-            Log::error("Web {$request->method} {$request->uri}: $e");
+            Log::error('Web: ' . Log::diagnostic($e));
             $response = Response::text($this->app->lang()->get('error.internal'), 500);
         }
         // Pages in the language of the request (the user's choice), the headers set before anything else.
@@ -163,7 +163,7 @@ final class Web
             'Content-Language' => $this->app->lang()->code,
             'X-Frame-Options' => 'DENY',
             'X-Content-Type-Options' => 'nosniff',
-            'Referrer-Policy' => 'same-origin',
+            'Referrer-Policy' => 'no-referrer',
             'Content-Security-Policy' => "default-src 'self'; img-src 'self' data:; frame-ancestors 'none'; form-action 'self'",
             'Cache-Control' => 'no-store',
         ];
@@ -257,7 +257,9 @@ final class Web
         if (!Cidr::allows($request->ip, Cidr::fromStored($this->app->settings()->get('ip_allow_integrations')))) {
             return Response::text($lang->get('error.ip_not_allowed', ['ip' => $request->ip]), 403);
         }
-        $token = is_string($request->query['token'] ?? null) ? $request->query['token'] : '';
+        // New displays poll without a token in the URL. Keep existing bookmarked and live links working.
+        $token = $action === 'live' ? $request->header('x-custos-token') : null;
+        $token ??= is_string($request->query['token'] ?? null) ? $request->query['token'] : '';
         if (!$this->app->integrations()->tokenMatches('wall_token', $token)) {
             return Response::text($lang->get('wall.error.token'), 403);
         }

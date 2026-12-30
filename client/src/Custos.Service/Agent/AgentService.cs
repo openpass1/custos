@@ -115,7 +115,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             var lastCleanup = DateTimeOffset.MinValue;
             while (!stoppingToken.IsCancellationRequested)
             {
-                var now = DateTimeOffset.UtcNow;
+                var now = ScheduleClock.GetUtcNow();
                 if (now - lastCleanup > CleanupInterval)
                 {
                     lastCleanup = now;
@@ -156,12 +156,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         // The number is taken before the state is read: a snapshot that read older data always has a lower
         // number than the one published after the change, and the interface keeps the highest.
         long version = Interlocked.Increment(ref _version);
+        // A change during this read can invalidate a review, never make an older task look current.
+        long revision = _config.ConfigRevision;
         var tasks = _config.GetTasks();
         var lastRuns = TryDatabase(db => db.GetLastRuns()) ?? [];
         var lastSuccess = TryDatabase(db => db.GetLastSuccessfulRuns()) ?? [];
         var priorities = Priorities(tasks);
         var queue = _queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null);
-        var now = DateTimeOffset.UtcNow;
+        var now = ScheduleClock.GetUtcNow();
         var zone = TimeZoneInfo.Local;
         ActiveRun? current;
         Dictionary<string, DateTimeOffset> slots;
@@ -180,7 +182,6 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         settings.ProgramPasswordHash = null;
         // Unknown keys may belong to a newer service. Never publish them to every local session.
         settings.ExtensionData = null;
-        long revision = _config.ConfigRevision;
         var snapshot = new AgentSnapshot
         {
             ProgramPasswordSet = passwordSet,
@@ -331,9 +332,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public OkResult Stop(string? taskId, string user)
     {
         ActiveRun? current;
-        lock (_lock)
+        bool removed;
+        lock (_queueGate)
         {
-            current = _current;
+            lock (_lock)
+            {
+                current = _current;
+            }
+            removed = taskId is not null && (current is null || !SameId(taskId, current.Task.Id)) && RemoveQueued(taskId);
         }
 
         if (current is not null && (taskId is null || SameId(taskId, current.Task.Id)))
@@ -345,7 +351,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return OkResult.Instance;
         }
 
-        if (taskId is not null && _queue.Remove(taskId))
+        if (taskId is not null && removed)
         {
             Log(LogLineLevels.Info, Messages.Format(Messages.RemovedFromQueue, _config.GetTask(taskId)?.Name ?? taskId, user), taskId);
             PublishSnapshot();
@@ -361,13 +367,29 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// </summary>
     public OkResult StopAll(string user)
     {
-        var removed = _queue.Clear();
+        List<QueuedRun> removed;
+        bool stopped;
+        try
+        {
+            lock (_queueGate)
+            {
+                if (_queue.Snapshot(_ => null).Any(q => q.PendingSlot is not null))
+                {
+                    Database.CancelAllScheduledRuns();
+                }
+                removed = _queue.Clear();
+            }
+        }
+        finally
+        {
+            // A storage failure must not prevent cancellation of the run in progress.
+            stopped = Stop(null, user).Ok;
+        }
         foreach (var run in removed)
         {
             Log(LogLineLevels.Info, Messages.Format(Messages.RemovedFromQueue, _config.GetTask(run.TaskId)?.Name ?? run.TaskId, user), run.TaskId);
         }
 
-        bool stopped = Stop(null, user).Ok;
         if (removed.Count > 0 && !stopped)
         {
             PublishSnapshot();
@@ -487,27 +509,31 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         return result;
     }
 
-    public OkResult DeleteTask(string taskId, string user, bool allowApplication = false, bool allowWorkspaceDatabase = false)
+    public OkResult DeleteTask(string taskId, string user, bool allowApplication = false, bool allowWorkspaceDatabase = false,
+        ServerTaskRevision? panelRevision = null)
     {
-        lock (_lock)
-        {
-            if (_current is not null && SameId(_current.Task.Id, taskId))
-            {
-                throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.DeleteWhileRunning);
-            }
-        }
-
         TaskDefinition removed;
-        try
+        lock (_queueGate)
         {
-            removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase: allowWorkspaceDatabase)
-                ?? throw NotFound();
+            lock (_lock)
+            {
+                if (_current is not null && SameId(_current.Task.Id, taskId))
+                {
+                    throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.DeleteWhileRunning);
+                }
+            }
+
+            try
+            {
+                removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase, panelRevision)
+                    ?? throw NotFound();
+            }
+            catch (ConfigException ex)
+            {
+                throw Refused(ex);
+            }
+            RemoveQueued(taskId, invalidated: true);
         }
-        catch (ConfigException ex)
-        {
-            throw Refused(ex);
-        }
-        _queue.Remove(taskId);
 #if CUSTOS_LINUX
         if (removed.Application is not null)
         {
@@ -561,7 +587,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         try
         {
             changes = _config.Import(request.Tasks, [.. request.Credentials.Select(c => (c.Credential, c.Password))], "local:" + user, DateTimeOffset.UtcNow,
-                keepIds: request.KeepIds, cloudApps: request.CloudApps);
+                keepIds: request.KeepIds, cloudApps: request.CloudApps, expectedConfigRevision: request.ExpectedConfigRevision);
         }
         catch (ConfigException ex)
         {
@@ -577,6 +603,11 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var now = DateTimeOffset.UtcNow;
         foreach (var change in changes)
         {
+            if (RemoveQueued(change.Saved.Id, beforeImport: change.Saved.ImportStamp, invalidated: true))
+            {
+                Log(LogLineLevels.Warning, Messages.TransferRunExpired, change.Saved.Id);
+            }
+
             if (change.ScheduleReset)
             {
                 SetLastSlot(change.Saved.Id, now);
@@ -601,7 +632,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         List<Credential> credentials;
         try
         {
-            (tasks, credentials) = _config.GetExportSelection(request.TaskIds, request.AllAccounts);
+            (tasks, credentials) = _config.GetExportSelection(request.TaskIds, request.AllAccounts, request.ExpectedConfigRevision);
         }
         catch (ConfigException ex)
         {
@@ -632,6 +663,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         catch (Core.Transfer.ExportException ex)
         {
             throw new AgentRequestException(PipeProtocol.Errors.Invalid, ex.Message);
+        }
+
+        // The individual passwords were read after selecting the accounts. Discard a mixed revision.
+        if (request.ExpectedConfigRevision is { } reviewed && reviewed != _config.ConfigRevision)
+        {
+            throw Refused(new ConfigException(Messages.TransferChanged) { IsConflict = true });
         }
 
         Log(LogLineLevels.Info, Messages.Format(request.Password is null ? Messages.TasksExportedBy : Messages.TasksExportedWithSecretsBy, tasks.Count, user));
@@ -762,10 +799,17 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     public DbTestResult TestDatabase(DbTestRequest request, string? sid, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var server = request.Server;
         string? profile = request.ProfileSid ?? sid;
         var variables = new PathVariables(Platform.Variables(profile), profile is not null, request.TaskName ?? string.Empty,
             Platform.ComputerName, BackupTypes.Full, DateTime.Now);
+        return TestDatabase(request, variables, cancellationToken, out _);
+    }
+
+    // Keep the unfiltered inventory and the server's case rules local to the service.
+    private DbTestResult TestDatabase(DbTestRequest request, PathVariables variables, CancellationToken cancellationToken, out DbServerInfo? inventory)
+    {
+        inventory = null;
+        var server = request.Server;
         server.BinDir = variables.Expand(server.BinDir ?? string.Empty, out string? problem);
         if (problem is not null)
         {
@@ -804,6 +848,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             (client as ProcessDbClient)?.CheckTools();
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_stopping, cancellationToken);
             var info = client.Inspect(timeout.Token);
+            inventory = info;
             var system = DbTools.SystemDatabases(server.Engine);
             var comparer = DbTools.NameComparer(server.Engine, info.CaseSensitiveNames);
             return new DbTestResult
@@ -950,7 +995,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         LoadSevenZip();
 
         // A task the database has no slot for starts counting now; the others catch up what they missed.
-        var now = DateTimeOffset.UtcNow;
+        var now = ScheduleClock.GetUtcNow();
         foreach (var task in _config.GetTasks())
         {
             if (_database.GetLastSlot(task.Id) is { } slot)
@@ -983,6 +1028,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             Log(LogLineLevels.Error, problem);
         }
 
+        RecoverScheduledRuns(now);
         StartMonitor(_stopping);
         _ready.TrySetResult();
     }
@@ -1102,6 +1148,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     {
         // The time zone or its rules may have changed since the last check.
         TimeZoneInfo.ClearCachedData();
+        CheckRecoveredSlots(now);
         var zone = TimeZoneInfo.Local;
         var sleep = MaxSleep;
         foreach (var task in _config.GetTasks().Where(t => t.Enabled))
@@ -1122,25 +1169,36 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             if (check.Slot is { } due)
             {
                 string at = due.ToLocalTime().ToString("g", Messages.FormatCulture);
-                switch (check.Decision)
+                bool accepted = false;
+                try
                 {
-                    case SlotDecision.Run:
-                        Enqueue(task, RunTriggers.Schedule, due, null);
-                        break;
-                    case SlotDecision.CatchUp:
-                        if (Enqueue(task, RunTriggers.CatchUp, due, null) is null)
+                    if (check.Decision == SlotDecision.Missed)
+                    {
+                        Log(LogLineLevels.Warning, Messages.Format(task.Schedule.CatchUp ? Messages.MissedTooOld : Messages.MissedNoCatchUp, task.Name, at), task.Id);
+                    }
+                    else
+                    {
+                        string trigger = check.Decision == SlotDecision.CatchUp ? RunTriggers.CatchUp : RunTriggers.Schedule;
+                        accepted = Enqueue(task, trigger, due, null) is null;
+                        if (accepted && check.Decision == SlotDecision.CatchUp)
                         {
                             Log(LogLineLevels.Info, Messages.Format(Messages.CatchUpRun, task.Name, at), task.Id);
                             ServiceLog.CatchUpRun(logger, task.Name, at);
                         }
-
-                        break;
-                    case SlotDecision.Missed:
-                        Log(LogLineLevels.Warning, Messages.Format(task.Schedule.CatchUp ? Messages.MissedTooOld : Messages.MissedNoCatchUp, task.Name, at), task.Id);
-                        break;
+                    }
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException ex)
+                {
+                    // Retry this slot next time without consuming it or starving the rest of the schedule.
+                    ServiceLog.DatabaseFailed(logger, ex);
+                    continue;
                 }
 
-                SetLastSlot(task.Id, due);
+                // An accepted slot was saved in the same transaction as the queue entry.
+                if (!accepted)
+                {
+                    SkipSlot(task, due);
+                }
                 last = due;
             }
 
@@ -1156,7 +1214,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// <returns>Null if queued, otherwise why not, in words.</returns>
     private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false,
         ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false, string? helperOperator = null,
-        bool databaseCommand = false)
+        bool databaseCommand = false, ScheduledRun? recovered = null, int? panelRevision = null)
     {
         bool database = ConfigStore.IsWorkspaceDatabaseTask(task);
         if (database && (!CustosEdition.IsLinux || task.WorkspaceDatabaseId is null
@@ -1171,19 +1229,17 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return LinuxStrings.AppStrictDenied;
         }
 #endif
-        bool busy;
-        lock (_lock)
-        {
-            busy = _current is not null && SameId(_current.Task.Id, task.Id);
-        }
-
+        var queuedAt = recovered?.QueuedAt ?? ScheduleClock.GetUtcNow();
         var entry = new QueuedRun
         {
             TaskId = task.Id,
             Trigger = trigger,
             ScheduledFor = scheduledFor,
             RequestedBy = requestedBy,
-            QueuedAt = DateTimeOffset.UtcNow,
+            QueuedAt = queuedAt,
+            PendingSlot = recovered ?? (scheduledFor is { } slot ? ScheduledRun.For(task, trigger, slot, queuedAt) : null),
+            ImportStamp = task.ImportStamp,
+            PanelRevision = panelRevision,
             ApplicationCommand = applicationCommand,
             HelperPermission = HelperStamp(task),
             DatabasePermission = task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : null,
@@ -1192,7 +1248,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             StrictApproval = task.Application is { } app && ApplicationPolicy.RequiresManualApproval(app) ? (task.Revision, app.PlanId) : null,
 #endif
         };
-        if (busy || !_queue.TryEnqueue(entry))
+        if (!AddQueued(entry, recovered is not null))
         {
             string message = trigger == RunTriggers.Manual
                 ? Messages.Format(Messages.AlreadyQueued, task.Name)
@@ -1207,7 +1263,10 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
         Log(LogLineLevels.Info, Messages.Format(Messages.Queued, task.Name, Words.Trigger(trigger, scheduledFor, requestedBy)), task.Id);
         _queueSignal.Release();
-        PublishSnapshot();
+        if (recovered is null)
+        {
+            PublishSnapshot();
+        }
         return null;
     }
 
@@ -1229,12 +1288,51 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 break;
             }
 
+            const int retryDelayMs = 5_000;
+            var deferred = new HashSet<QueuedRun>();
+            long retryAt = 0;
+            void DeferIfQueued(QueuedRun entry)
+            {
+                if (_queue.Find(entry.TaskId) != entry)
+                {
+                    return;
+                }
+                if (deferred.Count == 0)
+                {
+                    retryAt = Environment.TickCount64 + retryDelayMs;
+                }
+                deferred.Add(entry);
+            }
+
             while (!_stopping.IsCancellationRequested)
             {
-                var priorities = Priorities(_config.GetTasks());
-                if (_queue.TryDequeue(id => priorities.TryGetValue(id, out int p) ? p : null) is not { } next)
+                // New arrivals can wake the runner, but must not reset the retry deadline.
+                if (deferred.Count > 0 && Environment.TickCount64 >= retryAt)
                 {
-                    break;
+                    deferred.Clear();
+                }
+                var priorities = Priorities(_config.GetTasks());
+                var queue = _queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null);
+                var now = ScheduleClock.GetUtcNow();
+                if (queue.FirstOrDefault(entry => !deferred.Contains(entry)
+                    && (entry.PendingSlot is not { } slot || slot.ScheduledFor <= now)) is not { } next)
+                {
+                    if (queue.Count == 0)
+                    {
+                        break;
+                    }
+                    // Future slots and failed writes stay cancellable. A new task or shutdown wakes
+                    // the runner immediately, without forcing a retry of the failed writes.
+                    int wait = deferred.Count == 0 ? retryDelayMs : (int)Math.Max(0, retryAt - Environment.TickCount64);
+                    _queueSignal.Wait(wait);
+                    continue;
+                }
+
+                // Decide lateness when selected, before a pending update can delay the start.
+                if (!CheckRecoveredSlot(next, now))
+                {
+                    DeferIfQueued(next);
+                    continue;
                 }
 
                 try
@@ -1269,6 +1367,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
                     WakeSourceVolumes();
                     PublishSnapshot();
+                    // Failed before the durable hand-off. Let unrelated requests proceed.
+                    DeferIfQueued(next);
                 }
                 finally
                 {
@@ -1282,23 +1382,32 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     private void Execute(QueuedRun queued)
     {
+        if (_queue.Find(queued.TaskId) != queued || _stopping.IsCancellationRequested)
+        {
+            return;
+        }
         var task = _config.GetTask(queued.TaskId);
         if (task is null)
         {
+            RefuseQueued(queued, Messages.ConfigTaskGone);
+            return;
+        }
+
+        if (queued.ImportStamp != task.ImportStamp)
+        {
+            RefuseQueued(queued, Messages.TransferRunExpired);
             return;
         }
 
         if (queued.DatabasePermission != (task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : ((int, string)?)null))
         {
-            Log(LogLineLevels.Warning, Messages.WorkspaceDbPermission, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.WorkspaceDbPermission);
             return;
         }
 
-        if (HelperStamp(task) != queued.HelperPermission)
+        if (HelperStamp(task) != queued.HelperPermission || !CanStartScheduled(task, queued))
         {
-            Log(LogLineLevels.Warning, Messages.HelperPlanExpired, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.HelperPlanExpired);
             return;
         }
 
@@ -1306,16 +1415,14 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         // Never start a different approval, even when an ID was reused while queued.
         if (!Custos.Linux.Analysis.StrictApplicationPlanner.CanStart(task, queued))
         {
-            Log(LogLineLevels.Warning, Messages.NotAllowed, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.NotAllowed);
             return;
         }
         // An ordinary entry cannot become a remote application run (or vice versa) while waiting.
         if (queued.Trigger == RunTriggers.Remote && (task.Application is not null || queued.ApplicationCommand is not null)
             && !CanStartRemoteApplication(task, queued))
         {
-            Log(LogLineLevels.Warning, Messages.NotAllowed, task.Id);
-            PublishSnapshot();
+            RefuseQueued(queued, Messages.NotAllowed);
             return;
         }
 #endif
@@ -1323,18 +1430,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var settings = _config.GetSettings();
         string level = task.LogLevel is LogLevels.Summary or LogLevels.Files ? task.LogLevel : settings.DefaultLogLevel;
         string runId = Guid.NewGuid().ToString();
-        var startedAt = DateTimeOffset.UtcNow;
+        var startedAt = ScheduleClock.GetUtcNow();
         bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task);
-        string logFolder = !privateLog ? DataFolders.RunLogs : Path.Combine(DataFolders.RunLogs, "applications");
-#if CUSTOS_LINUX
-        if (privateLog)
-        {
-            const UnixFileMode closed = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-            Directory.CreateDirectory(logFolder, closed);
-            File.SetUnixFileMode(logFolder, closed);
-        }
-#endif
-        using var file = RunLogFile.Create(logFolder, task.Name, runId, startedAt);
         using var pause = new PauseGate();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
         var active = new ActiveRun(runId, task, queued, startedAt, pause, cancel);
@@ -1353,17 +1450,12 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         // The dumps of the last run tell how many bytes the dumps will add now: their size is unknown until taken.
         long dumpBytesHint = task.DbServers.Count == 0 ? 0
             : TryDatabase(db => db.GetHistory(task.Id, 10).FirstOrDefault(r => r.Databases.Count > 0)?.Databases.Sum(d => d.Bytes) ?? 0);
-        TryDatabase(db =>
+        if (!BeginQueued(queued, task, record, active))
         {
-            db.SaveRun(record);
-            return true;
-        });
-        ReportRunStart(record, task.Revision, task.Application?.Version == 2);
-        lock (_lock)
-        {
-            _current = active;
-            _sourceVolumeCancel?.Cancel();
+            return;
         }
+        using var file = RunLogFile.Create(RunLogFolder(privateLog), task.Name, runId, startedAt);
+        ReportRunStart(record, task.Revision, task.Application?.Version == 2);
 
         PublishSnapshot();
         ServiceLog.TaskStarted(logger, task.Name, queued.Trigger, file.Path);
@@ -1372,6 +1464,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         SetPriority(low);
 
         BackupResult result;
+        string? protectedApplicationReceipts = null;
         try
         {
             var engine = new BackupEngine(Platform, Database, log, progress => OnProgress(active, progress));
@@ -1416,7 +1509,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 #if CUSTOS_LINUX
             if (approved is not null)
             {
-                FinishApplicationRun(task, result, runId);
+                protectedApplicationReceipts = FinishApplicationRun(task, result, runId);
             }
 #endif
         }
@@ -1461,7 +1554,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             }
         }
 
-        var finishedAt = DateTimeOffset.UtcNow;
+        var finishedAt = ScheduleClock.GetUtcNow();
         record.BackupType = result.BackupType;
         record.FinishedAt = finishedAt;
         record.Status = result.Status;
@@ -1491,11 +1584,28 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         record.Databases = result.Databases;
         record.Remote = result.Remote;
         record.Verify = result.Verify.ToRecord();
-        TryDatabase(db =>
+        bool historySaved = TryDatabase(db =>
         {
-            db.SaveRun(record);
+            db.SaveRun(record, protectedApplicationReceipts, task, result.RecoveryReceipts);
             return true;
         });
+        if (!historySaved && (protectedApplicationReceipts is not null || result.RecoveryReceipts.Count != 0))
+        {
+            // The sets are still usable, but a later restore cannot rely on the history receipt.
+            string warning = Messages.RecoveryReceiptMissing;
+#if CUSTOS_LINUX
+            if (protectedApplicationReceipts is not null)
+            {
+                warning = LinuxStrings.AppReceiptMissing;
+            }
+#endif
+            log.Write(RunLogLevel.Warning, warning);
+            record.Warnings = ++result.Warnings;
+            if (result.Status == RunStatuses.Success)
+            {
+                record.Status = result.Status = RunStatuses.Warning;
+            }
+        }
 
         log.Write(result.Status switch
         {
@@ -1630,16 +1740,19 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
     private void SetLastSlot(string taskId, DateTimeOffset slot)
     {
-        lock (_lock)
+        lock (_queueGate)
         {
-            _lastSlots[taskId] = slot;
-        }
+            lock (_lock)
+            {
+                _lastSlots[taskId] = slot;
+            }
 
-        TryDatabase(db =>
-        {
-            db.SetLastSlot(taskId, slot);
-            return true;
-        });
+            TryDatabase(db =>
+            {
+                db.SetLastSlot(taskId, slot);
+                return true;
+            });
+        }
     }
 
     /// <summary>Runs a database call; a failure is logged and gives null, so a broken database does not stop the backups.</summary>
@@ -1720,7 +1833,21 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         };
     }
 
-    /// <summary>Where the engine's lines go: the run's file and the live log.</summary>
+    private static string RunLogFolder(bool privateLog)
+    {
+        if (!privateLog)
+        {
+            return DataFolders.RunLogs;
+        }
+        string folder = Path.Combine(DataFolders.RunLogs, "applications");
+#if CUSTOS_LINUX
+        const UnixFileMode closed = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+        Directory.CreateDirectory(folder, closed);
+        File.SetUnixFileMode(folder, closed);
+#endif
+        return folder;
+    }
+
     /// <summary>
     /// The log of a run: every line goes to its file; the window and the journal of the day get all but the details
     /// (per-file details and debug telemetry), so that one verbose run does not push the rest out.

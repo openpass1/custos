@@ -21,6 +21,8 @@ internal sealed partial class KeychainProtector : UnixSecretProtector
 
     public KeychainProtector() : base(MachineKey) { }
 
+    internal static bool HasCurrentFileKey() => MachineKey.HasCurrentFileKey();
+
     internal KeychainProtector(string directory, IKeychain? keychain) : base(new KeyStore(directory, keychain)) { }
 
     /// <summary>Generic passwords of the System keychain (the default keychain of root).</summary>

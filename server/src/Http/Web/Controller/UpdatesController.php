@@ -11,6 +11,7 @@ use Custos\Domain\Packages;
 use Custos\Domain\Releases;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
+use PHPMailer\PHPMailer\PHPMailer;
 
 /**
  * Updates (section 8): the site itself (the newest release on GitHub or an uploaded package, run by cron), agent
@@ -29,7 +30,43 @@ final class UpdatesController extends Controller
     {
         $error = $this->app->settings()->get($check->value . '_check_error');
         $problem = GitHubCheck::problem($error);
-        return $problem === null ? $error : $this->t('github.check.' . $problem);
+        return $problem === null ? GitHubCheck::diagnostic($error) : $this->t('github.check.' . $problem);
+    }
+
+    /** @return ?array<string, ?string> Versions actually in use, or unknown if a local dependency is missing. */
+    private function componentVersions(): ?array
+    {
+        if (empty($this->user()['workspace_owner'])) {
+            return null;
+        }
+        $banner = (string) @file_get_contents($this->app->root() . '/public/assets/vendor/chart.umd.min.js', false, null, 0, 256);
+        return [
+            'PHP' => PHP_VERSION,
+            'PHPMailer' => defined(PHPMailer::class . '::VERSION') ? PHPMailer::VERSION : null,
+            'Chart.js' => preg_match('/\bChart\.js v(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\s/', $banner, $match) ? $match[1] : null,
+        ];
+    }
+
+    /** @return array<string, string> Component versions for the package this installation can use. */
+    private function componentTargets(?array $release, ?string $installerUrl): array
+    {
+        $versions = $release['components'] ?? null;
+        if (!is_array($versions) || ($release['tag'] ?? '') !== 'server-v' . $release['version']) {
+            return [];
+        }
+        $setup = $this->app->siteUpdate()->installerManaged;
+        if ($setup && $installerUrl === null) {
+            return [];
+        }
+        // The ZIP never replaces the web server's PHP runtime.
+        $targets = [];
+        foreach ($setup ? ['PHP', 'PHPMailer', 'Chart.js'] : ['PHPMailer', 'Chart.js'] as $name) {
+            if (!is_string($versions[$name] ?? null) || !preg_match('/^[0-9]{1,6}(?:\.[0-9]{1,6}){2}$/D', $versions[$name])) {
+                return [];
+            }
+            $targets[$name] = $versions[$name];
+        }
+        return $targets;
     }
 
     public function index(): Response
@@ -70,6 +107,9 @@ final class UpdatesController extends Controller
             'releaseChannel' => $channel,
             'releasesOn' => $releases->checkOn(),
             'releasesCheckedAt' => $settings->get('releases_checked_at'),
+            'releasesSuccessAt' => $releases->lastSuccessfulCheck(),
+            'componentVersions' => $this->componentVersions(),
+            'componentTargets' => $this->componentTargets($siteNewer, $installerUrl),
             'releasesError' => $this->checkError(GitHubCheck::Custos),
             'releasesNextAt' => GitHubCheck::Custos->nextAt($settings),
             'siteLatest' => $releases->latest('server'),

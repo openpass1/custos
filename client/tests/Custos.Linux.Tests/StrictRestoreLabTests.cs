@@ -7,6 +7,7 @@ using Custos.Service.Platform;
 namespace Custos.Linux.Tests;
 
 /// <summary>Exercise a real, online physical backup. No dump, original service or data volume is available at restore.</summary>
+[Collection(ApplicationRestartGroup.Name)]
 public sealed class StrictRestoreLabTests
 {
     [Fact]
@@ -16,6 +17,10 @@ public sealed class StrictRestoreLabTests
         Assert.True(Disks.CanLvm);
         string destination = TestPlace.NewFolder("strict-archive");
         File.SetUnixFileMode(destination, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var approval = InterruptedSnapshotTests.CreatePlan(destination);
+        string runId = TaskDefinition.NewId();
+        string digest;
+        string setName;
         string archive;
 
         using (var disk = new Disks.LvmVolume(2048, 1024))
@@ -42,8 +47,8 @@ public sealed class StrictRestoreLabTests
                     changed = true;
                 });
 
-            var app = new ApplicationReference("carbonio", new string('A', 64));
-            var task = new TaskDefinition { Name = "Lab", Destinations = [new() { Path = destination }], Application = app };
+            var task = approval.Shell();
+            var app = task.Application!;
             var views = new Dictionary<string, IReadOnlyList<SourceMount>>(StringComparer.Ordinal)
             {
                 [destination] = SourceMounts.Read(destination, MountTable.Read()),
@@ -51,17 +56,21 @@ public sealed class StrictRestoreLabTests
             var prepared = new PreparedApplication(task, app.PlanId, new Dictionary<string, string>(StringComparer.Ordinal), [],
                 new Dictionary<string, string>(StringComparer.Ordinal), views, ApplicationTargets.FromLocal(task.Destinations)!, strict);
             var log = new StrictApplicationTests.Journal();
-            var result = await StrictApplicationRun.CaptureAndDeliverAsync(prepared, TaskDefinition.NewId(), log, _ => { },
+            var result = await StrictApplicationRun.CaptureAndDeliverAsync(prepared, runId, log, _ => { },
                 path => StrictApplicationRun.SameMount(prepared, path, MountTable.Read()), TestContext.Current.CancellationToken);
             Assert.True(result.Status == RunStatuses.Success, string.Join("\n", log.Lines));
             Assert.True(changed);
-            string set = Path.Combine(destination, result.SetName!);
-            Assert.Equal("verified", StrictSet.Check(set, task.Id, app, Assert.Single(result.ApplicationManifests).Value,
+            setName = Assert.IsType<string>(result.SetName);
+            string set = Path.Combine(destination, setName);
+            digest = Assert.Single(result.ApplicationManifests).Value;
+            Assert.Equal("verified", StrictSet.Check(set, task.Id, app, digest,
                 TestContext.Current.CancellationToken));
             archive = Path.Combine(set, StrictSet.ArchiveName);
             Assert.Equal(["data"], disk.Volumes());
         }
 
+        // The source volume is gone. A saved receipt can still verify the interrupted run.
+        await InterruptedSnapshotTests.CheckAfterRestart(approval, runId, setName, digest);
         string restored = TestPlace.NewFolder("strict-restored");
         Disks.Run("tar", "--numeric-owner", "--acls", "--xattrs", "-xzf", archive, "-C", restored);
         using var recovery = new Server(Path.Combine(restored, "set"));

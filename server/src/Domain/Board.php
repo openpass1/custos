@@ -27,12 +27,14 @@ final class Board
     {
     }
 
-    public static function load(Db $db, Settings $settings, Monitor $monitor, int $now, ?string $agentId = null): self
+    public static function load(Db $db, Settings $settings, Monitor $monitor, int $now, ?string $agentId = null, bool $forPanel = true): self
     {
         $board = new self($now);
         $offlineAfter = $settings->int('offline_after_min');
         $fresh = $monitor->freshSeconds();
         $staleBefore = $now - max(1, $settings->int('stale_days')) * 86400;
+        $respectSchedule = $settings->get('stale_policy') === 'schedule';
+        $grace = $monitor->graceSeconds();
         $where = $agentId === null ? '' : ' WHERE a.id = ?';
         $params = $agentId === null ? [] : [$agentId];
 
@@ -52,8 +54,11 @@ final class Board
             $board->agents[$agent['id']] = $agent;
         }
 
-        $taskWhere = $agentId === null ? '' : ' AND agent_id = ?';
-        foreach ($db->all("SELECT * FROM tasks WHERE deleted = 0$taskWhere ORDER BY name", $params) as $task) {
+        $taskWhere = $agentId === null ? '' : ' AND t.agent_id = ?';
+        foreach ($db->all("SELECT t.*, " . Tasks::RUN_AVAILABLE_SQL . " AS last_run_available,
+                t.last_success_finished_at AS success_finished_at
+                FROM tasks t
+                WHERE t.deleted = 0$taskWhere ORDER BY t.name", $params) as $task) {
             if (!isset($board->agents[$task['agent_id']])) {
                 continue;
             }
@@ -95,13 +100,128 @@ final class Board
         }
 
         foreach ($board->tasks as $key => $task) {
-            $board->tasks[$key] = $board->evaluate($task, $board->agents[$task['agent_id']], $staleBefore);
+            $board->tasks[$key] = $board->evaluate($task, $board->agents[$task['agent_id']], $staleBefore, $respectSchedule, $grace);
         }
+        $board->applyAttempts($db, $agentId, $forPanel, $fresh);
+        $board->applyInventory($db, $agentId);
         return $board;
     }
 
+    /** A.4 contributes to the same status on every surface. Only the Panel needs the detailed receipts. */
+    private function applyAttempts(Db $db, ?string $agentId, bool $forPanel, int $fresh): void
+    {
+        $attempts = [];
+        foreach ($this->tasks as $key => $task) {
+            if (!isset($task['def']['application'])) {
+                continue;
+            }
+            $agent = $this->agents[$task['agent_id']];
+            $check = ApplicationTasks::check($agent, $task);
+            $attempt = $check['last_attempt'] ?? null;
+            unset($check['last_attempt']);
+            if ($forPanel) {
+                $this->tasks[$key]['application_check'] = $check;
+            }
+            $issues = ApplicationTasks::copyIssues($check, $task);
+            $this->tasks[$key]['copy_issues'] = $issues;
+            if ($issues > 0) {
+                $this->flag($key, 'warning');
+            }
+            if ($attempt === null) {
+                continue;
+            }
+            // Only a fresh heartbeat for this task and run can establish that a backup is still running.
+            $live = $agent['running_task'] === $task['id'];
+            if (($live && $agent['running_run'] !== $attempt['run_id']) || (!$live && $attempt['status'] === 'running')) {
+                continue;
+            }
+            // A finish can arrive ahead of the next heartbeat, including for the run still marked as running.
+            $sameRun = $task['last_run_id'] === $attempt['run_id'];
+            if (($sameRun && $attempt['status'] === 'running') || (!$sameRun && $task['last_run_at'] > $attempt['started_at'])) {
+                continue;
+            }
+            $attempts[$key] = $attempt;
+        }
+        // A.5 can arrive before A.4. One lookup covers both ordinary and application tasks. Never infer an
+        // abort from silence, and allow time for the first heartbeat before raising a warning.
+        $where = $agentId === null ? '' : ' AND r.agent_id = ?';
+        $seen = [];
+        foreach ($db->all("SELECT r.id, r.agent_id, r.task_id, r.started_at, r.received_at
+            FROM runs r JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id AND t.revision = r.task_revision
+            WHERE r.status = 'running' AND t.deleted = 0 AND (t.last_run_at IS NULL OR r.started_at > t.last_run_at)$where
+            ORDER BY r.started_at DESC, r.received_at DESC, r.id DESC", $agentId === null ? [] : [$agentId]) as $run) {
+            $key = $run['agent_id'] . '/' . $run['task_id'];
+            if (!isset($this->tasks[$key]) || isset($seen[$key]) || $this->agents[$run['agent_id']]['running_task'] === $run['task_id']) {
+                continue;
+            }
+            $seen[$key] = true;
+            if (isset($attempts[$key]) && ($attempts[$key]['run_id'] === $run['id']
+                || $attempts[$key]['started_at'] >= $run['started_at'])) {
+                continue;
+            }
+            unset($attempts[$key]);
+            $this->tasks[$key]['last_attempt_status'] = 'no_finish';
+            $this->tasks[$key]['last_attempt_reported'] = false;
+            if ($forPanel) {
+                $this->tasks[$key]['unreported'] = ['id' => $run['id'], 'started_at' => $run['started_at']];
+            }
+            if (Time::unix($run['received_at']) < $this->now - $fresh) {
+                $this->flag($key, 'warning');
+            }
+        }
+        foreach ($attempts as $key => $attempt) {
+            if ($forPanel) {
+                $this->tasks[$key]['application_check']['last_attempt'] = $attempt;
+            }
+            $this->tasks[$key]['last_attempt_status'] = $attempt['status'];
+            $this->tasks[$key]['last_attempt_reported'] = $this->tasks[$key]['last_run_id'] === $attempt['run_id'];
+            $flag = match ($attempt['status']) {
+                'aborted', 'warning' => 'warning',
+                'error' => 'error',
+                default => null,
+            };
+            if ($flag !== null) {
+                $this->flag($key, $flag);
+            }
+        }
+    }
+
+    /** Older incomplete sets remain in the inventory. Only the newest observation per current location affects the board. */
+    private function applyInventory(Db $db, ?string $agentId): void
+    {
+        $where = $agentId === null ? '' : ' AND s.agent_id = ?';
+        $rows = $db->all("SELECT DISTINCT s.agent_id, s.task_id, s.destination_id, s.location_key
+            FROM storage_sets s WHERE (s.incomplete = 1 OR s.report_failed = 1) AND s.location_key IS NOT NULL$where
+            AND NOT EXISTS (SELECT 1 FROM storage_sets newer
+                WHERE newer.agent_id = s.agent_id AND newer.task_id = s.task_id AND newer.destination_id = s.destination_id
+                    AND newer.location_key = s.location_key AND newer.set_time > s.set_time)", $agentId === null ? [] : [$agentId]);
+        foreach ($rows as $row) {
+            $key = $row['agent_id'] . '/' . $row['task_id'];
+            $task = $this->tasks[$key] ?? null;
+            if ($task === null || isset($task['def']['application'])) {
+                continue;
+            }
+            foreach ($task['def']['destinations'] ?? [] as $destination) {
+                if (is_array($destination) && strtolower((string) ($destination['id'] ?? '')) === $row['destination_id']
+                    && StorageLocation::inventoryKey($destination) === $row['location_key']) {
+                    $this->tasks[$key]['copy_issues'] = ($task['copy_issues'] ?? 0) + 1;
+                    $this->flag($key, 'warning');
+                    break;
+                }
+            }
+        }
+    }
+
+    private function flag(string $key, string $flag): void
+    {
+        if (!in_array($flag, $this->tasks[$key]['flags'], true)) {
+            $this->tasks[$key]['flags'][] = $flag;
+            $this->tasks[$key]['status'] = self::pick($this->tasks[$key]['flags']);
+        }
+    }
+
     /** Status, active flags and the next expected start of one task. */
-    private function evaluate(array $task, array $agent, int $staleBefore): array
+    private function evaluate(array $task, array $agent, int $staleBefore, bool $respectSchedule, int $grace): array
     {
         $watched = $agent['status'] === 'approved' && $task['enabled'] && Schedule::isExpected($task['schedule']);
         $flags = [];
@@ -118,7 +238,7 @@ final class Board
         if (isset($task['problems']['missed'])) {
             $flags[] = 'missed';
         }
-        if ($task['last_result'] === 'warning') {
+        if ($task['last_result'] === 'warning' || $task['last_run_status'] === 'aborted') {
             $flags[] = 'warning';
         }
         if ($task['anomaly']) {
@@ -127,16 +247,32 @@ final class Board
         if ($task['offline_slots'] !== []) {
             $flags[] = 'missed_offline';
         }
-        $reference = $task['last_success_at'] ?? $task['watch_from'] ?? $task['first_seen_at'];
-        if ($watched && Time::unix($reference) < $staleBefore) {
+        $task['queued'] = in_array($task['id'], $agent['queue_ids'], true);
+        $start = Time::unix($task['watch_from'] ?? $task['first_seen_at']);
+        $last = $task['last_success_at'] === null ? null : Time::unix($task['last_success_at']);
+        $task['age_limit_exceeded'] = $watched && ($last ?? $start) < $staleBefore;
+        $stale = $task['age_limit_exceeded'];
+        $task['waiting_for_slot'] = false;
+        if ($respectSchedule && $watched && Schedule::hasSlots($task['schedule']) && ($stale || $last === null)) {
+            // A successful run can start one minute early or cover a later slot (Monitor::runForSlot).
+            // Anchor to the current schedule, even if an earlier revision had an old successful copy.
+            $covered = $last === null ? $start : max($start, $last + 60,
+                $task['success_finished_at'] === null ? $last : Time::unix($task['success_finished_at']));
+            $expected = Schedule::next($task['schedule'], $agent['time_zone'], $covered);
+            $task['waiting_for_slot'] = $expected !== null && $expected + $grace > $this->now;
+            $stale = $stale && !$task['waiting_for_slot'] && !$task['queued'] && $agent['running_task'] !== $task['id'];
+        }
+        if ($stale) {
             $flags[] = 'stale';
         }
         $flags[] = $task['last_result'] === null ? 'never' : 'ok';
 
         $task['flags'] = $flags;
+        $live = $agent['running_task'] === $task['id'] && $agent['running_run'] !== $task['last_run_id'];
+        $task['last_attempt_status'] = $live ? 'running' : $task['last_run_status'];
+        $task['last_attempt_reported'] = !$live && $task['last_run_id'] !== null;
         $task['status'] = self::pick($flags);
         $task['watched'] = $watched;
-        $task['queued'] = in_array($task['id'], $agent['queue_ids'], true);
         $task['next_at'] = $watched ? Schedule::next($task['schedule'], $agent['time_zone'], $this->now) : null;
         return $task;
     }

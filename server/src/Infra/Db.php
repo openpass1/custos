@@ -70,24 +70,34 @@ final class Db
 
     /**
      * Runs $fn in a transaction. Nested calls join the outer transaction.
+     * Opt into deadlock retries only for repeatable work without external side effects.
      *
      * @template T
      * @param callable(): T $fn
      * @return T
      */
-    public function transaction(callable $fn): mixed
+    public function transaction(callable $fn, bool $retryDeadlock = false): mixed
     {
         if ($this->pdo->inTransaction()) {
             return $fn();
         }
-        $this->pdo->beginTransaction();
-        try {
-            $result = $fn();
-            $this->pdo->commit();
-            return $result;
-        } catch (\Throwable $e) {
-            $this->pdo->rollBack();
-            throw $e;
+        for ($attempt = 1; ; $attempt++) {
+            $this->pdo->beginTransaction();
+            try {
+                $result = $fn();
+                $this->pdo->commit();
+                return $result;
+            } catch (\Throwable $e) {
+                // InnoDB can already have rolled back the deadlock victim.
+                if ($this->pdo->inTransaction()) {
+                    $this->pdo->rollBack();
+                }
+                if (!$retryDeadlock || $attempt >= 3 || !$e instanceof \PDOException
+                    || ($e->errorInfo[1] ?? null) !== 1213) {
+                    throw $e;
+                }
+                usleep(10000 * $attempt);
+            }
         }
     }
 

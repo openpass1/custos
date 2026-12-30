@@ -163,7 +163,7 @@ def task_protos():
             ('last(/' + T + '/custos.task.code[{#TASK_KEY}])=5', 'CUSTOS: {#AGENT} / {#TASK}: backup did not start on schedule', 'AVERAGE',
              'The machine was on, but the scheduled run did not happen.'),
             ('last(/' + T + '/custos.task.code[{#TASK_KEY}])=4', 'CUSTOS: {#AGENT} / {#TASK}: no recent successful copy', 'WARNING',
-             'The latest successful copy is older than stale_days on the site (7 days by default).'),
+             'Copy age exceeds the site limit. The default policy also waits for a due calendar slot and its grace period.'),
         ])
     dep('custos.task.status[{#TASK_KEY}]', '{#AGENT} / {#TASK}: status', 'custos.status', key + '.status', value_type='CHAR',
         tags=tags, indent=12, proto=True)

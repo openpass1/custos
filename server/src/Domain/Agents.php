@@ -280,6 +280,17 @@ final class Agents
             $this->cancelSensitiveCommands($oldId);
             Workspace::invalidate($this->db, $oldId);
             $this->db->exec('DELETE FROM workspace_access WHERE agent_id = ?', [$oldId]);
+            // A template link and encrypted secrets belong to the previous registration. Carry an ordinary
+            // edit across only if it has a known base to compare with the replacement's first snapshot.
+            $this->db->exec("UPDATE commands c LEFT JOIN template_links l
+                    ON l.agent_id = c.agent_id AND l.task_id = c.task_id AND l.command_id = c.id
+                LEFT JOIN tasks t ON t.agent_id = c.agent_id AND t.id = c.task_id
+                SET c.status = 'cancelled', c.result_at = ?, c.payload = JSON_REMOVE(c.payload, '$.secrets')
+                WHERE c.agent_id = ? AND c.kind = 'task.upsert' AND c.status IN ('queued', 'delivered')
+                    AND (l.command_id IS NOT NULL OR JSON_EXTRACT(c.payload, '$.require_base_revision') = TRUE
+                        OR JSON_LENGTH(c.payload, '$.secrets') > 0 OR t.id IS NULL OR t.deleted = 1 OR t.revision < 1
+                        OR JSON_TYPE(JSON_EXTRACT(c.payload, '$.base_revision')) <> 'INTEGER'
+                        OR COALESCE(JSON_UNQUOTE(JSON_EXTRACT(c.payload, '$.base_revision')), '') <> CAST(t.revision AS CHAR))", [Time::now(), $oldId]);
             // Restore and guarded schedule commands belong to the previous registration, even though task history moves across.
             $this->db->exec("UPDATE commands SET status = 'cancelled', result_at = ?
                 WHERE agent_id = ? AND (kind LIKE 'restore.%' OR kind IN ('task.schedule','task.test')) AND status IN ('queued', 'delivered')", [Time::now(), $oldId]);

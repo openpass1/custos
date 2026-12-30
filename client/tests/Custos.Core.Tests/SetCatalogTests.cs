@@ -224,6 +224,39 @@ public sealed class SetCatalogTests
     }
 
     [Fact]
+    public void A_set_that_became_incomplete_after_the_scan_requires_a_new_selection()
+    {
+        using var temp = new TempFolder();
+        WriteSet(temp.Combine("Set"), "task", "original", Day0);
+        var set = Assert.Single(SetCatalog.Scan(temp.Path, "task"));
+        var (header, files) = SetCatalog.ReadManifest(set, null);
+        header.Status = RunStatuses.Error;
+        using (var stream = File.Create(Path.Combine(set.Location, SetManifest.FileName)))
+        {
+            SetManifest.Write(stream, header, files);
+        }
+        Assert.Throws<InvalidDataException>(() => SetCatalog.ReadManifest(set, null));
+        Assert.True(SetCatalog.IsIncomplete(Assert.Single(SetCatalog.Scan(temp.Path, "task")).Header));
+    }
+
+    [Fact]
+    public void Incomplete_is_based_on_known_omissions_not_an_unknown_text_dump_outcome()
+    {
+        var header = new SetManifestHeader { Status = RunStatuses.Warning };
+        Assert.False(SetCatalog.IsIncomplete(header));
+        header.Databases.Add(new ManifestDatabase { Engine = DbEngines.MySql, File = "db/mysql/shop.sql" });
+        Assert.False(SetCatalog.IsIncomplete(header));
+        header.Databases[0].Ok = false;
+        Assert.True(SetCatalog.IsIncomplete(header));
+        header.Databases[0].File = null;
+        header.Databases[0].Ok = null;
+        Assert.True(SetCatalog.IsIncomplete(header));
+        header.Databases.Clear();
+        header.Status = RunStatuses.Aborted;
+        Assert.True(SetCatalog.IsIncomplete(header));
+    }
+
+    [Fact]
     public void Deleting_a_set_removes_read_only_files_too()
     {
         using var temp = new TempFolder();

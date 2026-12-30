@@ -48,7 +48,7 @@ use Custos\Infra\Updater;
  */
 final class App
 {
-    public const VERSION = '2.0.0';
+    public const VERSION = '2.0.2';
     /** Interface languages: lang/<code>.php. */
     public const LANGUAGES = ['ru', 'en'];
     public const DEFAULT_LANGUAGE = 'ru';
@@ -298,13 +298,13 @@ final class App
 
     public function analytics(): Analytics
     {
-        return $this->services[Analytics::class] ??= new Analytics($this->db());
+        return $this->services[Analytics::class] ??= new Analytics($this->db(), $this->monitor());
     }
 
     /** Zabbix and the wall screen: tokens and status data. */
     public function integrations(): Integrations
     {
-        return $this->services[Integrations::class] ??= new Integrations($this->db(), $this->settings());
+        return $this->services[Integrations::class] ??= new Integrations($this->settings());
     }
 
     /** Statuses of all machines and tasks right now (or of one machine). */
@@ -318,8 +318,8 @@ final class App
         ];
     }
 
-    public function board(?string $agentId = null, ?int $now = null): Board
+    public function board(?string $agentId = null, ?int $now = null, bool $forPanel = true): Board
     {
-        return Board::load($this->db(), $this->settings(), $this->monitor(), $now ?? time(), $agentId);
+        return Board::load($this->db(), $this->settings(), $this->monitor(), $now ?? time(), $agentId, $forPanel);
     }
 }

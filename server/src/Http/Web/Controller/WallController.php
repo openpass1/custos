@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Board;
+use Custos\Domain\WallDisplay;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
 use Custos\Infra\Time;
@@ -20,14 +21,19 @@ final class WallController extends Controller
         return $this->view->page('wall/index', [
             'parts' => $this->parts(),
             'refresh' => self::REFRESH_S,
-            'token' => (string) $this->request->query['token'],
-            'serverName' => $this->app->settings()->get('server_name'),
+            'serverName' => $this->serverName(),
         ]);
     }
 
     public function live(): Response
     {
         return Response::json(200, ['parts' => $this->parts()]);
+    }
+
+    private function serverName(): string
+    {
+        $settings = $this->app->settings();
+        return $settings->int('wall_shared') === 1 ? 'CUSTOS' : self::publicText($settings->get('server_name'));
     }
 
     /** @return array<string, string> */
@@ -37,8 +43,12 @@ final class WallController extends Controller
         $board = $this->app->board(null, $now);
         $settings = $this->app->settings();
         $cronLast = $settings->get('cron_last_run');
-        $machines = $this->machines($board);
-        $soft = ['offline' => 0, 'stale' => 0, 'anomaly' => 0];
+        $shared = $settings->int('wall_shared') === 1;
+        $taskName = fn(string $id, ?string $name): string => $shared
+            ? $this->t('wall.task_alias', ['id' => WallDisplay::alias($id)])
+            : (trim($name ?? '') === '' ? $this->t('runs.unknown_task') : self::publicText($name));
+        $machines = $this->machines($board, $shared, $taskName);
+        $soft = ['offline' => 0, 'stale' => 0, 'anomaly' => 0, 'aborted' => 0, 'copies' => 0, 'warning' => 0, 'error' => 0];
         foreach ($machines as $machine) {
             foreach ($machine['marks'] as $kind => $number) {
                 $soft[$kind] += $number;
@@ -46,9 +56,39 @@ final class WallController extends Controller
         }
         $online = count(array_filter($machines, static fn(array $m) => $m['online']));
         $running = array_filter($machines, static fn(array $m) => $m['running_task'] !== null);
-        $problems = array_filter($board->problems, static fn(array $p) => isset($machines[$p['agent_id']]));
+        $problems = [];
+        foreach ($board->problems as $problem) {
+            $id = $problem['agent_id'];
+            if (!isset($machines[$id])) {
+                continue;
+            }
+            $taskId = (string) $problem['task_id'];
+            $task = $board->task($id, $taskId);
+            $problems[] = [
+                'key' => WallDisplay::alias((string) $problem['id']), 'kind' => $problem['kind'],
+                'name' => $machines[$id]['name'], 'task' => $taskId === '' ? null : $taskName($taskId, $task['name'] ?? null),
+                'success' => $task['last_success_at'] ?? null, 'opened' => $problem['opened_at'],
+                'event' => $problem['last_slot_at'] ?? $problem['last_at'],
+                'details' => $shared ? null : $problem,
+            ];
+        }
+        $storage = $this->app->storage()->summary();
+        foreach ($storage as $key => $row) {
+            if ($row === null) {
+                continue;
+            }
+            $storage[$key]['name'] = $machines[$row['agent_id']]['name'];
+            $storage[$key]['location'] = $shared
+                ? $this->t('wall.target_alias', ['id' => WallDisplay::alias($row['destination_id'])])
+                : self::publicText(trim((string) $row['path']) !== '' ? $row['path'] : $this->t('wall.no_path'));
+        }
         $results = ['ok' => 0, 'warning' => 0, 'error' => 0, 'cancelled' => 0];
         $db = $this->app->db();
+        $destinations = WallDisplay::destinations($db, $board);
+        foreach ($destinations['pages'] as $index => $page) {
+            $task = $board->task($page['agent'], $page['task']);
+            $destinations['pages'][$index]['title'] = $taskName($page['task'], $task['name']);
+        }
         foreach ($db->all(
             "SELECT r.status, COUNT(*) AS n FROM runs r JOIN agents a ON a.id = r.agent_id AND a.status = 'approved'
              WHERE r.finished_at BETWEEN ? AND ? AND r.status IN ('success', 'warning', 'error', 'aborted') GROUP BY r.status",
@@ -62,6 +102,9 @@ final class WallController extends Controller
             'mode' => $settings->get('wall_display_mode') === 'overview' ? 'overview' : 'overview_fleet',
             'seconds' => min(300, max(5, $settings->int('wall_interval_seconds'))),
             'updated' => Time::db($now),
+            'serverName' => $this->serverName(),
+            'days' => WallDisplay::days($this->app->analytics()->heatmap($now, $this->app->config->timezone(), 7)),
+            'destinations' => $destinations,
             'cronLate' => $cronLast === '' || Time::unix($cronLast) < $now - DashboardController::CRON_LATE_S,
             'machines' => $machines,
             'online' => $online,
@@ -70,14 +113,14 @@ final class WallController extends Controller
             'problems' => $problems,
             'spaceIncidents' => count(array_filter($problems, static fn(array $p) => $p['kind'] === 'space')),
             'results' => $results,
-            'storage' => $this->app->storage()->summary(),
+            'storage' => $storage,
             'limit' => self::LIST_LIMIT,
             'publicText' => self::publicText(...),
         ])];
     }
 
     /** Active fleet in stable display order, with at most one progress query for all running agents. */
-    private function machines(Board $board): array
+    private function machines(Board $board, bool $shared, callable $taskName): array
     {
         $machines = [];
         $hasRunning = false;
@@ -85,7 +128,16 @@ final class WallController extends Controller
             if ($agent['status'] !== 'approved') {
                 continue;
             }
-            $agent['run_name'] = $agent['running_task'] === null ? null : ($board->task($id, $agent['running_task'])['name'] ?? null);
+            if ($shared) {
+                $agent['id'] = WallDisplay::alias($id);
+                $agent['name'] = $this->t('wall.machine_alias', ['id' => $agent['id']]);
+                $agent['group_name'] = '';
+            } else {
+                $agent['name'] = self::publicText($agent['name']);
+                $agent['group_name'] = self::publicText((string) $agent['group_name']);
+            }
+            $agent['run_name'] = $agent['running_task'] === null ? null
+                : $taskName($agent['running_task'], $board->task($id, $agent['running_task'])['name'] ?? null);
             $agent['paused'] = $agent['running_task'] !== null && ($agent['state'] === 'paused' || $agent['paused_at'] !== null);
             $agent['progress'] = null;
             $agent['task_count'] = 0;
@@ -113,6 +165,17 @@ final class WallController extends Controller
             if (!$task['enabled']) {
                 continue;
             }
+            if (!empty($task['copy_issues'])) {
+                $machines[$id]['marks']['copies'] = ($machines[$id]['marks']['copies'] ?? 0) + $task['copy_issues'];
+            }
+            if ($task['last_attempt_status'] === 'aborted') {
+                $machines[$id]['marks']['aborted'] = ($machines[$id]['marks']['aborted'] ?? 0) + 1;
+            } elseif (empty($task['copy_issues']) && in_array('warning', $task['flags'], true)) {
+                $machines[$id]['marks']['warning'] = ($machines[$id]['marks']['warning'] ?? 0) + 1;
+            }
+            if (!isset($task['problems']['error']) && in_array('error', $task['flags'], true)) {
+                $machines[$id]['marks']['error'] = ($machines[$id]['marks']['error'] ?? 0) + 1;
+            }
             $machines[$id]['task_count']++;
             if ($task['last_success_at'] !== null && ($machines[$id]['last_success'] === null || $task['last_success_at'] > $machines[$id]['last_success'])) {
                 $machines[$id]['last_success'] = $task['last_success_at'];
@@ -125,9 +188,11 @@ final class WallController extends Controller
             }
         }
         if ($hasRunning) {
-            foreach ($this->app->db()->all('SELECT agent_id, run_id, percent, eta_s FROM run_progress') as $progress) {
+            foreach ($this->app->db()->all('SELECT agent_id, run_id, percent, eta_s, updated_at FROM run_progress') as $progress) {
                 $id = $progress['agent_id'];
                 if (isset($machines[$id]) && $machines[$id]['running_run'] === $progress['run_id']) {
+                    $progress['age'] = max(0, $board->now - Time::unix($progress['updated_at']));
+                    $progress['stale'] = !$machines[$id]['paused'] && $progress['age'] >= self::REFRESH_S * 2;
                     $machines[$id]['progress'] = $progress;
                 }
             }
@@ -136,7 +201,7 @@ final class WallController extends Controller
         return $machines;
     }
 
-    /** Keep addresses identifiable on a shared display without showing URI credentials or query tokens. */
+    /** Keep addresses identifiable on the operator display without showing URI credentials or query tokens. */
     private static function publicText(string $text): string
     {
         return preg_replace_callback('~\b([a-z][a-z0-9+.-]*://)[^\s<>"\']+~i', static function (array $match): string {

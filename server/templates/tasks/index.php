@@ -7,7 +7,6 @@
  * tile (plus the disabled tasks, which the tile does not count); they and the search work in the page (app.js), and
  * the choices and the list are live parts.
  */
-use Custos\Domain\ApplicationTasks;
 use Custos\Http\Web\Controller\TasksController;
 
 include __DIR__ . '/_actions.php';
@@ -53,13 +52,14 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                     <?php foreach ($tasks as $task): ?>
                         <?php
                         $agent = $task['agent'];
-                        $check = ApplicationTasks::check($agent, $task);
+                        $check = $task['application_check'] ?? null;
                         $summary = task_summary($task['def'], $check, $agent);
                         $running = in_array($task['status'], ['running', 'paused'], true);
                         $search = mb_strtolower(implode(' ', [$task['name'], $agent['name'], $agent['hostname'], (string) $agent['group_name']]));
                         ?>
                         <tr data-flags="<?= e($task['group']) ?>" data-search="<?= e($search) ?>" data-key="t<?= e($task['agent_id'] . '/' . $task['id']) ?>"
-                            data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'], $task['queued'] ? 'q' : ''])) ?>">
+                            data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'],
+                                $task['last_run_available'], $task['queued'] ? 'q' : ''])) ?>">
                             <td><a href="<?= e(url('/agents/' . $task['agent_id'] . '/tasks/' . $task['id'])) ?>"><strong><?= e($task['name']) ?></strong></a>
                                 <div class="note task-desc" title="<?= e($summary) ?>"><?= e(task_route($task['def'], $check)) ?></div></td>
                             <td class="nowrap" data-label="<?= e(t('agents.col.name')) ?>"><a href="<?= e(url('/agents/' . $agent['id'])) ?>"><?= e($agent['name']) ?></a>
@@ -67,7 +67,7 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                                 <?php elseif (!$agent['online']): ?><div class="note"><?= e(t('status.offline')) ?></div><?php endif ?>
                             </td>
                             <td class="card-side">
-                                <?= badge($task['status']) ?>
+                                <?= badge($task['status'], task_status_label($task)) ?>
                                 <?php foreach (array_diff($task['flags'], [$task['status'], 'ok', 'never', 'disabled']) as $flag): ?>
                                     <?= badge($flag) ?>
                                 <?php endforeach ?>
@@ -75,14 +75,19 @@ $dots = ['' => '', 'bad' => 'bad', 'warning' => 'warn', 'running' => 'info', 'ot
                             </td>
                             <td data-label="<?= e(t('tasks.col.schedule')) ?>"><?= e(schedule_label($task['schedule'])) ?></td>
                             <td class="nowrap" data-label="<?= e(t('tasks.col.last_run')) ?>">
-                                <?php if ($task['last_run_id'] !== null): ?>
-                                    <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= e(fmt_time($task['last_run_at'])) ?></a>
+                                <?php if (isset($check['last_attempt'])): ?>
+                                    <?= application_attempt_link($task, $check['last_attempt']) ?>
+                                <?php elseif (isset($task['unreported'])): ?>
+                                    <a href="<?= e(url('/runs/' . $task['unreported']['id'])) ?>"><?= e(fmt_time($task['unreported']['started_at'])) ?></a>
+                                    <?= badge('no_finish') ?>
+                                <?php elseif ($task['last_run_id'] !== null): ?>
+                                    <?= last_run_link($task, e(fmt_time($task['last_run_at']))) ?>
                                     <?php if (!$running && $task['last_run_status'] !== ($task['status'] === 'ok' ? 'success' : $task['status'])): ?><?= badge($task['last_run_status']) ?><?php endif ?>
-                                    <?php if ($task['last_run_status'] !== 'success' && $task['last_success_at'] !== null): ?>
-                                        <div class="note"><?= e(t('tasks.last_success_note', ['time' => fmt_time($task['last_success_at'])])) ?></div>
-                                    <?php endif ?>
                                 <?php else: ?>
                                     <span class="note"><?= e(t('tasks.never')) ?></span>
+                                <?php endif ?>
+                                <?php if (($task['last_attempt_status'] ?? $task['last_run_status']) !== 'success' && $task['last_success_at'] !== null): ?>
+                                    <div class="note"><?= e(t('tasks.last_success_note', ['time' => fmt_time($task['last_success_at'])])) ?></div>
                                 <?php endif ?>
                             </td>
                             <td class="nowrap" data-label="<?= e(t('tasks.col.next')) ?>"><?= e(fmt_unix($task['next_at'])) ?></td>

@@ -25,7 +25,7 @@ final class SettingsController extends Controller
         'log_days' => [1, 3650],
     ];
     private const FIELDS = ['server_name', 'default_language', 'heartbeat_interval_s', 'offline_after_min', 'logout_after_days', 'missed_grace_min', 'stale_days',
-                            'anomaly_drop_pct', 'anomaly_growth_factor', 'space_warn_days', 'history_months', 'log_days', 'ip_allow_site', 'ip_allow_agents'];
+                            'stale_policy', 'anomaly_drop_pct', 'anomaly_growth_factor', 'space_warn_days', 'history_months', 'log_days', 'ip_allow_site', 'ip_allow_agents'];
 
     public function index(): Response
     {
@@ -46,6 +46,9 @@ final class SettingsController extends Controller
             }
         }
         $errors = [];
+        if (!in_array($values['stale_policy'], ['schedule', 'age'], true)) {
+            $errors['stale_policy'] = $this->t('settings.stale_policy.error');
+        }
         if ($values['server_name'] === '' || mb_strlen($values['server_name']) > 100) {
             $errors['server_name'] = $this->t('settings.error.server_name');
         }

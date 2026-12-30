@@ -3,17 +3,32 @@
 set -euo pipefail
 export LC_ALL=C PATH=/usr/sbin:/usr/bin:/sbin:/bin
 [[ $EUID == 0 && $0 == /usr/local/libexec/custos-reboot-lab ]]
-[[ $(cat /proc/1/comm) == systemd && $(cat /sys/class/dmi/id/product_name) == CUSTOS-REBOOT-LAB ]]
+[[ $(cat /proc/1/comm) == systemd ]]
 grep -qw 'custos[.]rebootlab=1' /proc/cmdline
-trap 'printf "\nCUSTOS LAB FAILED GUARD %s\n" "$LINENO" >/dev/ttyS0' ERR
-printf '\nCUSTOS LAB BOOT\n' >/dev/ttyS0
+case $(uname -m) in
+    x86_64) arch=x64; console=/dev/ttyS0 ;;
+    aarch64) arch=arm64; console=/dev/ttyAMA0 ;;
+    *) exit 1 ;;
+esac
+[[ -c $console ]]
+mark() { printf '\nCUSTOS LAB %s\n' "$1" >"$console"; }
+trap 'mark "FAILED GUARD $LINENO"' ERR
+if [[ $arch == x64 ]]; then
+    [[ $(cat /sys/class/dmi/id/product_name) == CUSTOS-REBOOT-LAB ]]
+else
+    # Direct kernel boot on QEMU virt uses the device tree instead of SMBIOS.
+    [[ $(tr -d '\0' </sys/firmware/devicetree/base/compatible) == linux,dummy-virt ]]
+    marker=/sys/firmware/qemu_fw_cfg/by_name/opt/custos/reboot-lab/raw
+    if [[ ! -e $marker ]]; then modprobe qemu_fw_cfg; fi
+    [[ $(cat "$marker") == CUSTOS-REBOOT-LAB ]]
+fi
+mark BOOT
 udevadm settle --timeout=60
 [[ $(findmnt -rn -o MAJ:MIN /) == "$(cat /sys/class/block/vda/dev)" ]]
 [[ $(cat /sys/class/block/vda/serial) == CUSTOSROOT && $(cat /sys/class/block/vdb/serial) == CUSTOSDATA ]]
 [[ -b /dev/vdb && $(blockdev --getsize64 /dev/vdb) == 402653184 ]]
-[[ -d /var/lib/custos-lab && -c /dev/ttyS0 ]]
+[[ -d /var/lib/custos-lab ]]
 
-mark() { printf '\nCUSTOS LAB %s\n' "$1" >/dev/ttyS0; }
 stage=SETUP
 failed() {
     trap - ERR
@@ -32,6 +47,16 @@ service=custos-helper-recover.service
 foreign=custos-helper-snap-11111111111111111111111111111111
 permission=22222222222222222222222222222222
 policy=/etc/custos/helper.d/$permission.json
+grant=33333333333333333333333333333333
+login=custos2-${grant:0:23}
+revoked_home=/var/lib/custos-helper-keys/$grant
+removed=("$revoked_home/.ssh/authorized_keys" "/etc/sudoers.d/$login" "/etc/custos/helper.d/$grant.json")
+check_revoked() {
+    local path
+    if id "$login"; then failed "$LINENO"; fi
+    for path in "${removed[@]}"; do [[ ! -e $path && ! -L $path ]]; done
+    [[ -d $revoked_home && ! -L $revoked_home ]]
+}
 boot_id=$(cat /proc/sys/kernel/random/boot_id)
 volume_id() { lvs --noheadings -o lv_uuid "custoslab/$1" | tr -d '[:space:]'; }
 own_snapshots() {
@@ -39,6 +64,7 @@ own_snapshots() {
 }
 
 if [[ ! -e $state/previous-boot ]]; then
+    systemd-notify --ready
     mark STARTED
     mkdir "$source_dir" "$control"
     modprobe dm_snapshot
@@ -53,40 +79,114 @@ if [[ ! -e $state/previous-boot ]]; then
     sync
     stage=INSTALL
     cd "$state"
-    grant=33333333333333333333333333333333
-    login=custos2-${grant:0:23}
+    survivor=custos2-${permission:0:23}
     ssh-keygen -q -t ed25519 -N '' -f "$state/receiver"
+    ssh-keygen -q -t ed25519 -N '' -f "$state/other"
     public=$(cut -d' ' -f2 receiver.pub)
+    other=$(cut -d' ' -f2 other.pub)
     encoded=$(printf '%s' "$source_dir/site" | base64 -w0)
     install_block() {
+        local rc=0 reason
+        # Only a known failure counts as a refusal. Never log arbitrary guest stderr.
+        # The guest's root shell supplies the trusted installer on stdin, like the generated block.
+        # shellcheck disable=SC2024
         /usr/bin/sudo /usr/bin/env -i PATH="$PATH" LC_ALL=C /usr/bin/python3 -I -S - \
-            "$grant" "$public" "$encoded" "$1" 2.0.0 offline "$2" 300 <install.py
+            "$1" "$2" "$encoded" "$3" "$4" offline "$5" 300 <install.py 2>install.err || rc=$?
+        if (( $# == 5 && rc == 0 )); then return 0; fi
+        if (( $# == 6 && rc == 1 )) && grep -Fxq "CUSTOS: $6" install.err; then return 0; fi
+        case $(<install.err) in
+            *'(unshare, exit -4)') reason=SIGILL ;;
+            *'(unshare, exit -6)') reason=ABORT ;;
+            *'(unshare, exit -11)') reason=SEGV ;;
+            *'(unshare, exit 67)') reason=SOURCE ;;
+            *'(unshare, exit 68)') reason=SPACE ;;
+            *'(unshare, exit 75)') reason=DEADLINE ;;
+            *'(unshare, exit '*) reason=PREPARE ;;
+            *'(runuser, exit '*) reason=READBACK ;;
+            *'(systemctl, exit '*) reason=SYSTEMD ;;
+            *'(openssl, exit '*) reason=SIGNATURE ;;
+            *'(TimeoutExpired)') reason=TIMEOUT ;;
+            *'(FileNotFoundError)') reason=MISSING ;;
+            *) reason=UNEXPECTED ;;
+        esac
+        stage=${stage}_$reason
+        failed "${BASH_LINENO[0]}"
+    }
+    check_release() {
+        local archive=custos-helper-$1-linux-$arch.tar
+        tar -xOf "$archive" custos-helper | cmp - "$helper"
+        python3 -I -S - "$1" "$pin" "$archive" <<'PY'
+import hashlib, json, pathlib, sys
+version, pin, archive = sys.argv[1:]
+with open(archive, 'rb') as package:
+    digest = hashlib.file_digest(package, 'sha256').hexdigest()
+assert json.loads(pathlib.Path('/opt/custos-helper/release.json').read_bytes()) == [version, pin, digest]
+PY
+    }
+    check_access() {
+        local id=$1 account=custos2-${1:0:23} saved uid gid rest
+        local home=/var/lib/custos-helper-keys/$id
+        read -r saved uid gid rest <"/etc/custos/helper.d/$id.binding"
+        [[ $saved == "$id" && $uid == "$(id -u "$account")" && $gid == "$(id -g "$account")" ]]
+        [[ $(getent passwd "$account" | cut -d: -f6) == "$home" ]]
+        [[ $(stat -c '%u:%a' "/etc/custos/helper.d/$id.json") == 0:600 ]]
+        [[ $(stat -c '%u:%a' "/etc/sudoers.d/$account") == 0:440 ]]
+        [[ $(stat -c '%u:%a' "$home/.ssh/authorized_keys") == 0:644 ]]
+        sha256sum "/etc/custos/helper.d/$id".{binding,json} "/etc/sudoers.d/$account" "$home/.ssh/authorized_keys"
     }
     # Existing Bash settings and account must not be touched.
     useradd --system --no-create-home --user-group custos
     echo bash-fixture >/etc/custos/helper.conf
     old_uid=$(id -u custos)
     pin=$(cat test-pin)
-    if install_block "$(printf '%064d' 0)" 64; then failed "$LINENO"; fi
-    if install_block "$pin" 1024; then failed "$LINENO"; fi
+    stage=PIN
+    install_block "$grant" "$public" "$(printf '%064d' 0)" 2.0.0 64 'Untrusted Ed25519 signing key' >refused
+    [[ ! -s refused ]]
+    stage=RESERVE
+    install_block "$grant" "$public" "$pin" 2.0.0 1024 'Insufficient free LVM extents (unshare, exit 68)' >refused
+    [[ ! -s refused ]]
     [[ ! -e $helper && ! -e /etc/custos/helper.d/$grant.json ]]
     if id "$login"; then failed "$LINENO"; fi
-    install_block "$pin" 64 >installed
+    mark REFUSED
+    stage=INSTALL
+    install_block "$grant" "$public" "$pin" 2.0.0 64 >installed
+    check_release 2.0.0
     systemctl is-enabled --quiet "$timer"
     systemctl is-active --quiet "$timer"
     [[ $(id -u custos) == "$old_uid" && $(cat /etc/custos/helper.conf) == bash-fixture ]]
-    [[ $(stat -c '%u:%a' "/etc/custos/helper.d/$grant.json") == 0:600 ]]
-    [[ $(stat -c '%u:%a' "/etc/sudoers.d/$login") == 0:440 ]]
-    [[ $(stat -c '%u:%a' "/var/lib/custos-helper-keys/$grant/.ssh/authorized_keys") == 0:644 ]]
+    check_access "$grant" >first.sha256
+    mark GRANTED
+    stage=REPEAT
+    install_block "$grant" "$public" "$pin" 2.0.0 64 >repeated
+    cmp installed repeated
+    stage=SECOND
+    install_block "$permission" "$other" "$pin" 2.0.0 64
+    check_access "$permission" >second.sha256
     mark INSTALLED
+    stage=UPGRADE
+    install_block "$grant" "$public" "$pin" 2.0.1 64 >updated
+    grep -Fxq "CUSTOS Helper 2.0.1 $login OK" updated
+    check_release 2.0.1
+    sha256sum "$helper" /opt/custos-helper/release.json "/etc/custos/helper.d/$grant.binding" >upgrade.sha256
+    stage=ROLLBACK
+    install_block "$grant" "$public" "$pin" 2.0.0 64 'Older or replaced release' >refused
+    [[ ! -s refused ]]
+    sha256sum --check upgrade.sha256
+    check_access "$grant" | cmp first.sha256 -
+    check_access "$permission" | cmp second.sha256 -
+    systemctl is-enabled --quiet "$timer"
+    systemctl is-active --quiet "$timer"
+    mark UPDATED
     stage=ACCESS
-    install_block "$pin" 64 >repeated
     # The independent recovery timer can create its own lock on slow boot.
     # Stop it before inspection and leave the enabled timer for the next boot.
     systemctl stop "$timer" "$service"
-    cmp installed repeated
     if runuser -u "$login" -- sudo -n /usr/bin/true; then failed "$LINENO"; fi
-    if runuser -u "$login" -- sudo -n /opt/custos-helper/launch "$permission"; then failed "$LINENO"; fi
+    inspect=(runuser -u "$login" -- env SSH_ORIGINAL_COMMAND=snapshot-info-v2 sudo -n /opt/custos-helper/launch)
+    "${inspect[@]}" "$grant" >direct.json
+    status=0
+    "${inspect[@]}" "$permission" >result || status=$?
+    [[ $status == 1 && ! -s result ]]
     # Only loopback exists in this VM. No forwarded port on the host.
     ip link set lo up
     install -d -m 0755 /run/sshd
@@ -96,7 +196,7 @@ if [[ ! -e $state/previous-boot ]]; then
 ListenAddress 127.0.0.1
 HostKey $state/host
 PidFile $state/sshd.pid
-AllowUsers $login
+AllowUsers $login $survivor
 UsePAM no
 UseDNS no
 PermitRootLogin no
@@ -106,9 +206,12 @@ AuthenticationMethods publickey
 StrictModes yes
 EOF
     /usr/sbin/sshd -f "$state/sshd_config"
-    query=(ssh -F /dev/null -i "$state/receiver" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectionAttempts=5
-        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$state/known_hosts" -o ConnectTimeout=10 -T -- "$login@127.0.0.1")
+    common=(ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectionAttempts=5
+        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$state/known_hosts" -o ConnectTimeout=10 -T)
+    query=("${common[@]}" -i "$state/receiver" -- "$login@127.0.0.1")
+    active=("${common[@]}" -i "$state/other" -- "$survivor@127.0.0.1")
     "${query[@]}" snapshot-info-v2 >info.json
+    cmp direct.json info.json
     "${query[@]}" snapshot-applications-v2 >applications
     python3 -I -S - "$grant" "$source_dir/site" <<'PY'
 import hashlib, json, pathlib, sys
@@ -130,10 +233,37 @@ PY
     done
     [[ -z $(own_snapshots) ]]
     mark INSPECTED
+    stage=REVOKE
+    "${active[@]}" snapshot-info-v2 >other.json
+    python3 -I -S - "$permission" <<'PY'
+import json, pathlib, sys
+expected = json.loads(pathlib.Path('info.json').read_bytes())
+expected['GrantId'] = sys.argv[1]
+assert json.loads(pathlib.Path('other.json').read_bytes()) == expected
+PY
+    # Follow the server-side revocation procedure, retaining the binding and home.
+    check_access "$grant" | cmp first.sha256 -
+    rm -- "${removed[@]}"
+    userdel "$login"
+    check_revoked
+    # Replay the current release, otherwise the downgrade check would hide a failed revocation.
+    stage=REPLAY
+    install_block "$grant" "$public" "$pin" 2.0.1 64 'Grant conflict or previously revoked permission' >refused
+    [[ ! -s refused ]]
+    stage=REVOKE
+    check_revoked
+    [[ $(id -u custos) == "$old_uid" && $(cat /etc/custos/helper.conf) == bash-fixture ]]
+    sha256sum --check upgrade.sha256
+    check_access "$permission" | cmp second.sha256 -
+    status=0
+    "${query[@]}" snapshot-info-v2 >result || status=$?
+    [[ $status == 255 && ! -s result ]]
+    "${active[@]}" snapshot-info-v2 | cmp other.json -
+    mark REVOKED
     stage=TRANSFER
     # Check that sudo and the forced command preserve the binary stream without a tty.
-    "${query[@]}" snapshot-v2 >stream
-    python3 -I -S - "$grant" <<'PY'
+    "${active[@]}" snapshot-v2 >stream
+    python3 -I -S - "$permission" <<'PY'
 import hashlib, io, pathlib, sys, tarfile
 grant = sys.argv[1]
 policy = pathlib.Path('/etc/custos/helper.d', grant + '.json').read_bytes()
@@ -163,9 +293,12 @@ PY
     volume_id "$foreign" >"$state/control-uuid"
     echo live >"$source_dir/site/marker"
     volume_id data >"$state/source-uuid"
-    printf '{"Mount":"/mnt/source","Root":"/mnt/source/site","FileSystem":"ext4","OriginUuid":"%s","Extents":16,"TimeoutSeconds":300}\n' \
-        "$(cat "$state/source-uuid")" >"$policy"
-    sha256sum "$policy" >"$state/policy.sha256"
+    # Leave the surviving installer's policy in place for the interrupted snapshot.
+    sha256sum --check "$state/second.sha256"
+    python3 -I -S - "$policy" "$(cat "$state/source-uuid")" <<'PY'
+import json, pathlib, sys
+assert json.loads(pathlib.Path(sys.argv[1]).read_bytes())['OriginUuid'] == sys.argv[2]
+PY
 
     stage=EXPORT
     # Stop draining the stream immediately after its signature. The large member cannot fit
@@ -187,8 +320,8 @@ PY
     exec 3>&-
     [[ $(own_snapshots) == "$own" && -s $state/orphan-uuid && -s $state/control-uuid ]]
     printf '%s\n' "$boot_id" >"$state/previous-boot"
-    stage=ENABLE
-    systemctl enable "$timer"
+    stage=TIMER
+    systemctl is-enabled --quiet "$timer"
     umount "$source_dir"
     sync
     mark ORPHANED
@@ -205,6 +338,7 @@ systemctl is-active --quiet "$timer"
 own=$(own_snapshots)
 [[ $own =~ ^custos-helper-snap-[0-9a-f]{32}$ && $(volume_id "$own") == "$(cat "$state/orphan-uuid")" ]]
 mark REBOOTED
+systemd-notify --ready
 stage=TIMER
 for ((i=0; i<100; i++)); do
     if [[ $(systemctl show "$timer" -p LastTriggerUSecMonotonic --value) =~ ^[1-9] \
@@ -220,7 +354,8 @@ remaining=$(lvs --noheadings -o lv_uuid custoslab | tr -d '[:blank:]')
 [[ $(volume_id data) == "$(cat "$state/source-uuid")" && $(volume_id "$foreign") == "$(cat "$state/control-uuid")" ]]
 mark RECOVERED
 stage=VERIFY
-sha256sum --check "$state/policy.sha256"
+sha256sum --check "$state/upgrade.sha256" "$state/second.sha256"
+check_revoked
 mount -o ro,noload /dev/custoslab/data "$source_dir"
 mount -o ro,noload "/dev/custoslab/$foreign" "$control"
 [[ $(cat "$source_dir/site/marker") == live && $(cat "$control/site/marker") == original ]]

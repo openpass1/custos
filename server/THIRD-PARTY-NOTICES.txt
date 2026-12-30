@@ -1,20 +1,32 @@
-CUSTOS Monitor — third-party components
-=======================================
+CUSTOS Control Panel — third-party components
+=============================================
 
-CUSTOS Monitor is free software under the GNU General Public License version 3 (LICENSE in the root of the
-repository). It ships with the components below; each keeps its own license.
+CUSTOS Control Panel is free software under the GNU General Public License version 3 (LICENSE in the root of the
+repository). Each component below keeps its own license.
 
-PHPMailer 6.12
+PHPMailer 7.5.3
   License:   GNU Lesser General Public License 2.1 (LGPL-2.1-only)
   Copyright: Marcus Bointon, Jim Jagielski, Andy Prevost, Brent R. Matzelle and contributors
   Text:      vendor/phpmailer/phpmailer/LICENSE
   Source:    https://github.com/PHPMailer/PHPMailer (installed by Composer into vendor/, not changed)
 
-Chart.js 4.4.7
+Composer autoloader
+  License:   MIT
+  Copyright: (c) Nils Adermann, Jordi Boggiano
+  Text:      vendor/composer/LICENSE
+  Source:    https://github.com/composer/composer (generated autoloader in vendor/)
+
+Chart.js 4.6.4
   License:   MIT
   Copyright: (c) 2014-2024 Chart.js Contributors
   Text:      public/assets/vendor/chart.js-LICENSE.md
   Source:    https://www.chartjs.org (the unchanged file dist/chart.umd.js of the npm package chart.js)
+
+@kurkle/color 0.6.6
+  License:   MIT
+  Copyright: (c) 2018-2024 Jukka Kurkela
+  Text:      public/assets/vendor/kurkle-color-LICENSE.txt
+  Source:    https://github.com/kurkle/color (bundled in the Chart.js file above)
 
 Roboto and Roboto Mono (fonts, Latin and Cyrillic, from the npm packages @fontsource/roboto 5 and @fontsource/roboto-mono 5)
   License:   SIL Open Font License 1.1 (OFL-1.1)

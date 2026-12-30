@@ -42,6 +42,11 @@ public sealed class ImportItem
     public TaskDefinition? Here { get; init; }
 
     public required List<ImportRemark> Remarks { get; init; }
+
+    /// <summary>On an id match the account on this computer wins, even when its login differs.</summary>
+    public List<(Credential Incoming, Credential Local)> LocalAccounts { get; init; } = [];
+
+    public bool IncompatibleAccount => LocalAccounts.Any(p => p.Incoming.Kind != p.Local.Kind);
 }
 
 /// <summary>An account whose password the person is asked for: it is neither on this computer nor in the file.</summary>
@@ -57,7 +62,10 @@ public sealed class ImportAccount
 }
 
 /// <summary>The request to send, and the tasks it switches off because something they need is still missing.</summary>
-public sealed record ImportBuild(TasksImportRequest Request, List<string> SwitchedOff);
+public sealed record ImportBuild(TasksImportRequest Request, List<string> SwitchedOff)
+{
+    public int SpareCount { get; init; }
+}
 
 /// <summary>
 /// Plans the import of a file of exported tasks onto this computer (section 9a): what each task needs, which passwords
@@ -69,16 +77,20 @@ public sealed class TaskImport
     private readonly Dictionary<string, Credential> _fileAccounts = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, Credential> _here = new(StringComparer.OrdinalIgnoreCase);
     private readonly IReadOnlyList<Credential> _credentialsHere;
+    private readonly long? _configRevision;
 
     /// <param name="secrets">The opened secrets of the file; null when it has none or they were not opened.</param>
     /// <param name="tasksHere">The tasks on this computer.</param>
     /// <param name="credentialsHere">The accounts on this computer (without secrets).</param>
-    public TaskImport(ExportFile file, ExportSecrets? secrets, IReadOnlyList<TaskDefinition> tasksHere, IReadOnlyList<Credential> credentialsHere)
+    /// <param name="configRevision">The same snapshot as tasksHere and credentialsHere.</param>
+    public TaskImport(ExportFile file, ExportSecrets? secrets, IReadOnlyList<TaskDefinition> tasksHere,
+        IReadOnlyList<Credential> credentialsHere, long? configRevision = null)
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(tasksHere);
         File = file;
         Secrets = secrets;
+        _configRevision = configRevision;
         _credentialsHere = credentialsHere ?? throw new ArgumentNullException(nameof(credentialsHere));
         foreach (var credential in file.Credentials)
         {
@@ -107,18 +119,26 @@ public sealed class TaskImport
                 remarks.Add(new ImportRemark(ImportRemarkCodes.Replaces, here.Name));
             }
 
-            var lacking = TaskExport.UsedCredentialIds([task]).Where(Lacks).ToList();
-            if (SecretsLocked && lacking.Count > 0)
+            var usedAccounts = TaskExport.UsedCredentialIds([task]);
+            var localAccounts = new List<(Credential Incoming, Credential Local)>();
+            foreach (string id in usedAccounts)
             {
-                // Not "not in the file": it most likely is, the file is just not opened.
-                remarks.Add(new ImportRemark(ImportRemarkCodes.SecretsLocked));
-            }
-            else
-            {
-                remarks.AddRange(lacking.Select(id => Missing(_fileAccounts[id])));
+                if (_fileAccounts.TryGetValue(id, out var incoming) && _here.TryGetValue(id, out var local)
+                    && !SameRecipient(incoming, local))
+                {
+                    localAccounts.Add((incoming, local));
+                }
             }
 
-            return new ImportItem { Task = task, Here = here, Remarks = remarks };
+            var lacking = usedAccounts.Where(Lacks).ToList();
+            // Opening the file can only help accounts that match. A conflicting login needs its own password.
+            if (SecretsLocked && lacking.RemoveAll(id => CanUseFileSecret(_fileAccounts[id])) > 0)
+            {
+                remarks.Add(new ImportRemark(ImportRemarkCodes.SecretsLocked));
+            }
+            remarks.AddRange(lacking.Select(id => Missing(_here.GetValueOrDefault(id) ?? _fileAccounts[id])));
+
+            return new ImportItem { Task = task, Here = here, Remarks = remarks, LocalAccounts = localAccounts };
         })];
     }
 
@@ -145,8 +165,14 @@ public sealed class TaskImport
         ArgumentNullException.ThrowIfNull(chosen);
         var tasks = chosen.Select(i => i.Task).ToList();
         var result = new List<ImportAccount>();
-        foreach (var account in File.Credentials.Where(c => Lacks(c.Id) && !CredentialKinds.IsMadeHere(c.Kind)))
+        foreach (var incoming in File.Credentials.Where(c => Lacks(c.Id) && !CredentialKinds.IsMadeHere(c.Kind)))
         {
+            // Show the actual recipient of a typed password. The service keeps the local login by id.
+            var account = _here.GetValueOrDefault(incoming.Id) ?? incoming;
+            if (account.Kind != incoming.Kind)
+            {
+                continue;
+            }
             var users = tasks.Where(t => TaskExport.UsedCredentialIds([t]).Contains(account.Id)).Select(t => t.Name).ToList();
             if (users.Count == 0)
             {
@@ -154,7 +180,8 @@ public sealed class TaskImport
             }
 
             // An archive password belongs to its task: one of another task with a similar name is not the same password.
-            var similar = account.Kind == CredentialKinds.ArchivePassword ? null : _credentialsHere.FirstOrDefault(c => c.HasSecret
+            var similar = account.Kind == CredentialKinds.ArchivePassword || !SameRecipient(account, incoming) ? null
+                : _credentialsHere.FirstOrDefault(c => c.HasSecret
                 && c.Kind == account.Kind
                 && !SameId(c.Id, account.Id)
                 && string.Equals(c.User, account.User, StringComparison.OrdinalIgnoreCase)
@@ -169,47 +196,59 @@ public sealed class TaskImport
     /// <param name="typed">Account id → the password typed for it (empty = none).</param>
     /// <param name="useStored">Account id of the file → id of a similar account here whose password is used instead.</param>
     /// <param name="spare">Also <see cref="SpareAccounts"/>, with their secrets from the file when it is opened.</param>
+    /// <param name="keepEnabled">Only explicit consent may retain an active schedule from the file.</param>
     public ImportBuild Build(IEnumerable<ImportItem> chosen, IReadOnlyDictionary<string, string> typed, IReadOnlyDictionary<string, string> useStored,
-        bool spare = false)
+        bool spare = false, bool keepEnabled = false)
     {
         ArgumentNullException.ThrowIfNull(chosen);
         ArgumentNullException.ThrowIfNull(typed);
         ArgumentNullException.ThrowIfNull(useStored);
         var tasks = chosen.Select(i => i.Task.Clone()).ToList();
-        foreach (var task in tasks)
-        {
-            Remap(task, useStored);
-        }
-
-        var request = new TasksImportRequest { KeepIds = true, CloudApps = Secrets?.CloudApps, Tasks = tasks };
+        var request = new TasksImportRequest { KeepIds = true, ExpectedConfigRevision = _configRevision, Tasks = tasks };
         var lacking = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string id in TaskExport.UsedCredentialIds(tasks))
         {
-            if (!_fileAccounts.TryGetValue(id, out var account))
+            // Inspect the selected file IDs before remapping. A similar local account may share its
+            // ID with an unrelated account used only by an unselected task.
+            if (!_fileAccounts.TryGetValue(id, out var account) || useStored.ContainsKey(id))
             {
-                // A similar account of this computer, chosen instead of the one in the file.
                 continue;
             }
 
-            string? secret = Secrets?.Credentials.GetValueOrDefault(id) is { Length: > 0 } inFile ? inFile
-                : typed.TryGetValue(id, out string? text) && text.Length > 0 ? text
-                : null;
-            bool isHere = _here.TryGetValue(id, out var stored);
-            if (isHere && stored!.HasSecret)
+            var stored = _here.GetValueOrDefault(id);
+            if (stored is not null && stored.Kind != account.Kind)
+            {
+                throw new ExportException(Messages.TransferAccountKind);
+            }
+            if (stored?.HasSecret == true)
             {
                 // Stored here already with its secret: kept as it is.
                 continue;
             }
 
-            if (!isHere || secret is not null)
+            // A typed password belongs to the login shown by AccountsToAsk. Send that exact identity
+            // so the service can verify it under its write lock, even if a client supplied no revision.
+            var recipient = stored ?? account;
+            string? secret = FileSecret(account);
+            if (secret is null && !CredentialKinds.IsMadeHere(recipient.Kind)
+                && typed.TryGetValue(recipient.Id, out string? text) && text.Length > 0)
             {
-                request.Credentials.Add(new CredentialInput { Credential = Copy(account), Password = secret });
+                secret = text;
+            }
+            if (stored is null || secret is not null)
+            {
+                request.Credentials.Add(new CredentialInput { Credential = Copy(recipient), Password = secret });
             }
 
-            if (secret is null && account.HasSecret)
+            if (secret is null && Lacks(id))
             {
                 lacking.Add(id);
             }
+        }
+
+        foreach (var task in tasks)
+        {
+            Remap(task, useStored);
         }
 
         if (spare)
@@ -221,6 +260,9 @@ public sealed class TaskImport
             }
         }
 
+        // Do not install an application secret for an unselected account or one whose local token wins.
+        request.CloudApps = TaskExport.AppsFor(request.Credentials.Where(c => c.Password is { Length: > 0 }).Select(c => c.Credential),
+            Secrets?.CloudApps);
         var switchedOff = new List<string>();
         foreach (var task in tasks.Where(t => TaskExport.UsedCredentialIds([t]).Overlaps(lacking)))
         {
@@ -231,15 +273,36 @@ public sealed class TaskImport
             }
         }
 
-        return new ImportBuild(request, switchedOff);
+        if (!keepEnabled)
+        {
+            foreach (var task in tasks)
+            {
+                task.Enabled = false;
+            }
+        }
+
+        return new ImportBuild(request, switchedOff) { SpareCount = spare ? SpareAccounts.Count : 0 };
     }
 
-    /// <summary>The account had a secret where it was exported, and here there is none: not stored with one, not in the
-    /// opened file.</summary>
+    // IDs identify task references. They are insufficient to decide who can receive a secret.
+    // Logins may be case-sensitive, and cloud tokens and SSH keys have their own bindings.
+    internal static bool SameRecipient(Credential incoming, Credential local) =>
+        incoming.Kind == local.Kind && incoming.User == local.User
+        && (incoming.Domain ?? string.Empty) == (local.Domain ?? string.Empty)
+        && (!CredentialKinds.IsCloud(incoming.Kind) || incoming.ClientId == local.ClientId)
+        && (incoming.Kind != CredentialKinds.SshKey || incoming.PublicKey == local.PublicKey);
+
+    private bool CanUseFileSecret(Credential account) =>
+        !_here.TryGetValue(account.Id, out var local) || SameRecipient(account, local);
+
+    private string? FileSecret(Credential account) =>
+        CanUseFileSecret(account) && Secrets?.Credentials.GetValueOrDefault(account.Id) is { Length: > 0 } secret ? secret : null;
+
     private bool Lacks(string id) =>
-        _fileAccounts.TryGetValue(id, out var account) && account.HasSecret
+        _fileAccounts.TryGetValue(id, out var account)
+        && (account.HasSecret || Secrets?.Credentials.GetValueOrDefault(id) is { Length: > 0 })
         && !(_here.TryGetValue(id, out var stored) && stored.HasSecret)
-        && Secrets?.Credentials.GetValueOrDefault(id) is not { Length: > 0 };
+        && FileSecret(account) is null;
 
     private static ImportRemark Missing(Credential account) => account.Kind switch
     {

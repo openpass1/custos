@@ -16,6 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  VERSION: 1.99.${{ github.run_number }}
   SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
 
 jobs:
@@ -23,8 +24,6 @@ jobs:
     name: Package the Control Panel for the same lab build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    env:
-      VERSION: 1.99.${{ github.run_number }}
     steps:
       - &checkout
         uses: actions/checkout@v6
@@ -63,6 +62,89 @@ jobs:
   clients:
     needs: panel
     uses: ./.github/workflows/lab-clients.yml
+
+  # The universal package builds on either architecture. Keep native installation and
+  # recovery on both, independent of the Linux packages and their recovery checks.
+  macos:
+    needs: panel
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    env:
+      ARTIFACT: lab-macos
+    steps:
+      - *checkout
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '11.0.x'
+      - name: Build the universal installer and verify the macOS update ZIP
+        run: |
+          bash client/mac/build-mac.sh "$VERSION" client/artifacts-mac
+          mkdir out
+          cp "client/artifacts-mac/Custos-$VERSION.pkg" "client/artifacts-mac/custos-macos-$VERSION.zip" out/
+          python3 client/tests/check-update-package.py macos "$VERSION" "out/custos-macos-$VERSION.zip"
+      - name: Record the source commit and SHA-256 checksums
+        shell: bash
+        working-directory: out
+        run: bash ../.github/scripts/lab-checksums.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: ${{ env.ARTIFACT }}
+          path: out/
+          if-no-files-found: error
+          overwrite: true
+          compression-level: 0
+          retention-days: 14
+
+  mac-install:
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-macos
+      - name: Install, check Keychain refusal and repair with the identical package
+        run: |
+          shasum -a 256 -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          sudo python3 -I .github/scripts/lab-mac-upgrade.py "$VERSION" keychain-repair
+          app=/Applications/Custos.app
+          codesign --verify --strict "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = "$VERSION"
+          test "$(lipo "$app/Contents/MacOS/Custos" -archs)" = "$(uname -m)"
+          for _ in {1..60}; do test -S /var/run/custos.sock && break; sleep 1; done
+          test -S /var/run/custos.sock
+
+  mac-upgrade:
+    name: macOS · ${{ matrix.scenario }} · restore the 1.7.4 backup (${{ matrix.runner }})
+    needs: macos
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+        scenario: [keychain-refusal, file-key-upgrade]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - uses: actions/download-artifact@v7
+        with:
+          name: lab-macos
+      - name: Verify the lab package and the pinned official installer
+        run: |
+          shasum -a 256 -c SHA256SUMS.txt
+          test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
+          # Pinned from docs/download-catalog.json at abc7456.
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o Custos-1.7.4.pkg \
+            https://github.com/openpass1/custos/releases/download/client-v1.7.4/Custos-1.7.4.pkg
+          echo '34485b3b80674205635bbd07229fdd91ce6a09f79ddb4ddad4fd2d2af0eb4a41  Custos-1.7.4.pkg' | shasum -a 256 -c -
+      - name: Check refusal or upgrade and rollback, identity, history and original encrypted ZIP
+        run: sudo python3 -I .github/scripts/lab-mac-upgrade.py "$VERSION" "${{ matrix.scenario }}"
 
   desktop:
     needs: clients
@@ -117,12 +199,13 @@ jobs:
           test "$(cat COMMIT.txt)" = "$SOURCE_SHA"
           test -f "custos-linux-$VERSION.zip"
 
-      - name: Install the pinned official client
+      - &install-stable
+        name: Install the pinned official client
         run: |
           set -euo pipefail
           # Pinned from docs/download-catalog.json at abc7456.
           mkdir stable
-          curl --proto '=https' -fsSL --retry 3 -o stable/agent.tar.gz \
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o stable/agent.tar.gz \
             https://github.com/openpass1/custos/releases/download/client-v1.7.4/custos-linux-x64.tar.gz
           echo '03ac3194fe35197174647c942a5b94b6971cedea4c5da06f04806007ae139812  stable/agent.tar.gz' | sha256sum --strict -c
           tar -xzf stable/agent.tar.gz -C stable
@@ -143,7 +226,8 @@ jobs:
           sudo python3 -I .github/scripts/lab-linux-upgrade.py prepare 1.7.4 "$LAB"
           sudo bash client/linux/install.sh --archive "$PWD/packages/custos-linux-x64.tar.gz"
           sudo python3 -I .github/scripts/lab-linux-upgrade.py upgrade "$VERSION" "$LAB"
-      - name: Confirm the updated service is active and enabled
+      - &check-service
+        name: Confirm the updated service is active and enabled
         run: |
           set -euo pipefail
           systemctl is-enabled custos
@@ -166,6 +250,53 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
+
+  # These checks use the distributed binaries on both sides, independent of the PR builds.
+  preview-desktop:
+    uses: ./.github/workflows/lab-desktop-upgrade.yml
+    with:
+      version: '2.0.0'
+
+  preview-panel:
+    name: Published 2.0.0 · Monitor 1.5.6 and Linux 1.7.4, rollback and recovery
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      VERSION: '2.0.0'
+    steps:
+      - *checkout
+      - *install-stable
+      - name: Test the pinned Control Panel and Linux update ZIPs
+        run: bash .github/scripts/lab-panel-upgrade.sh
+      - *check-service
+
+  preview-windows:
+    name: Published 2.0.0 · Windows x64 1.7.5 and encrypted ZIP recovery
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      STABLE: '1.7.5'
+      VERSION: '2.0.0'
+    steps:
+      - *checkout
+      - name: Verify the two published installers
+        shell: bash
+        run: |
+          mkdir packages
+          cd packages
+          for version in "$STABLE" "$VERSION"; do
+            curl --proto '=https' --proto-redir '=https' -fsSLO --retry 3 \
+              "https://github.com/openpass1/custos/releases/download/client-v$version/CUSTOS-Setup-$version.exe"
+          done
+          sha256sum --strict -c <<'EOF'
+          b3588cf8f317143a05ccb7baad555ee2c3e373b0fca4d645715069373b60a3b2  CUSTOS-Setup-1.7.5.exe
+          2a0a8ee92e949f2326fe6df7f46923637bfcc5fc9271d85dbf316efc1ec555b0  CUSTOS-Setup-2.0.0.exe
+          EOF
+      - name: Upgrade and restore the old backups with the saved password
+        shell: pwsh
+        run: |
+          . ./.github/scripts/lab-windows-upgrade.ps1
+          Test-WindowsUpgrade
 
   clean-restore:
     name: Linux ARM64 · recover the x64 copies on a clean host

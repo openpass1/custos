@@ -7,7 +7,7 @@
         <?php foreach ($machines as $machine): ?>
             <?php
             $state = match (true) {
-                $machine['incident_count'] > 0 => 'error',
+                $machine['incident_count'] > 0, isset($machine['marks']['error']) => 'error',
                 !$machine['online'] => 'offline',
                 $machine['paused'] => 'paused',
                 $machine['running_task'] !== null => 'running',
@@ -25,14 +25,14 @@
             ?>
             <article class="wall-machine" data-wall-machine="<?= e($machine['id']) ?>" data-state="<?= e($state) ?>">
                 <div class="wall-machine-head">
-                    <h3 class="wall-machine-name"><?= e($publicText($machine['name'])) ?></h3>
+                    <h3 class="wall-machine-name"><?= e($machine['name']) ?></h3>
                     <span class="wall-machine-status"><?= e(t($machine['online'] ? 'status.online' : 'status.offline')) ?></span>
                 </div>
                 <?php if ($machine['running_task'] !== null): ?>
-                    <div class="wall-machine-detail"><?= e($taskName($machine['run_name'])) ?></div>
+                    <div class="wall-machine-detail"><?= e($machine['run_name']) ?></div>
                     <?php include __DIR__ . '/_progress.php' ?>
                 <?php else: ?>
-                    <div class="wall-machine-detail"><?php if (($machine['group_name'] ?? '') !== ''): ?><?= e($publicText($machine['group_name'])) ?> · <?php endif ?><?= e(t('wall.tasks', ['n' => $machine['task_count']])) ?></div>
+                    <div class="wall-machine-detail"><?php if (($machine['group_name'] ?? '') !== ''): ?><?= e($machine['group_name']) ?> · <?php endif ?><?= e(t('wall.tasks', ['n' => $machine['task_count']])) ?></div>
                     <div class="wall-machine-facts">
                         <?php if (!$machine['online']): ?>
                             <?= e(t('wall.last_seen', ['ago' => fmt_ago($machine['last_heartbeat_at'])])) ?>

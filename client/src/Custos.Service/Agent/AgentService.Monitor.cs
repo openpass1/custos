@@ -126,7 +126,8 @@ internal sealed partial class AgentService : IMonitorHost
     /// <summary>«Connect» in the settings: the address of the server and the registration code (A.3).</summary>
     public OkResult ConnectServer(string url, string code, string user, List<string>? workspaceRoots = null, bool? workspaceHelper = null,
         bool? workspaceDatabase = null, List<string>? workspaceApplications = null, List<string>? applicationRoots = null,
-        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null, string? expectedWorkspaceChangeStamp = null)
+        bool? workspaceCloud = null, List<string>? workspaceSftpTasks = null, string? expectedWorkspaceChangeStamp = null,
+        string? expectedBindingStamp = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
 
@@ -205,9 +206,10 @@ internal sealed partial class AgentService : IMonitorHost
             {
                 throw new AgentRequestException(PipeProtocol.Errors.Invalid, LinuxStrings.CliWorkspaceInvalid);
             }
-            if (!link.TryConnect(_config, normalized, code.Trim(), workspace, expectedWorkspaceChangeStamp))
+            if (!link.TryConnect(_config, normalized, code.Trim(), workspace, expectedWorkspaceChangeStamp, expectedBindingStamp))
             {
-                throw new AgentRequestException(PipeProtocol.Errors.Conflict, LinuxStrings.WorkspaceChanged);
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict,
+                    expectedBindingStamp is null ? LinuxStrings.WorkspaceChanged : LinuxStrings.CliPanelChanged);
             }
 #else
             link.Connect(_config, normalized, code.Trim(), workspace);
@@ -219,13 +221,19 @@ internal sealed partial class AgentService : IMonitorHost
     }
 
     /// <summary>«Reset the binding to the server» (A.3): local, administrators only.</summary>
-    public OkResult ResetServer(string user)
+    public OkResult ResetServer(string user, string? expectedBindingStamp = null)
     {
         var link = _link ?? throw new AgentRequestException(PipeProtocol.Errors.Internal, _monitorProblem ?? "The service is starting.");
         lock (_bindingLock)
         {
-            _config.SetServerUrl(null);
-            link.Reset();
+            if (!link.TryReset(_config, expectedBindingStamp))
+            {
+#if CUSTOS_LINUX
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict, LinuxStrings.CliPanelChanged);
+#else
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.MonitorNotAllowed);
+#endif
+            }
         }
         Log(LogLineLevels.Warning, Messages.Format(Messages.MonitorResetBy, user));
         PublishSnapshot();
@@ -237,6 +245,10 @@ internal sealed partial class AgentService : IMonitorHost
     /// <summary>A change of the configuration here or by a command: noted for the next snapshot (A.6).</summary>
     private void NoteConfigChange(TaskDefinition? saved = null, string? deletedTaskId = null, bool deletedProfile = false)
     {
+        if (saved is not null)
+        {
+            DiscardChangedSlot(saved.Id);
+        }
         SourceVolumeTaskChanged(saved, deletedTaskId);
         if (!ServerConfigured || _linkStore is null)
         {
@@ -565,6 +577,26 @@ internal sealed partial class AgentService : IMonitorHost
         }
     }
 
+    // Missing is distinct from a malformed revision. Only a new upsert can name revision zero.
+    private static bool ReadBaseRevision(JsonElement payload, out int? revision, bool allowZero = false)
+    {
+        revision = null;
+        foreach (var field in payload.EnumerateObject())
+        {
+            if (!field.NameEquals("base_revision"))
+            {
+                continue;
+            }
+            if (revision.HasValue || field.Value.ValueKind != JsonValueKind.Number || !field.Value.TryGetInt32(out int value)
+                || value < (allowZero ? 0 : 1))
+            {
+                return false;
+            }
+            revision = value;
+        }
+        return true;
+    }
+
     private CommandOutcome RemoteRun(MonitorCommand command)
     {
         if (TaskOf(command) is not { } task)
@@ -590,8 +622,18 @@ internal sealed partial class AgentService : IMonitorHost
             return new CommandOutcome(CommandStatuses.Rejected, null);
         }
 
-        string? refused = Enqueue(task, RunTriggers.Remote, null, ServerUser);
-        return CommandOutcome.Done(refused);
+        if (!ReadBaseRevision(command.Payload, out var revision) || !new ServerTaskRevision(revision).Matches(task))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
+        try
+        {
+            return CommandOutcome.Done(Enqueue(task, RunTriggers.Remote, null, ServerUser, panelRevision: task.Revision));
+        }
+        catch (ConfigException ex) when (ex.IsConflict)
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
     }
 
     private CommandOutcome RemoteStop(MonitorCommand command)
@@ -634,14 +676,18 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
+        if (!ReadBaseRevision(command.Payload, out var revision))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
         TaskChange? change;
         try
         {
-            change = _config.SetEnabled(taskId, enabled, "server:site", DateTimeOffset.UtcNow);
+            change = _config.SetEnabled(taskId, enabled, "server:site", DateTimeOffset.UtcNow, new(revision));
         }
         catch (ConfigException ex)
         {
-            return CommandOutcome.Failed(ex.Message);
+            return ex.IsConflict ? CommandOutcome.Rejected(ServerTaskRevision.Conflict) : CommandOutcome.Failed(ex.Message);
         }
 
         if (change is null)
@@ -666,7 +712,7 @@ internal sealed partial class AgentService : IMonitorHost
         var payload = command.Payload;
         if (payload.ValueKind != JsonValueKind.Object
             || Text(payload, "task_id") is not { } id
-            || !payload.TryGetProperty("base_revision", out var revision) || !revision.TryGetInt32(out int expected)
+            || !ReadBaseRevision(payload, out var revision) || revision is not { } expected
             || !payload.TryGetProperty("times", out var times) || times.ValueKind != JsonValueKind.Array)
         {
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id, base_revision, times"));
@@ -734,7 +780,22 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task"));
         }
 
-        int baseRevision = payload.TryGetProperty("base_revision", out var revision) && revision.TryGetInt32(out int value) ? value : 0;
+        if (payload.TryGetProperty("require_base_revision", out var check) && check.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+        {
+            return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "require_base_revision"));
+        }
+        bool strict = check.ValueKind == JsonValueKind.True;
+        if (payload.TryGetProperty("cloud_bindings", out var cloudBindings)
+            && (!strict || cloudBindings.ValueKind != JsonValueKind.Object
+                || payload.EnumerateObject().Count(p => p.NameEquals("cloud_bindings")) != 1))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
+        if (!ReadBaseRevision(payload, out var revision, allowZero: true) || revision == int.MaxValue || (strict && revision is null))
+        {
+            return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "base_revision"));
+        }
+        int baseRevision = revision ?? 0;
         var credentials = new List<ServerCredential>();
         if (payload.TryGetProperty("secrets", out var secrets) && secrets.ValueKind == JsonValueKind.Object)
         {
@@ -759,7 +820,11 @@ internal sealed partial class AgentService : IMonitorHost
         ServerTaskChange change;
         try
         {
-            change = _config.UpsertFromServer(taskJson, baseRevision, credentials, DateTimeOffset.UtcNow);
+            change = _config.UpsertFromServer(taskJson, baseRevision, credentials, DateTimeOffset.UtcNow, strict, cloudBindings);
+        }
+        catch (ConfigException ex) when (ex.IsConflict)
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
         }
         catch (ConfigException ex)
         {
@@ -817,9 +882,19 @@ internal sealed partial class AgentService : IMonitorHost
             }
         }
 
+        if (!ReadBaseRevision(command.Payload, out var revision))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
+        // CanDeleteWorkspaceDatabase already checked its dedicated task_revision. Preserve it until the write.
+        var panelRevision = new ServerTaskRevision(database ? task.Revision : revision);
         try
         {
-            DeleteTask(taskId, ServerUser, allowWorkspaceDatabase: database);
+            DeleteTask(taskId, ServerUser, allowWorkspaceDatabase: database, panelRevision: panelRevision);
+        }
+        catch (AgentRequestException ex) when (ex.Code == PipeProtocol.Errors.Conflict && ex.Message == ServerTaskRevision.Conflict)
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
         }
         catch (AgentRequestException ex)
         {
@@ -879,7 +954,7 @@ internal sealed partial class AgentService : IMonitorHost
     private async Task<CommandOutcome?> SendLogAsync(MonitorCommand command, CancellationToken cancellationToken)
     {
         string? runId = Text(command.Payload, "run_id");
-        if (runId is null || !Guid.TryParse(runId, out _))
+        if (runId is null || !Guid.TryParse(runId, out Guid id))
         {
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "run_id"));
         }
@@ -898,10 +973,7 @@ internal sealed partial class AgentService : IMonitorHost
         }
 
         var body = JsonSerializer.SerializeToUtf8Bytes(new RunLogBody { LogGzB64 = packed }, MonitorJsonContext.Default.RunLogBody);
-        var answer = await _link!.SendAsync($"agent/runs/{runId.ToLowerInvariant()}/log", body, cancellationToken).ConfigureAwait(false);
-        return answer.Ok ? CommandOutcome.Done()
-            : answer.Status == 413 ? CommandOutcome.Failed("too_large")
-            : CommandOutcome.Failed(answer.Describe());
+        return await _link!.SendLogAsync(command, id, body, cancellationToken).ConfigureAwait(false);
     }
 
     // ---- Inventory (A.8) ---------------------------------------------------------------------------------------
@@ -1026,15 +1098,8 @@ internal sealed partial class AgentService : IMonitorHost
                             bool missing = broken.ContainsKey(set);
                             bool found = checks.TryGetValue((destination.Id.ToUpperInvariant(), set.Header.SetName), out var check)
                                 && string.Equals(check.RunId, set.Header.RunId, StringComparison.OrdinalIgnoreCase);
-                            return new InventorySet
-                            {
-                                Name = set.Header.SetName,
-                                Type = set.Header.BackupType,
-                                Time = set.Header.StartedAt,
-                                Bytes = set.Storage == SetStorage.Archive ? set.Bytes : set.Header.SetBytes,
-                                VerifiedAt = missing ? inspectedAt : found ? check.CheckedAt : null,
-                                VerifyOk = missing ? false : found ? check.Ok : null,
-                            };
+                            return InventorySet.FromSet(set, missing ? inspectedAt : found ? check.CheckedAt : null,
+                                missing ? false : found ? check.Ok : null);
                         }),
                     ],
                 });

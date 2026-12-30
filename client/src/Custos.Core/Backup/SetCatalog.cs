@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Custos.Core.Archives;
 using Custos.Core.Destinations;
@@ -96,6 +97,16 @@ public static partial class SetCatalog
     /// <summary>Suffix of a set folder or an archive file that is still being written.</summary>
     public const string PartialSuffix = ".partial";
 
+    /// <summary>Known omissions in the selected set. A clear flag does not verify its data or its chain.
+    /// Older headers may lack a status. An early 7z manifest can name a text dump before its outcome is known.</summary>
+    public static bool IsIncomplete(SetManifestHeader header)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        return header.HasMissingSourceData || header.Status is RunStatuses.Error or RunStatuses.Aborted
+            || header.Databases.Any(d => d.Ok == false || !string.IsNullOrEmpty(d.Error) || string.IsNullOrEmpty(d.File)
+                || (DbEngines.IsBinary(d.Engine) && !d.HasBinaryContent));
+    }
+
     private const int HeaderCacheLimit = 20_000;
 
     // Headers of archives read before, by path, size, time and password: reading them again means opening (and for
@@ -117,6 +128,7 @@ public static partial class SetCatalog
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(root);
+        store.Cancellation.ThrowIfCancellationRequested();
         var sets = new List<StoredSet>();
         var entries = store.List(root);
         if (mirror && entries.Any(e => !e.IsFolder && IsManifest(e.Name))
@@ -132,6 +144,7 @@ public static partial class SetCatalog
 
         foreach (var folder in entries.Where(e => e.IsFolder))
         {
+            store.Cancellation.ThrowIfCancellationRequested();
             if (folder.Name.EndsWith(PartialSuffix, StringComparison.OrdinalIgnoreCase))
             {
                 continue;
@@ -276,8 +289,9 @@ public static partial class SetCatalog
         }
 
         using var reader = (ReferenceEquals(archives.Store, store) ? archives : archives.WithStore(store)).Open(set);
-        using var manifest = ExtractManifest(reader) ?? throw new InvalidDataException(Messages.Format(Messages.ManifestMissing, set.Location));
+        using var manifest = ExtractManifest(reader, store.Cancellation) ?? throw new InvalidDataException(Messages.Format(Messages.ManifestMissing, set.Location));
         var parsed = SetManifest.ReadHeader(manifest);
+        NoteMissingArchiveData(set.Format, parsed, reader);
         CheckIdentity(set, parsed);
         if (parsed.IsMappedPaths)
         {
@@ -290,18 +304,31 @@ public static partial class SetCatalog
 
     /// <summary><c>custos-set.json</c> of an opened archive, or null if it has none.</summary>
     /// <exception cref="ArchiveException">The manifest cannot be unpacked (wrong password, damage).</exception>
-    public static MemoryStream? ExtractManifest(IArchiveReader reader)
+    public static MemoryStream? ExtractManifest(IArchiveReader reader) => ExtractManifest(reader, CancellationToken.None);
+
+    private static MemoryStream? ExtractManifest(IArchiveReader reader, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(reader);
-        var entry = reader.Entries.LastOrDefault(e => !e.IsFolder && string.Equals(e.Path, SetManifest.FileName, StringComparison.OrdinalIgnoreCase));
-        if (entry is null)
+        if (ManifestEntry(reader) is not { } entry)
         {
             return null;
         }
 
         var buffer = new MemoryStream();
+        ExtractManifestEntry(reader, entry, buffer, cancellation);
+        buffer.Position = 0;
+        return buffer;
+    }
+
+    private static ArchiveEntry? ManifestEntry(IArchiveReader reader) =>
+        reader.Entries.LastOrDefault(e => !e.IsFolder && IsManifest(e.Path));
+
+    private static void ExtractManifestEntry(IArchiveReader reader, ArchiveEntry entry, Stream target, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
         var outcome = ExtractOutcome.Damaged;
-        reader.Extract([entry.Index], _ => buffer, (_, result) => outcome = result, CancellationToken.None);
+        reader.Extract([entry.Index], _ => target, (_, result) => outcome = result, cancellation);
+        cancellation.ThrowIfCancellationRequested();
         if (outcome != ExtractOutcome.Ok)
         {
             throw new ArchiveException(outcome == ExtractOutcome.WrongPassword ? Messages.ArchiveWrongPassword : Messages.Format(Messages.ArchiveItemDamaged, entry.Path))
@@ -309,13 +336,12 @@ public static partial class SetCatalog
                 WrongPassword = outcome == ExtractOutcome.WrongPassword,
             };
         }
-
-        buffer.Position = 0;
-        return buffer;
     }
 
     private static SetManifestHeader? ReadArchiveHeader(FoundArchive found, ArchiveAccess archives, Action<string, string>? onProblem)
     {
+        var cancellation = archives.Store.Cancellation;
+        cancellation.ThrowIfCancellationRequested();
         string key = string.Join('|', archives.Store.CacheKey, found.Parts[0], found.Bytes, found.ModifiedUtc.Ticks, archives.PasswordKey);
         lock (CacheLock)
         {
@@ -329,15 +355,23 @@ public static partial class SetCatalog
         try
         {
             using var reader = archives.Open(found.Format, found.Parts);
-            using var manifest = ExtractManifest(reader);
-            header = manifest is null ? null : SetManifest.ReadHeader(manifest);
+            if (ManifestEntry(reader) is { } entry)
+            {
+                using var prefix = new ManifestHeaderSink(cancellation);
+                ExtractManifestEntry(reader, entry, prefix, cancellation);
+                header = prefix.ReadHeader();
+                NoteMissingArchiveData(found.Format, header, reader);
+            }
         }
         catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException)
         {
             // Not ours, another password, or damaged: in any case not a set this task can use.
+            cancellation.ThrowIfCancellationRequested();
+            header = null;
             onProblem?.Invoke(found.Parts[0], ex.Message);
         }
 
+        cancellation.ThrowIfCancellationRequested();
         lock (CacheLock)
         {
             if (HeaderCache.Count >= HeaderCacheLimit)
@@ -349,6 +383,122 @@ public static partial class SetCatalog
         }
 
         return header;
+    }
+
+    // Archive readers must reach the end of the entry to check its CRC or authentication tag.
+    // Keep only enough of the prefix for SetManifest.ReadHeader, regardless of the advertised size.
+    private sealed class ManifestHeaderSink(CancellationToken cancellation) : Stream
+    {
+        private const int HeaderLimit = 16 * 1024 * 1024; // Same limit as SetManifest.ReadHeader.
+        private byte[] _prefix = new byte[64 * 1024];
+        private int _length;
+        private bool _complete;
+
+        public SetManifestHeader ReadHeader()
+        {
+            using var stream = new MemoryStream(_prefix, 0, _length, writable: false);
+            return SetManifest.ReadHeader(stream);
+        }
+
+        public override void Write(byte[] buffer, int offset, int count) => Write(buffer.AsSpan(offset, count));
+
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            while (!_complete && !buffer.IsEmpty)
+            {
+                if (_length == _prefix.Length)
+                {
+                    // Probe only when doubling the buffer, including when a single JSON token spans writes.
+                    if (_length == HeaderLimit || HasHeader(_prefix))
+                    {
+                        _complete = true;
+                        return;
+                    }
+                    Array.Resize(ref _prefix, _length * 2);
+                }
+                int count = Math.Min(buffer.Length, _prefix.Length - _length);
+                buffer[..count].CopyTo(_prefix.AsSpan(_length));
+                _length += count;
+                buffer = buffer[count..];
+            }
+        }
+
+        private static bool HasHeader(ReadOnlySpan<byte> bytes)
+        {
+            var reader = new Utf8JsonReader(bytes, isFinalBlock: false, state: default);
+            try
+            {
+                while (reader.Read())
+                {
+                    if (reader.CurrentDepth == 1 && reader.TokenType == JsonTokenType.PropertyName && reader.ValueTextEquals("files"u8)
+                        || reader.CurrentDepth == 0 && reader.TokenType == JsonTokenType.EndObject)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            catch (JsonException)
+            {
+                // Retain the malformed prefix. Report the parser's error only after checking extraction.
+                return true;
+            }
+        }
+
+        public override bool CanRead => false;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+
+    // Older 7z writers could skip an item after writing the manifest. Look only for proven
+    // omissions in the directory already in memory. An incremental set has just its own
+    // payload, and a remote server stores a whole tree inside a single tar.
+    private static void NoteMissingArchiveData(string? format, SetManifestHeader header, IArchiveReader reader)
+    {
+        var dumps = header.Databases.Where(d => !string.IsNullOrEmpty(d.File))
+            .Select(d => ArchivePaths.ToWindows(d.File!)).ToHashSet(PathNames.Comparer);
+        var members = new HashSet<string>(PathNames.Comparer);
+        long files = header.SetFileCount;
+        long bytes = header.SetBytes;
+        foreach (var entry in reader.Entries)
+        {
+            if (entry.IsFolder)
+            {
+                continue;
+            }
+            if (!members.Add(entry.Path))
+            {
+                header.HasMissingSourceData = true;
+                return;
+            }
+            if (IsManifest(entry.Path))
+            {
+                continue;
+            }
+            if (!dumps.Remove(entry.Path))
+            {
+                files--;
+            }
+            // A dump written after the manifest can increase the actual byte count.
+            if (bytes > 0 && entry.Size > 0)
+            {
+                bytes -= entry.Size;
+            }
+        }
+        bool missing = RestoreEngine.IsRemote(header)
+            ? !members.Contains(BackupEngine.RemoteTarName)
+            : format == ArchiveFormats.SevenZip && (files > 0 || bytes > 0);
+        if (dumps.Count != 0 || missing)
+        {
+            header.HasMissingSourceData = true;
+        }
     }
 
     /// <summary>
@@ -523,7 +673,9 @@ public static partial class SetCatalog
         if (!Same(expected.TaskId, actual.TaskId) || !Same(expected.RunId, actual.RunId)
             || !Same(expected.ParentFullRunId, actual.ParentFullRunId) || !Same(expected.PreviousRunId, actual.PreviousRunId)
             || expected.BackupType != actual.BackupType || expected.SourceKind != actual.SourceKind
-            || expected.InPlace != actual.InPlace || expected.FormatVersion != actual.FormatVersion)
+            || expected.InPlace != actual.InPlace || expected.FormatVersion != actual.FormatVersion
+            // An old or cached listing must not let a newly declared omission pass unnoticed.
+            || (!IsIncomplete(expected) && IsIncomplete(actual)))
         {
             throw new InvalidDataException(Messages.Format(Messages.ManifestChanged, set.Location));
         }
@@ -592,16 +744,30 @@ public static partial class SetCatalog
         ? Messages.Format(Messages.RestoreFullMissing, header.ParentFullSetName ?? header.ParentFullRunId)
         : Messages.Format(Messages.RestoreChainBroken, header.SetName, header.PreviousRunId);
 
-    internal static bool CanExtend(IReadOnlyList<StoredSet> sets, TaskBackupState state)
+    internal static bool CanExtend(IReadOnlyList<StoredSet> sets, TaskBackupState state, string nextType = BackupTypes.Incremental)
     {
-        if (state.LastRunId is null || IndexRuns(sets).GetValueOrDefault(state.LastRunId) is not { } last)
+        // A differential needs only its full. For an incremental inspect every actual
+        // predecessor, including older archives discovered to be incomplete after a rescan.
+        var index = IndexRuns(sets);
+        string? id = nextType == BackupTypes.Differential ? state.FullRunId : state.LastRunId;
+        if (id is null || index.GetValueOrDefault(id) is not { } current)
         {
             return false;
         }
-        return last.Header.BackupType == BackupTypes.Full
-            ? Same(last.Header.RunId, state.FullRunId) && !last.Header.InPlace
-            : last.Header.BackupType == BackupTypes.Incremental && last.Header.PreviousRunId is not null &&
-                Same(last.Header.ParentFullRunId, state.FullRunId) && !ChainProblems(sets).ContainsKey(last);
+        var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        while (current.Header.BackupType == BackupTypes.Incremental)
+        {
+            var header = current.Header;
+            if (nextType != BackupTypes.Incremental || header.InPlace || IsIncomplete(header) || header.PreviousRunId is null
+                || !Same(header.ParentFullRunId, state.FullRunId) || !visited.Add(header.RunId)
+                || Predecessor(index, header) is not { } previous)
+            {
+                return false;
+            }
+            current = previous;
+        }
+        return current.Header.BackupType == BackupTypes.Full && Same(current.Header.RunId, state.FullRunId)
+            && !current.Header.InPlace && !IsIncomplete(current.Header);
     }
 
     /// <summary>Resolves the exact path to the selected point. Only older incrementals use date order.</summary>

@@ -297,7 +297,10 @@ internal sealed class TextItem(string? label, string text = "", double width = d
 
     public bool Wrap => Multiline && !Mono;
 
-    public ScrollBarVisibility HorizontalScrollbar => Multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
+    public bool FitWidth { get; init; }
+
+    public ScrollBarVisibility HorizontalScrollbar => FitWidth && Wrap ? ScrollBarVisibility.Disabled
+        : Multiline ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
 
     public bool Secret { get; init; }
 

@@ -3,20 +3,38 @@
 use Custos\Domain\ApplicationTasks;
 
 $readiness = $check['readiness'] ?? 'unknown';
+$attempt = $check['last_attempt'] ?? null;
 $reference = $def['application'];
 $supported = ApplicationTasks::supported($reference);
 $carbonio = $supported && $reference['kind'] === 'carbonio';
 $profile = $supported && $reference['version'] === ApplicationTasks::PROFILE_VERSION;
-// A local recheck can change the verification time without changing the backup run.
-$reportLink = static function (?string $id) use ($copyRuns): string {
-    if (!isset($copyRuns[$id])) {
+// A local recheck can change the verification time. Keep the ID visible even without a report.
+$runDetails = static function (?string $id) use ($copyRuns): string {
+    if ($id === null) {
         return '';
     }
-    return '<div><a href="' . e(url('/runs/' . $id)) . '">' . e(t('run.report', ['time' => fmt_time($copyRuns[$id])])) . '</a></div>';
+    $html = '<div class="note">' . e(t('application.run_id')) . ' <code>' . e($id) . '</code></div>';
+    if (isset($copyRuns[$id])) {
+        $html .= '<div><a href="' . e(url('/runs/' . $id)) . '">' . e(t('run.report', ['time' => fmt_time($copyRuns[$id])])) . '</a></div>';
+    }
+    return $html;
 };
 ?>
-<section class="panel">
+<section class="panel" id="application">
     <h2><?= e(t('application.title')) ?></h2>
+    <?php if ($attempt !== null): ?>
+        <h3><?= e(t('application.attempt')) ?></h3>
+        <?= badge($attempt['status'] === 'aborted' ? 'warning' : $attempt['status'], t('status.' . $attempt['status'])) ?>
+        <?= e(fmt_time($attempt['started_at'])) ?>
+        <?php if ($attempt['status'] !== 'running' && !$task['last_attempt_reported'] && !isset($copyRuns[$attempt['run_id']])): ?>
+            <span class="note"><?= e(t('application.no_report')) ?></span>
+        <?php endif ?>
+        <?= $runDetails($attempt['run_id']) ?>
+        <?php if ($attempt['status'] === 'aborted'): ?>
+            <p class="alert alert-warn"><?= e(t('application.interrupted')) ?></p>
+        <?php endif ?>
+        <h3><?= e(t('application.readiness')) ?></h3>
+    <?php endif ?>
     <p>
         <?= badge(match ($readiness) { 'ready' => 'success', 'blocked' => 'warning', default => 'unknown' }, t('application.readiness.' . $readiness)) ?>
         <?php if (isset($check['checked_at'])): ?><span class="note"><?= e(fmt_time($check['checked_at'])) ?></span><?php endif ?>
@@ -66,6 +84,10 @@ $reportLink = static function (?string $id) use ($copyRuns): string {
                 </tr></thead>
                 <tbody>
                 <?php foreach ($check['destinations'] as $d): ?>
+                    <?php
+                    $verified = isset($d['verified_run_id'], $d['verified_at']);
+                    $state = ApplicationTasks::copyState($d);
+                    ?>
                     <tr>
                         <td>
                             <details>
@@ -74,20 +96,34 @@ $reportLink = static function (?string $id) use ($copyRuns): string {
                             </details>
                         </td>
                         <td data-label="<?= e(t('application.result')) ?>">
-                            <?= badge(match ($d['state']) { 'verified' => 'success', 'unknown' => 'unknown', default => 'warning' },
-                                t('application.state.' . $d['state'])) ?>
-                            <div class="note" title="<?= e($d['run_id']) ?>"><?= e(fmt_time($d['checked_at'])) ?></div>
-                            <?= $reportLink($d['run_id']) ?>
+                            <?= badge(match ($state) { 'verified' => 'success', 'unknown' => 'unknown', default => 'warning' },
+                                t('application.state.' . $state)) ?>
+                            <div class="note"><?= e(fmt_time($d['checked_at'])) ?></div>
+                            <?= $runDetails($d['run_id']) ?>
                         </td>
-                        <td data-label="<?= e(t('application.verified')) ?>" title="<?= e($d['verified_run_id']) ?>">
+                        <td data-label="<?= e(t('application.verified')) ?>">
+                            <?php if ($verified && $state !== 'verified' && $d['run_id'] === $d['verified_run_id']): ?>
+                                <div><strong><?= e(t('application.historical')) ?></strong></div>
+                            <?php elseif ($attempt !== null): ?>
+                                <div><strong><?= e(t(match (true) {
+                                    !$verified => 'application.no_verification',
+                                    $d['verified_run_id'] === $attempt['run_id'] => 'application.same_attempt',
+                                    default => 'application.other_attempt',
+                                })) ?></strong></div>
+                            <?php endif ?>
                             <?= e(fmt_time($d['verified_at'])) ?>
-                            <?= $reportLink($d['verified_run_id']) ?>
+                            <?= $runDetails($d['verified_run_id']) ?>
                         </td>
                     </tr>
                 <?php endforeach ?>
                 </tbody>
             </table>
         </div>
+        <?php if (!empty($task['copy_issues'])): ?>
+            <p class="alert alert-warn"><?= e(t('application.check_again', ['n' => $task['copy_issues']])) ?></p>
+        <?php endif ?>
         <?php if (!$carbonio): ?><p class="note"><?= e(t('application.scope')) ?></p><?php endif ?>
+    <?php elseif ($attempt !== null): ?>
+        <p><?= e(t('application.no_verification')) ?></p>
     <?php endif ?>
 </section>

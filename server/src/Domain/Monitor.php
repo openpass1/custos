@@ -36,6 +36,18 @@ final class Monitor
         return max(self::MIN_FRESH_S, self::FRESH_INTERVALS * max(10, $this->settings->int('heartbeat_interval_s')));
     }
 
+    /** A start without a finish is historical evidence only. A matching fresh heartbeat proves liveness. */
+    public function runStatus(array $run, array $agent, int $now): string
+    {
+        if ($run['status'] !== 'running') {
+            return $run['status'];
+        }
+        $running = json_decode((string) ($agent['running'] ?? ''), true);
+        return isset($agent['last_heartbeat_at']) && Time::unix($agent['last_heartbeat_at']) >= $now - $this->freshSeconds()
+            && ($running['task_id'] ?? null) === $run['task_id'] && ($running['run_id'] ?? null) === $run['id']
+            ? 'running' : 'no_finish';
+    }
+
     public function graceSeconds(): int
     {
         return max(1, $this->settings->int('missed_grace_min')) * 60;
@@ -126,11 +138,8 @@ final class Monitor
         }
         // Reports can arrive out of order after an offline period. An older result must neither reopen
         // an error resolved by a later copy nor clear a more recent failure. Aborts do not count.
-        $latest = $this->db->value(
-            "SELECT id FROM runs WHERE agent_id = ? AND task_id = ? AND finished_at IS NOT NULL AND status <> 'aborted'
-             ORDER BY started_at DESC, finished_at DESC, received_at DESC, id DESC LIMIT 1",
-            [$run['agent_id'], $run['task_id']]
-        );
+        [, $result] = Tasks::latestAttemptAndResult($this->db, $run['agent_id'], $run['task_id']);
+        $latest = $result['id'] ?? null;
         if ($run['status'] === 'error' && $latest === $runId) {
             $this->openProblem($run['agent_id'], $run['task_id'], 'error', $now, runId: $run['id'], message: self::firstLine($run['error_message']));
             return;

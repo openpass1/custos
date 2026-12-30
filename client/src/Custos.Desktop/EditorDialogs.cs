@@ -240,6 +240,8 @@ internal sealed class DestinationDialog : FormDialog
     private readonly NumberItem _wormHours = new(L(Strings.DestinationWormLock), DefaultWormLockHours, 0, WormSettings.MaxLockHours, 160);
     private readonly RowItem _wormLockRow;
     private readonly InfoItem _key = new("key", string.Empty);
+    private readonly TextItem? _expectedKey;
+    private readonly NoteItem? _plainConnection;
     private readonly ButtonItem _forgetKey;
     private readonly NoteItem _unsupported = new(Strings.DestinationLater, Tone.Warning);
     private readonly ButtonItem _test;
@@ -250,7 +252,8 @@ internal sealed class DestinationDialog : FormDialog
     private bool _filling = true;
 
     /// <param name="title">The title when the dialog is used elsewhere than in the task editor (restore).</param>
-    public DestinationDialog(EditorContext context, TaskDestination destination, bool isNew, string? title = null)
+    /// <param name="forTemplate">Defer resource checks to the authorized preview and enter trust data independently.</param>
+    public DestinationDialog(EditorContext context, TaskDestination destination, bool isNew, string? title = null, bool forTemplate = false)
         : base(title ?? (isNew ? Strings.DestinationAddTitle : Strings.DestinationEditTitle), 720, sizable: true)
     {
         _context = context;
@@ -298,16 +301,29 @@ internal sealed class DestinationDialog : FormDialog
         Items.Add(_speedRow);
         Items.Add(_partRow);
         Items.Add(_cloudWarning);
-        Items.Add(_lockRow);
-        Items.Add(_lockMode);
-        Items.Add(_wormRow);
-        Items.Add(_wormLockRow);
-        Items.Add(_key);
-        Items.Add(_forgetKey);
-        Items.Add(_unsupported);
-        Items.Add(new NoteItem(CustosEdition.IsLinux ? DesktopStrings.LinuxPathVariables : Strings.PathVariablesNote));
-        Items.Add(_test);
-        Items.Add(_testResult);
+        if (forTemplate)
+        {
+            // The service only probes deletable storage. No separate destination test or first-use trust prompt.
+            _expectedKey = new TextItem(L(Strings.DestinationServerKey), destination.ServerFingerprint ?? string.Empty) { Mono = true };
+            _expectedKey.OnChange = () => _fingerprint = _expectedKey.Value.Length == 0 ? null : _expectedKey.Value;
+            Items.Add(_expectedKey);
+            _plainConnection = new NoteItem(DesktopStrings.TemplatePlainConnection, Tone.Warning);
+            Items.Add(_plainConnection);
+            Items.Add(new NoteItem(DesktopStrings.TemplateDestinationHelp));
+        }
+        else
+        {
+            Items.Add(_lockRow);
+            Items.Add(_lockMode);
+            Items.Add(_wormRow);
+            Items.Add(_wormLockRow);
+            Items.Add(_key);
+            Items.Add(_forgetKey);
+            Items.Add(_unsupported);
+            Items.Add(new NoteItem(CustosEdition.IsLinux ? DesktopStrings.LinuxPathVariables : Strings.PathVariablesNote));
+            Items.Add(_test);
+            Items.Add(_testResult);
+        }
 
         _usbLabel.Options = UsbLabels();
         if (CustosEdition.IsLinux)
@@ -419,7 +435,7 @@ internal sealed class DestinationDialog : FormDialog
             return false;
         }
 
-        if (destination.Kind == DestinationKinds.Sftp && destination.ServerFingerprint is null
+        if (_expectedKey is null && destination.Kind == DestinationKinds.Sftp && destination.ServerFingerprint is null
             && !await Dialogs.Ask(this, Strings.DestinationKeyAsk, Strings.Yes, Strings.No))
         {
             return false;
@@ -433,9 +449,21 @@ internal sealed class DestinationDialog : FormDialog
 
     private string Kind => _kind.Selected >= 0 && _kind.Selected < Kinds.Length ? Kinds[_kind.Selected] : _original.Kind;
 
-    /// <summary>A number field of the kind shown that holds no number in its range, in words.</summary>
+    /// <summary>Validate the server trust field and visible number ranges.</summary>
     private string? Invalid()
     {
+        if (_expectedKey is { IsVisible: true })
+        {
+            string? hex = _fingerprint?.Replace(":", string.Empty, StringComparison.Ordinal).Replace(" ", string.Empty, StringComparison.Ordinal);
+            bool valid = Kind == DestinationKinds.Sftp
+                ? Core.Remote.SshKeys.IsFingerprint(_fingerprint)
+                : hex is null || hex.Length == 64 && hex.All(char.IsAsciiHexDigit);
+            if (!valid)
+            {
+                _expectedKey.Error = _expectedKey.Help;
+                return _expectedKey.Help;
+            }
+        }
         foreach (var number in new NumberItem[] { _part, _lockDays, _wormDays, _wormHours })
         {
             if (Visible(number) && !number.IsValid)
@@ -603,6 +631,7 @@ internal sealed class DestinationDialog : FormDialog
         {
             _fingerprintOf = now;
             _fingerprint = null;
+            _expectedKey?.Text = string.Empty;
         }
 
         _testResult.Show(null);
@@ -613,6 +642,15 @@ internal sealed class DestinationDialog : FormDialog
     private void ShowKey()
     {
         string kind = Kind;
+        if (_expectedKey is not null && _plainConnection is not null)
+        {
+            _plainConnection.IsVisible = PlainConnection(kind, _host.Value, _endpoint.Value,
+                _original.Kind == DestinationKinds.WebDav ? _original.Port : null);
+            _expectedKey.IsVisible = !_plainConnection.IsVisible
+                && kind is DestinationKinds.Sftp or DestinationKinds.Ftps or DestinationKinds.WebDav or DestinationKinds.S3;
+            _expectedKey.Help = kind == DestinationKinds.Sftp ? DesktopStrings.TemplateSftpKey : DesktopStrings.TemplateTlsKey;
+            return;
+        }
         bool shown = _supported && (kind == DestinationKinds.Sftp || (_fingerprint is not null && !DestinationKinds.IsFileSystem(kind)));
         _key.IsVisible = shown;
         _forgetKey.IsVisible = shown && _fingerprint is not null;
@@ -620,9 +658,18 @@ internal sealed class DestinationDialog : FormDialog
         _key.Detail = _fingerprint ?? Strings.DestinationServerKeyNone;
     }
 
+    internal static bool PlainConnection(string kind, string? host, string? endpoint, int? port) => kind switch
+    {
+        DestinationKinds.Ftp => true,
+        DestinationKinds.S3 => endpoint?.StartsWith("http://", StringComparison.OrdinalIgnoreCase) == true,
+        DestinationKinds.WebDav => Core.Destinations.WebDavStore.TryServer(host, port, out var server, out _) && server.Scheme == "http",
+        _ => false,
+    };
+
     private async Task BrowseAsync()
     {
-        if (await PickFolderAsync(this, Strings.DestinationFolder.TrimEnd(':'), _path.Value) is { } path)
+        string? start = _expectedKey is not null && BackupEngine.IsNetworkPath(_path.Value) ? null : _path.Value;
+        if (await PickFolderAsync(this, Strings.DestinationFolder.TrimEnd(':'), start) is { } path)
         {
             _path.Text = path;
         }

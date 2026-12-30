@@ -77,6 +77,13 @@ internal sealed partial class AgentService
             return CommandOutcome.Failed(Messages.MonitorUpdateConsole);
         }
 
+#if CUSTOS_MAC
+        if (!CanUpdateMac())
+        {
+            return Failed(version, Messages.MacUpdateKeyUnavailable);
+        }
+#endif
+
         if (Interlocked.CompareExchange(ref _updateRunning, 1, 0) == 1)
         {
             return CommandOutcome.Failed(Messages.MonitorUpdateBusy);
@@ -232,19 +239,39 @@ internal sealed partial class AgentService
                 _sevenZipUpdating = blocksRestore = true;
             }
 
+#if CUSTOS_MAC
+            // A download or the current backup may have taken hours. Recheck before writing
+            // a pending update or launching Installer, which also guards manual installs.
+            if (!CanUpdateMac())
+            {
+                return new HandOverProblem(Messages.MacUpdateKeyUnavailable, BadPackage: false);
+            }
+#endif
             var pending = new PendingUpdate
             {
                 CommandId = commandId, FromVersion = info.Version, ToVersion = version,
                 StartedAt = DateTimeOffset.UtcNow, DesktopPackageWork = desktopWork,
             };
+#if CUSTOS_MAC
+            PrepareMacReceipt(pending, start);
+#endif
             pendingWritten = true;
             WritePendingUpdate(pending);
+#if !CUSTOS_MAC
             TryDeleteFile(UpdateResultFile);
+#endif
 
             ServiceLog.UpdateStarting(logger, version);
             Log(LogLineLevels.Warning, Messages.Format(Messages.MonitorUpdateInstalling, info.Version, version));
+#if CUSTOS_MAC
+            Process installer;
+#endif
             try
             {
+#if CUSTOS_MAC
+                // The watcher owns the process until the installer has exited or launchd stops us.
+                installer = Process.Start(start) ?? throw new InvalidOperationException("Process.Start returned null.");
+#else
                 using var process = Process.Start(start) ?? throw new InvalidOperationException("Process.Start returned null.");
 #if CUSTOS_LINUX
                 if (desktopWork is not null)
@@ -254,6 +281,7 @@ internal sealed partial class AgentService
                         return new HandOverProblem(failure, BadPackage: false);
                     }
                 }
+#endif
 #endif
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
@@ -269,7 +297,11 @@ internal sealed partial class AgentService
                 return null;
             }
 #endif
+#if CUSTOS_MAC
+            WatchMacUpdate(pending, installer);
+#else
             WatchUpdate(version);
+#endif
             return null;
         }
         finally
@@ -299,7 +331,7 @@ internal sealed partial class AgentService
     private static void WritePendingUpdate(PendingUpdate pending)
     {
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(pending, MonitorJsonContext.Default.PendingUpdate);
-        if (pending.DesktopPackageWork is null)
+        if (pending.DesktopPackageWork is null && pending.MacInstallId is null)
         {
             File.WriteAllBytes(UpdatePendingFile, json);
             return;
@@ -358,6 +390,7 @@ internal sealed partial class AgentService
     }
 #endif
 
+#if !CUSTOS_MAC
     /// <summary>The updater stops this service within seconds; if it never does, the runs go on and the server hears why.</summary>
     private void WatchUpdate(string version)
     {
@@ -380,10 +413,11 @@ internal sealed partial class AgentService
             ServiceLog.UpdateRejected(logger, version, reason);
         }, CancellationToken.None);
     }
+#endif
 
     /// <summary>
     /// After a restart: the result of an update handed to Custos.Updater goes to the server, events 4000 or 4001 to the
-    /// Windows log. The version running now is the truth.
+    /// Windows log. Native installers may still be finishing when the service restarts.
     /// </summary>
     private void FinishPendingUpdate(string? failure = null)
     {
@@ -411,6 +445,12 @@ internal sealed partial class AgentService
         if (pending?.DesktopPackageWork is not null)
         {
             ResumeDesktopUpdate(pending);
+            return;
+        }
+#elif CUSTOS_MAC
+        if (pending is not null)
+        {
+            ResumeMacUpdate(pending);
             return;
         }
 #endif

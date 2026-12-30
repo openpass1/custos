@@ -76,6 +76,28 @@ final class AgentApiTest extends TestCase
         $this->assertSame(0, (int) $this->app->db()->value('SELECT COUNT(*) FROM agents'));
     }
 
+    public function testSigningKeyLossLeavesTheCommandQueuedForTheNextSignedHeartbeat(): void
+    {
+        $agent = $this->approved(1);
+        $command = $this->app->commands()->queue($agent->agentId, 'inventory.refresh', [], null);
+        $key = $this->app->config->keysDir() . '/server.key';
+        $client = new AgentClient('http://custos.test', TestEnv::agentKey(1), $agent->agentId,
+            $agent->serverPublicKey, TestEnv::transport(new App($this->app->config)));
+        $status = fn() => $this->app->db()->value('SELECT status FROM commands WHERE id = ?', [$command]);
+        rename($key, $key . '.bak');
+        try {
+            $reply = $client->call('POST', 'agent/heartbeat', $this->heartbeat());
+            $this->assertSame(503, $reply->status);
+            $this->assertSame('queued', $status());
+        } finally {
+            rename($key . '.bak', $key);
+        }
+        $reply = $client->call('POST', 'agent/heartbeat', $this->heartbeat());
+        $this->assertOk($reply);
+        $this->assertSame([$command], array_column($reply->data()['commands'], 'id'));
+        $this->assertSame('delivered', $status());
+    }
+
     public function testPendingAgentMaySendOnlyHeartbeats(): void
     {
         $client = $this->registered(1);
@@ -274,6 +296,81 @@ final class AgentApiTest extends TestCase
         $this->assertNull($agents->find($agentId)['application_checks']);
     }
 
+    public function testApplicationAttemptIsScopedAndDoesNotChangeMonitoringOrPermissions(): void
+    {
+        $client = $this->approved(1);
+        $agentId = $client->agentId;
+        $taskId = Crypto::uuid4();
+        $plan = str_repeat('D7', 32);
+        $task = ['application' => ['kind' => 'wordpress', 'version' => 1, 'plan_id' => $plan],
+            'schedule' => ['type' => 'manual']] + $this->task($taskId, 1);
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(1, [$task])));
+        $report = ['task_id' => $taskId, 'task_revision' => 1, 'plan_id' => $plan, 'remote' => false, 'readiness' => 'ready',
+            'destinations' => [['destination_id' => Crypto::uuid4(), 'state' => 'unknown']]];
+        $beat = fn(array $change = [], array $fields = []) => $client->call('POST', 'agent/heartbeat', $this->heartbeat(
+            $fields + ['edition' => 'linux', 'application_version' => 1, 'application_checks' => [$change + $report]]));
+        $current = fn(?int $now = null) => $this->app->board($agentId, $now)->task($agentId, $taskId);
+        $attempt = ['run_id' => Crypto::uuid4(), 'started_at' => '2026-10-12T08:03:04.1234567+03:00', 'status' => 'aborted'];
+        $normalized = ['started_at' => '2026-10-12 05:03:04'] + $attempt;
+        $running = ['last_attempt' => ['status' => 'running'] + $attempt];
+        $live = ['state' => 'running', 'running' => ['task_id' => $taskId, 'run_id' => $attempt['run_id']]];
+        $this->assertOk($beat($running, $live));
+        $this->assertSame('running', $current()['application_check']['last_attempt']['status']);
+        $expired = $current(time() + $this->app->monitor()->freshSeconds() + 1);
+        $this->assertArrayNotHasKey('last_attempt', $expired['application_check']);
+        $this->assertOk($beat($running));
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        foreach (['success', 'warning', 'error', 'aborted'] as $status) {
+            $this->assertOk($beat(['last_attempt' => ['status' => $status, 'path' => 'PRIVATE_MARKER', 'remote' => true] + $attempt]));
+            $this->assertEquals(['status' => $status] + $normalized, $current()['application_check']['last_attempt']);
+            $this->assertSame(match ($status) {
+                'success' => 'never', 'aborted' => 'warning', default => $status,
+            }, $current()['status']);
+        }
+        $agent = $this->app->agents()->find($agentId);
+        $this->assertStringNotContainsString('PRIVATE_MARKER', $agent['application_checks']);
+        $this->assertNull(ApplicationTasks::payload($agent, $current(), 'task.run'));
+        $this->assertSame('warning', $current()['status']);
+        $summary = $this->app->board(forPanel: false)->task($agentId, $taskId);
+        $this->assertSame('warning', $summary['status']);
+        $this->assertSame('aborted', $summary['last_attempt_status']);
+        $this->assertFalse($summary['last_attempt_reported']);
+        $this->assertArrayNotHasKey('application_check', $summary);
+        $this->assertNull($current()['last_run_id']);
+        $this->assertNull($current()['last_success_at']);
+        foreach (['oops', [], ['run_id' => 'bad'] + $attempt, ['run_id' => '00000000-0000-0000-0000-000000000000'] + $attempt,
+                  ['started_at' => '2026-02-31T12:00:00Z'] + $attempt, ['status' => 'verified'] + $attempt,
+                  ['status' => null] + $attempt] as $bad) {
+            $this->assertSame(400, $beat(['last_attempt' => $bad])->status);
+            $this->assertSame($agent['application_checks'], $this->app->agents()->find($agentId)['application_checks']);
+        }
+        foreach ([['task_revision' => 2], ['plan_id' => str_repeat('F', 64)]] as $change) {
+            $this->assertOk($beat($change + ['last_attempt' => $attempt]));
+            $this->assertNull($current()['application_check']);
+            $this->assertSame('never', $current()['status']);
+        }
+        foreach ([[], ['last_attempt' => null]] as $legacy) {
+            $this->assertOk($beat(['last_attempt' => $attempt]));
+            $this->assertOk($beat($legacy));
+            $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+            $this->assertSame('never', $current()['status']);
+        }
+
+        // The retry can first appear in the live heartbeat, a start report or a finish report.
+        $retry = ['trigger' => 'manual', 'scheduled_for' => null] + $this->runStart(Crypto::uuid4(), $taskId);
+        $this->assertOk($beat(['last_attempt' => $attempt], ['state' => 'running', 'running' => $retry]));
+        $this->assertSame('running', $current()['status']);
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        $this->assertOk($beat(['last_attempt' => $attempt]));
+        $this->assertOk($client->call('POST', 'agent/runs/start', $retry));
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        $this->assertOk($client->call('POST', 'agent/runs/finish', $retry + ['finished_at' => '2026-10-12T21:00:03Z', 'status' => 'error']));
+        $this->assertArrayNotHasKey('last_attempt', $current()['application_check']);
+        $this->assertOk($beat(['last_attempt' => ['started_at' => '2026-10-13T08:00:00Z'] + $attempt]));
+        $this->assertSame('aborted', $current()['application_check']['last_attempt']['status']);
+        $this->assertSame('error', $current()['status']);
+    }
+
     public function testCarbonioIsManualAndLocalEvenWhenTheAgentIncorrectlyAllowsRemoteCommands(): void
     {
         $this->checkLocalProfile(['kind' => 'carbonio', 'version' => 1], true);
@@ -318,7 +415,13 @@ final class AgentApiTest extends TestCase
         $this->assertSame(2, $answer['profile_version']);
         $this->assertFalse($answer['want_config']);
         $queued = [];
-        foreach (['task.stop', 'task.pause', 'task.resume', 'task.run'] as $kind) {
+        try {
+            $commands->queue($agentId, 'task.run', ['task_id' => $taskId], null);
+            $this->fail('A task missing from the snapshot cannot be started.');
+        } catch (\DomainException $e) {
+            $this->assertSame('commands.error.task_changed', $e->getMessage());
+        }
+        foreach (['task.stop', 'task.pause', 'task.resume'] as $kind) {
             $queued[] = $commands->queue($agentId, $kind, ['task_id' => $taskId], null);
         }
         $older = ['revision' => 2] + $task;
@@ -655,6 +758,61 @@ final class AgentApiTest extends TestCase
         $this->assertSame([['revision' => 2, 'overwritten' => 1], ['revision' => 4, 'overwritten' => 0]], $versions);
     }
 
+    public function testTaskControlsRequireTheSameTaskRevisionWhenQueuedAndDelivered(): void
+    {
+        $client = $this->approved(1);
+        $agent = $client->agentId;
+        $commands = $this->app->commands();
+        $id = Crypto::uuid4();
+        $target = ['task_id' => $id];
+        $heartbeat = fn(int $revision) => $client->call('POST', 'agent/heartbeat', $this->heartbeat(['config_revision' => $revision]))->data();
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(7, [$this->task($id, 3)])));
+        $kinds = ['task.run', 'task.enable', 'task.disable', 'task.delete'];
+        $stale = [];
+        foreach ($kinds as $kind) {
+            $stale[] = $command = $commands->queue($agent, $kind, $target, null);
+            $this->assertSame($command, $commands->queue($agent, $kind, $target + ['base_revision' => 3], null));
+            $this->assertSame(3, json_decode($commands->find($command)['payload'], true)['base_revision']);
+        }
+        // An update on the machine with the same task id. Withhold the controls even from older agents.
+        $this->assertSame([], $heartbeat(8)['commands']);
+        $this->assertSame('queued', $commands->find($stale[0])['status']);
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(8, [['enabled' => false] + $this->task($id, 4)])));
+        foreach ([3, '4', null, true, 0] as $base) {
+            try {
+                $commands->queue($agent, 'task.run', $target + ['base_revision' => $base], null);
+                $this->fail('Stale or malformed revision accepted');
+            } catch (\DomainException $e) {
+                $this->assertSame('commands.error.task_changed', $e->getMessage());
+            }
+        }
+        // Simulate commands stored by an older Panel and one with an invalid revision type.
+        foreach ([$target, $target + ['base_revision' => '4']] as $payload) {
+            $stale[] = $legacy = $commands->create($agent, 'task.run', $target, 60);
+            $this->app->db()->exec('UPDATE commands SET payload = ? WHERE id = ?', [json_encode($payload), $legacy]);
+        }
+        $current = [];
+        foreach ($kinds as $kind) {
+            $current[] = $commands->queue($agent, $kind, $target, null);
+        }
+        $delivered = $heartbeat(8)['commands'];
+        $this->assertEqualsCanonicalizing($current, array_column($delivered, 'id'));
+        foreach ($delivered as $command) {
+            $this->assertSame($target + ['base_revision' => 4], $command['payload']);
+        }
+        foreach ($stale as $command) {
+            $this->assertSame('cancelled', $commands->find($command)['status']);
+        }
+        $edit = $commands->queue($agent, 'task.upsert', ['task' => $this->task($id, 4), 'base_revision' => 4], null);
+        $delete = $commands->queue($agent, 'task.delete', $target, null);
+        $stop = $commands->queue($agent, 'task.stop', $target, null);
+        $this->assertSame([$stop], array_column($heartbeat(9)['commands'], 'id'), 'stop does not depend on configuration');
+        $this->assertOk($client->call('POST', 'agent/config', $this->snapshot(9, [])));
+        $this->assertSame([], $heartbeat(9)['commands']);
+        $this->assertSame('cancelled', $commands->find($delete)['status']);
+        $this->assertSame('cancelled', $commands->find($edit)['status']);
+    }
+
     public function testCommandsAreDeliveredOnceWithoutKeepingSecrets(): void
     {
         $client = $this->approved(1);
@@ -665,7 +823,7 @@ final class AgentApiTest extends TestCase
             'base_revision' => 0,
             'secrets' => [$credentialId => ['kind' => 'windows', 'user' => 'svc-backup', 'domain' => '.', 'secret_enc' => Crypto::encryptSecret('s3cret', $publicKey)]],
         ], 3600);
-        $this->app->commands()->create($client->agentId, 'task.run', ['task_id' => Crypto::uuid4()], -10);
+        $this->app->commands()->create($client->agentId, 'inventory.refresh', [], -10);
 
         $commands = $client->call('POST', 'agent/heartbeat', $this->heartbeat())->data()['commands'];
         $this->assertCount(1, $commands, 'expired commands are not delivered');
@@ -804,6 +962,39 @@ final class AgentApiTest extends TestCase
         $this->assertSame([403, 'disabled'], [
             ($r = $client->call('POST', 'agent/runs/start', $this->runStart(Crypto::uuid4(), Crypto::uuid4())))->status, $r->error(),
         ]);
+    }
+
+    public function testReplacementMustConfirmTheWholeTaskBeforeReceivingControlsOrEdits(): void
+    {
+        $old = $this->approved(1);
+        $commands = $this->app->commands();
+        $same = $this->task(Crypto::uuid4(), 1);
+        $changed = $this->task(Crypto::uuid4(), 1) + ['sources' => [['kind' => 'folder', 'path' => '01']]];
+        $missing = $this->task(Crypto::uuid4(), 1);
+        $secret = $this->task(Crypto::uuid4(), 1);
+        $this->assertOk($old->call('POST', 'agent/config', $this->snapshot(1, [$same, $changed, $missing, $secret])));
+        $edit = fn(array $task, array $secrets = []) => $commands->queue($old->agentId, 'task.upsert',
+            ['task' => ['name' => 'Queued edit'] + $task, 'base_revision' => $task['revision'], 'secrets' => $secrets], null);
+        $expected = [$commands->queue($old->agentId, 'task.run', ['task_id' => $same['id']], null), $edit($same)];
+        $invalid = [$edit($changed), $edit($missing)];
+        foreach (['task.run', 'task.enable', 'task.disable', 'task.delete'] as $kind) {
+            $invalid[] = $commands->queue($old->agentId, $kind, ['task_id' => $changed['id']], null);
+        }
+        $create = $edit($this->task(Crypto::uuid4(), 0));
+        $password = $edit($secret, [Crypto::uuid4() => ['secret_enc' => 'OLD-KEY']]);
+        $new = $this->registered(2);
+        $this->app->agents()->replace($new->agentId);
+        $beat = fn() => $new->call('POST', 'agent/heartbeat', $this->heartbeat())->data();
+        $this->assertSame([], $beat()['commands']);
+        $this->assertSame('cancelled', $commands->find($create)['status']);
+        $this->assertSame('cancelled', $commands->find($password)['status']);
+        $this->assertStringNotContainsString('OLD-KEY', $commands->find($password)['payload']);
+        $changed['sources'][0]['path'] = '1';
+        $this->assertOk($new->call('POST', 'agent/config', $this->snapshot(1, [array_reverse($same), $changed, $secret])));
+        $this->assertEqualsCanonicalizing($expected, array_column($beat()['commands'], 'id'));
+        foreach ($invalid as $command) {
+            $this->assertSame('cancelled', $commands->find($command)['status']);
+        }
     }
 
     public function testReplacingAReinstalledMachineKeepsItsHistory(): void

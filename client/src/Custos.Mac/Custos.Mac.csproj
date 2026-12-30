@@ -46,11 +46,13 @@
   <!-- The interface: the texts and the connection to the service of Custos.exe. -->
   <ItemGroup>
     <Compile Include="..\Custos.Gui\Strings.cs" Link="Gui\Shared\Strings.cs" />
+    <Compile Include="..\Custos.Gui\TransferReview.cs" Link="Gui\Shared\TransferReview.cs" />
     <Compile Include="..\Custos.Gui\Strings.g.cs" Link="Gui\Shared\Strings.g.cs" />
     <Compile Include="..\Custos.Gui\FilterText.cs" Link="Gui\Shared\FilterText.cs" />
     <Compile Include="..\Custos.Gui\ServiceMonitor.cs" Link="Gui\Shared\ServiceMonitor.cs" />
     <Compile Include="..\Custos.Gui\MonitorStatus.cs" Link="Gui\Shared\MonitorStatus.cs" />
     <Compile Include="..\Custos.Desktop\PathCheckCard.cs" Link="Gui\Shared\PathCheckCard.cs" />
+    <Compile Include="..\Custos.Desktop\TaskPreviewDialog.cs" Link="Gui\Shared\TaskPreviewDialog.cs" />
     <Compile Include="..\Custos.Gui\UiState.cs" Link="Gui\Shared\UiState.cs" />
     <EmbeddedResource Include="..\Custos.Gui\Resources\Strings.resx" Link="Gui\Shared\Strings.resx" LogicalName="Custos.Gui.Resources.Strings.resources" />
     <EmbeddedResource Include="..\Custos.Gui\Resources\Strings.ru.resx" Link="Gui\Shared\Strings.ru.resx" LogicalName="Custos.Gui.Resources.Strings.ru.resources" WithCulture="true" Culture="ru" />
@@ -64,7 +66,7 @@
   <ItemGroup>
     <Compile Include="..\Custos.Desktop\DbDialogs.cs" Link="Gui\Shared\DbDialogs.cs" />
     <Compile Include="..\Custos.Desktop\SnapshotScopeForm.cs" Link="Gui\Shared\SnapshotScopeForm.cs" />
-    <Compile Include="..\Custos.Desktop\Form.cs;..\Custos.Desktop\FormDialog.cs;..\Custos.Desktop\SnapshotSourceDialog.cs;..\Custos.Desktop\SnapshotDecisionDialog.cs;..\Custos.Desktop\DesktopStrings.cs;..\Custos.Desktop\DesktopStrings.g.cs" Link="Gui\Shared\%(Filename)%(Extension)" />
+    <Compile Include="..\Custos.Desktop\Form.cs;..\Custos.Desktop\FormDialog.cs;..\Custos.Desktop\SnapshotSourceDialog.cs;..\Custos.Desktop\TaskTransferDialog.cs;..\Custos.Desktop\SnapshotDecisionDialog.cs;..\Custos.Desktop\DesktopStrings.cs;..\Custos.Desktop\DesktopStrings.g.cs" Link="Gui\Shared\%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\Custos.Desktop\Resources\DesktopStrings.resx" Link="Gui\Shared\DesktopStrings.resx" LogicalName="Custos.Desktop.Resources.DesktopStrings.resources" />
     <EmbeddedResource Include="..\Custos.Desktop\Resources\DesktopStrings.ru.resx" Link="Gui\Shared\DesktopStrings.ru.resx" LogicalName="Custos.Desktop.Resources.DesktopStrings.ru.resources" WithCulture="true" Culture="ru" />
   </ItemGroup>

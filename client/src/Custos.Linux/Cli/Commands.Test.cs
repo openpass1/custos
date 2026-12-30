@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using Custos.Core;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -17,7 +18,12 @@ internal static partial class Commands
         }
 
         bool statusOnly = args is ["--status", ..];
-        string name = string.Join(' ', statusOnly ? args[1..] : args).Trim();
+        if (statusOnly)
+        {
+            args = args[1..];
+        }
+        bool preview = args is ["--preview", ..];
+        string name = string.Join(' ', preview ? args[1..] : args).Trim();
         if (name.Length == 0)
         {
             return Fail(LinuxStrings.CliTestHelp);
@@ -33,6 +39,10 @@ internal static partial class Commands
         }
 
         await using var session = await Session.OpenAsync(statusOnly ? null : OnEvent).ConfigureAwait(false);
+        if (preview && !session.Hello.IsAdmin)
+        {
+            return Fail(LinuxStrings.CliForbidden);
+        }
         var snapshot = await session.SnapshotAsync().ConfigureAwait(false);
         var task = FindTask(snapshot, name);
 
@@ -60,7 +70,7 @@ internal static partial class Commands
                 snapshot = await session.SnapshotAsync(interrupt.Token).ConfigureAwait(false);
             }
 
-            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliTestTask, task.Name));
+            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliTestTask, Terminal(task.Name)));
             string? lastMessage = null;
             while (true)
             {
@@ -72,7 +82,31 @@ internal static partial class Commands
                 var volume = snapshot.States.FirstOrDefault(s => s.TaskId == task.Id)?.SourceVolume;
                 if (volume is { Queued: false, Checking: false, PathCheck: { } check })
                 {
-                    return ShowPathCheck(task, check);
+                    TaskPreviewResult? details = null;
+                    if (preview)
+                    {
+                        if (check.Preview is not { } summary)
+                        {
+                            return Fail(Messages.SelectionExpired);
+                        }
+                        var request = new TaskPreviewRequest(task.Id, task.Revision, summary.Id);
+                        details = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.TaskPreview, request,
+                            IpcJsonContext.Default.TaskPreviewRequest, IpcJsonContext.Default.TaskPreviewResult, cancellationToken: interrupt.Token)).ConfigureAwait(false);
+                    }
+                    int result = ShowPathCheck(task, check);
+                    if (details is not null)
+                    {
+                        Console.WriteLine(details.Text);
+                        if (task.Id.Length == 36 && Guid.TryParseExact(task.Id, "D", out var id) && id != Guid.Empty)
+                        {
+                            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliTestRestore, id));
+                        }
+                    }
+                    else if (BackupForecast.MixedCaptureWarning(task) is { } warning)
+                    {
+                        Console.WriteLine(warning);
+                    }
+                    return result;
                 }
 
                 string message = volume switch
@@ -136,7 +170,7 @@ internal static partial class Commands
 
         foreach (string destination in check.Destinations)
         {
-            Console.WriteLine("  " + destination);
+            Console.WriteLine("  " + Terminal(destination));
         }
 
         if (check.ReportPath is { Length: > 0 } path)

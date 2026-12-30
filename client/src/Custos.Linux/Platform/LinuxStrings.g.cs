@@ -215,6 +215,9 @@ static partial class LinuxStrings
     /// <summary>Full report: {0}</summary>
     public static string CliTestReport => Get(nameof(CliTestReport));
 
+    /// <summary>After the first backup, list the available dates as an administrator.</summary>
+    public static string CliTestRestore => Get(nameof(CliTestRestore));
+
     /// <summary>Queued.</summary>
     public static string CliQueued => Get(nameof(CliQueued));
 
@@ -290,7 +293,7 @@ static partial class LinuxStrings
     /// <summary>sudo custos disconnect</summary>
     public static string CliDisconnectHelp => Get(nameof(CliDisconnectHelp));
 
-    /// <summary>The Control Panel connection or settings changed while you were entering the password. Check the connection...</summary>
+    /// <summary>The Control Panel connection or settings changed. Check the current connection and permissions before tryin...</summary>
     public static string CliPanelChanged => Get(nameof(CliPanelChanged));
 
     /// <summary>Disconnected from the Control Panel.</summary>
@@ -1016,6 +1019,18 @@ static partial class LinuxStrings
     /// <summary>No saved application presets.</summary>
     public static string AppPresetEmpty => Get(nameof(AppPresetEmpty));
 
+    /// <summary>custos application receipt TASK --set RUN_ID --destination DEST_ID</summary>
+    public static string AppReceiptHelp => Get(nameof(AppReceiptHelp));
+
+    /// <summary>No local receipt is available for this application, run and destination.</summary>
+    public static string AppReceiptMissing => Get(nameof(AppReceiptMissing));
+
+    /// <summary>Cannot preserve the previous receipt in local history. Check the agent database and retry.</summary>
+    public static string AppReceiptImportFailed => Get(nameof(AppReceiptImportFailed));
+
+    /// <summary>For a logical application backup, use --from FOLDER --set RUN_ID --to EMPTY_FOLDER --manifest-sha256 HEX. U...</summary>
+    public static string CliRestoreReceipt => Get(nameof(CliRestoreReceipt));
+
     /// <summary>custos application plan --profile ID [--root PATH] --name NAME (--from TASK | --to PATH) [--replace APP_TAS...</summary>
     public static string AppTaskHelp => Get(nameof(AppTaskHelp));
 
@@ -1069,6 +1084,21 @@ static partial class LinuxStrings
 
     /// <summary>Readiness unknown</summary>
     public static string AppTaskUnknown => Get(nameof(AppTaskUnknown));
+
+    /// <summary>Last backup attempt</summary>
+    public static string AppTaskLastAttempt => Get(nameof(AppTaskLastAttempt));
+
+    /// <summary>Checked at {0}</summary>
+    public static string AppTaskCheckTime => Get(nameof(AppTaskCheckTime));
+
+    /// <summary>The backup was interrupted. Check the verified run ID at each destination before restoring.</summary>
+    public static string AppTaskInterrupted => Get(nameof(AppTaskInterrupted));
+
+    /// <summary>The last verified set belongs to a different run.</summary>
+    public static string AppTaskDifferentRun => Get(nameof(AppTaskDifferentRun));
+
+    /// <summary>No verified set recorded</summary>
+    public static string AppTaskNoVerifiedSet => Get(nameof(AppTaskNoVerifiedSet));
 
     /// <summary>No recorded backup attempt</summary>
     public static string AppTaskNoRun => Get(nameof(AppTaskNoRun));

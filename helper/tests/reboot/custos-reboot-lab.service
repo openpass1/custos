@@ -2,11 +2,16 @@
 Description=CUSTOS Helper disposable reboot test
 ConditionKernelCommandLine=custos.rebootlab=1
 After=local-fs.target systemd-udev-trigger.service lvm2-monitor.service
+# On a slow second boot the timer can fire before we have read the orphan UUID.
+# Hold only the recovery service until this lab has finished its preflight.
+Before=custos-helper-recover.service
 
 [Service]
-Type=oneshot
+Type=notify
+NotifyAccess=all
 ExecStart=/usr/local/libexec/custos-reboot-lab
 TimeoutStartSec=10min
+RuntimeMaxSec=20min
 StandardOutput=null
 StandardError=null
 

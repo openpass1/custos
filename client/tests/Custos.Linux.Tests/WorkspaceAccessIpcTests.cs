@@ -64,12 +64,122 @@ public sealed class WorkspaceAccessIpcTests
         Assert.Equal(panel.Code, store.GetCode());
     }
 
+    [Theory]
+    [InlineData(FakeMonitorServer.Url)]
+    [InlineData("https://new.example")]
+    public void Recheck_the_binding_after_protecting_the_code_before_changing_either_file_or_the_outbox(string url)
+    {
+        string folder = TestPlace.NewFolder("pending-switch");
+        var protector = new InterruptibleProtector();
+        var config = new ConfigStore(folder, protector);
+        config.Load();
+        config.SaveSettings(new AgentSettings { AllowRemoteEdit = true });
+        var store = new LinkStore(folder, protector);
+        Assert.True(store.Load());
+        using var panel = new FakeMonitorServer();
+        using var client = new MonitorClient(panel);
+        var database = new AgentDatabase(Path.Combine(folder, "agent.db"));
+        var host = new FakeMonitorHost();
+        using var link = new ServerLink(store, database, host, client);
+        link.Connect(config, FakeMonitorServer.Url, panel.Code);
+        link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        string Stamp() => Assert.IsType<string>(link.Describe(config.ConfigRevision).BindingStamp);
+        string before = Stamp();
+        string agentId = Guid.NewGuid().ToString();
+        protector.OnProtect = () => store.Update(state => state.AgentId = agentId);
+        Assert.False(link.TryConnect(config, url, "replacement", null, null, before));
+        string registered = Stamp();
+        Assert.NotEqual(before, registered);
+        Assert.False(link.TryReset(config, before));
+        Assert.Equal(registered, Stamp());
+        config.Load();
+        Assert.True(store.Load(expectBinding: true));
+        Assert.Equal(FakeMonitorServer.Url, config.GetSettings().ServerUrl);
+        Assert.Equal(agentId, store.Get().AgentId);
+        Assert.Equal(panel.Code, store.GetCode());
+        Assert.Equal(1, database.CountReports());
+        protector.OnProtect = null;
+        Assert.True(link.TryConnect(config, url, "replacement", null, null, registered));
+        host.ServerUrl = url;
+        Assert.Equal(url, config.GetSettings().ServerUrl);
+        Assert.Equal("replacement", store.GetCode());
+        Assert.Equal(url == FakeMonitorServer.Url ? 1 : 0, database.CountReports());
+        Assert.False(link.TryReset(config, registered));
+        Assert.True(link.TryReset(config, Stamp()));
+        Assert.Null(config.GetSettings().ServerUrl);
+        Assert.Null(store.GetCode());
+        Assert.Equal(0, database.CountReports());
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(FakeMonitorServer.Url)]
+    [InlineData("https://new.example")]
+    public async Task A_binding_change_waiting_for_a_task_save_leaves_the_link_readable(string? url)
+    {
+        string folder = TestPlace.NewFolder("binding-lock-order");
+        var protector = new InterruptibleProtector();
+        var config = new ConfigStore(folder, protector);
+        config.Load();
+        config.SaveSettings(new AgentSettings { AllowRemoteEdit = true });
+        var store = new LinkStore(folder, protector);
+        Assert.True(store.Load());
+        using var panel = new FakeMonitorServer();
+        using var client = new MonitorClient(panel);
+        var database = new AgentDatabase(Path.Combine(folder, "agent.db"));
+        using var link = new ServerLink(store, database, new FakeMonitorHost(), client);
+        link.Connect(config, FakeMonitorServer.Url, panel.Code);
+        string stamp = Assert.IsType<string>(link.Describe(config.ConfigRevision).BindingStamp);
+
+        var token = TestContext.Current.CancellationToken;
+        var limit = TimeSpan.FromSeconds(10);
+        using var ready = new ManualResetEventSlim();
+        using var resume = new ManualResetEventSlim();
+        Thread? writer = null;
+        void BeforeBinding()
+        {
+            ready.Set();
+            Assert.True(resume.Wait(limit, token));
+            Volatile.Write(ref writer, Thread.CurrentThread);
+        }
+
+        // Connect must get past its initial settings read before the task save takes the lock.
+        protector.OnProtect = BeforeBinding;
+        // Use dedicated threads so a busy test worker pool cannot stall the reader behind the writer.
+        var change = Task.Factory.StartNew(() =>
+        {
+            if (url is not null)
+            {
+                return link.TryConnect(config, url, "replacement", null, null, stamp);
+            }
+            BeforeBinding();
+            return link.TryReset(config, stamp);
+        }, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Assert.True(ready.Wait(limit, token));
+        Task<string?> read;
+        bool readable;
+        using (config.EnterBindingChange())
+        {
+            resume.Set();
+            Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref writer) is { } thread
+                && (thread.ThreadState & ThreadState.WaitSleepJoin) != 0, limit));
+            // Helper and database saves read the link while holding the configuration lock.
+            // A separate reader lets us release that lock even if the order regresses.
+            read = Task.Factory.StartNew(store.GetCode, token, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+            readable = SpinWait.SpinUntil(() => read.IsCompleted, limit);
+            config.SaveSettings(config.GetSettings());
+        }
+        Assert.False(await change.WaitAsync(limit, token));
+        Assert.True(readable);
+        Assert.Equal(panel.Code, await read.WaitAsync(limit, token));
+    }
+
     [Fact]
     public Task Only_a_local_administrator_can_replace_or_revoke_the_grant_seen_in_the_dialog() =>
         WithAgentAsync(Environment.GetEnvironmentVariable("CUSTOS_WORKSPACE_ACCESS_LAB"), ExerciseAsync);
 
     internal static async Task WithAgentAsync(string? role,
-        Func<ServiceClient, FakeMonitorServer, bool, CancellationToken, Task> exercise)
+        Func<ServiceClient, FakeMonitorServer, bool, CancellationToken, Task> exercise, string? serviceVersion = null)
     {
         Assert.SkipUnless(role is "1" or "user", "Requires its own Linux service and socket.");
         Assert.False(TestPlace.Installed);
@@ -90,7 +200,7 @@ public sealed class WorkspaceAccessIpcTests
         var token = limit.Token;
         using var panel = new FakeMonitorServer { Status = "approved" };
         using var monitor = new MonitorClient(panel);
-        var info = new ServiceInfo(RunMode.Console);
+        var info = new ServiceInfo(RunMode.Console) { Version = serviceVersion ?? CustosInfo.Version };
         var events = new AgentEvents();
         using var agent = new AgentService(info, events, NullLogger<AgentService>.Instance) { TestMonitorClient = monitor };
         using var pipe = new PipeServer(info, agent, events, NullLogger<PipeServer>.Instance);
@@ -104,6 +214,7 @@ public sealed class WorkspaceAccessIpcTests
                 new HelloRequest { Protocol = PipeProtocol.Version, ClientVersion = CustosInfo.Version },
                 IpcJsonContext.Default.HelloRequest, IpcJsonContext.Default.HelloResult, token);
             Assert.Equal(role == "1", hello.IsAdmin);
+            Assert.Equal(info.Version, hello.ServiceVersion);
             await exercise(client, panel, hello.IsAdmin, token);
             if (hello.IsAdmin)
             {
@@ -231,6 +342,17 @@ public sealed class WorkspaceAccessIpcTests
         Assert.NotEqual(staleOff.ExpectedWorkspaceChangeStamp, replaced.WorkspaceChangeStamp);
         await Reject(staleChange, PipeProtocol.Errors.Conflict);
         await Reject(staleOff, PipeProtocol.Errors.Conflict);
+        // No password prompt or second snapshot. Deliver a delayed command directly to the service.
+        var reconnect = Plain();
+        reconnect.ExpectedBindingStamp = staleChange.ExpectedWorkspaceChangeStamp;
+        await Reject(reconnect, PipeProtocol.Errors.Conflict);
+        reconnect.ServerUrl = "https://other.invalid";
+        await Reject(reconnect, PipeProtocol.Errors.Conflict);
+        var reset = new ServerResetRequest { ExpectedBindingStamp = staleChange.ExpectedWorkspaceChangeStamp };
+        var conflict = await Assert.ThrowsAsync<ServiceRequestException>(() => client.RequestAsync(PipeProtocol.Methods.ServerReset,
+            reset, json.ServerResetRequest, json.OkResult, token));
+        Assert.Equal(PipeProtocol.Errors.Conflict, conflict.Code);
+        Assert.Equal(replaced.WorkspaceChangeStamp, (await Snapshot()).Server.BindingStamp);
         Assert.Equal(second, Assert.Single(Binding()!.Workspace!.Roots).Path);
 
         var differentPanel = await Change(first);
@@ -297,6 +419,10 @@ public sealed class WorkspaceAccessIpcTests
         Assert.False(revoked.WorkspaceApplicationGranted || revoked.WorkspaceSftpGranted || revoked.WorkspaceCloudGranted);
         CheckRelease(announced: true);
         Assert.Single(panel.To("agent/register"));
+        // Preserve the wire format used by pre-2.0.1 interfaces.
+        Assert.True((await client.RequestAsync(PipeProtocol.Methods.ServerReset, EmptyRequest.Instance,
+            json.EmptyRequest, json.OkResult, token)).Ok);
+        Assert.Null((await Snapshot()).Server.ServerUrl);
     }
 
     private static LinkState? Binding()

@@ -21,6 +21,9 @@
 | [F2](../client/tests/Custos.Core.Tests/FileFilterTests.cs "Masks_with_a_backslash_match_the_relative_or_the_full_path") Задать маски включения и исключения | нет | да | да | да | да | да | часть |
 | [F3](../server/tests/Unit/ScheduleTest.php "testDaylightSavingTime") Настроить расписание и пропущенные запуски | нет | да | да | да | да | да | — |
 | [F4](../server/tests/Integration/WebTest.php "testSavedTaskTestButtonTracksAcknowledgementProgressAndFilteredTotals") Запросить новую проверку путей сохранённого задания | да | да | да | да | да | да | — |
+| [F10](../client/tests/Custos.Linux.Tests/TaskPreviewTests.cs "Selection_matches_the_restored_files_and_keeps_examples_private") Состав проверенного задания с примерами и объяснением исключений, только для местного администратора | да | да | да | да | да | запрет | — |
+| [F11](../client/tests/Custos.Core.Tests/TemplateFilesTests.cs "A_new_template_publishes_the_reviewed_utf8_and_only_the_public_key") Создать подписанный переносимый шаблон из правил копирования | нет | да | да | нет | нет | запрет | — |
+| [F12](../client/tests/Custos.Linux.Tests/TemplateInstallationTests.cs "Only_the_reviewing_administrator_can_install_the_unchanged_selection_once") Проверить местные привязки шаблона и сохранить новое выключенное задание | нет | да | да | нет | нет | запрет | — |
 | [F5](../client/tests/Custos.Linux.Tests/TaskPathsCliTests.cs "Inapplicable_modes_refuse_on_and_allow_clearing_an_old_preference") Включить сокращение несовместимых имён | да | да | да | да | да | да | — |
 | [F6](../client/tests/Custos.Core.Tests/AgentTests.cs "A_task_is_queued_only_once_and_deleted_tasks_are_dropped") Запустить и остановить обычную копию | да | да | да | да | да | да | — |
 | [F7](../client/tests/Custos.Linux.Tests/TaskPauseCliTests.cs "Pause_and_resume_target_only_the_selected_running_task") Поставить обычную копию на паузу и продолжить | да | да | да | да | да | да | — |
@@ -29,11 +32,15 @@
 
 **Доступ.** Локальный администратор задаёт границы доступа через `custos connect` или [«Разрешения Панели»](../client/README.ru.md#разрешения-панели) в настройках Linux Desktop. Для выдачи прав при первой привязке или их изменения для той же Панели нужна строка HTTPS с кодом и отпечатком ключа. В окне администратор подтверждает полную замену разрешений или их отзыв. Обычное переподключение к той же Панели сохраняет права. Обновление их не расширяет. Вернуть обычное управление после подтверждения от службы может только владелец Панели.
 
+**Смена Панели.** В Linux служба [сверяет привязку перед записью](../client/tests/Custos.Linux.Tests/WorkspaceAccessIpcTests.cs). Если после записи другой администратор успел сменить адрес, [CLI сообщает о конфликте](../client/tests/Custos.Linux.Tests/ConnectionCliTests.cs). На всех платформах [ответы прежней Панели](../client/tests/Custos.Core.Tests/MonitorTests.cs) на отчёты, прогресс и снимки настроек не меняют новое подключение. При запросе журнала служба повторно проверяет привязку и права после упаковки файла.
+
 **Делегирование.** На управляемой машине обычные команды остаются у владельца. Он может делегировать просмотр папок, пробу записи, работу с Helper, БД и планами приложений. Разрешение на запуск проверяется отдельно.
 
 **Файлы.** В Панели проводник агента показывает только согласованные корни. Проба записи проверяет одну папку в момент запроса. Она не резервирует место. Маски Helper ограничены исключениями из своего плана. `custos paths` меняет одну настройку для файловых назначений без зеркала, архива и источника SSH. Общего редактора файловых заданий в CLI нет.
 
 **Расписание и маски.** В карточке сохранённого задания Панель показывает до трёх ближайших запусков в часовом поясе агента. После проверки она может показать фактическое количество и объём отобранных файлов без их имён. В редакторе задания или шаблона «Проверить маски» проверяет относительный путь к файлу внутри папки. Пример остаётся в браузере. Учитываются три списка масок, включая пропуск родительских папок. Атрибуты, обход подпапок и реальный доступ к данным проверяйте после сохранения на агенте. Для абсолютных или неоднозначных масок браузер не даёт заключения.
+
+**Состав копии.** После проверки обычного задания местный администратор может запросить примеры выбранных и исключённых файлов. Служба хранит их в памяти и сверяет номер проверки и редакцию задания. В Панель новые примеры и имена БД не отправляются. Результат ограничен перечнем доступных объектов на момент проверки. Состояние удалённого архива, фактическое чтение данных и успешный возврат требуют отдельных проверок.
 
 **Проверка и пауза.** [Проверка из CLI](../client/tests/Custos.Linux.Tests/TaskTestCliTests.cs) и проверка из Панели работают с сохранённой редакцией. Панель запрашивает её у одобренного современного агента с правом редактирования и поддержкой отчётов. SSH, приложения и задания отдельных мастеров исключены. Приём команды в очередь ещё не означает завершения проверки. Для паузы и продолжения текущего задания Linux укажите одно имя или ID в `custos pause` и `custos resume`. Задания с обязательным ручным подтверждением ставить на паузу нельзя.
 
@@ -101,6 +108,7 @@
 | [R4](../client/tests/Custos.Mac.Shots/Program.cs "Restore") Остановить конкретное восстановление | да | да | да | да | да | да | — |
 | [R5](../client/tests/Custos.Linux.Tests/RestoreExportFilesTests.cs "Pickup_appears_only_after_separate_consent_and_the_archive_matches_the_receipt") Выдать результат восстановления группе через папку Linux | — | — | — | — | — | часть | — |
 | [R6](../client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests.cs "Transfer_wordpress_and_dovecot_between_disposable_servers") Автоматически вернуть приложение в эксплуатацию | нет | нет | нет | нет | — | нет | — |
+| [R7](../client/tests/Custos.Linux.Tests/RecoveryReceiptTests.cs "Only_an_administrator_can_export_and_restore_the_recorded_copy_for_each_date_and_destination") Выгрузить квитанцию, получить инструкцию и вернуть данные в пустую папку с проверкой цепочки | нет | да | да | нет | нет | запрет | — |
 | [O1](../server/tests/Integration/AgentApiTest.php "testHeartbeatRefreshesTheOsAndOlderAgentsKeepTheLastReport") Показать связь, версию, ход задания и состояние очереди | да | да | да | да | да | да | — |
 | [O2](../client/tests/Custos.Core.Tests/MonitorTests.cs "A_failed_run_sends_its_whole_log_and_a_good_one_only_the_tail") Показать историю и журнал запуска | да | да | да | да | да | часть | — |
 | [O3](../client/tests/Custos.Linux.Tests/ServiceSettingsTests.cs "Settings_require_an_administrator_and_preserve_local_permissions") Настроить службу, сроки хранения журналов и истории | часть | да | да | да | да | часть | — |
@@ -113,7 +121,7 @@
 
 **Возврат файлов.** Через Панель владелец запрашивает точки обычного задания или задания мастера БД. Служба возвращает целый набор в закрытую папку `restores/<операция>` на Linux-агенте. Нужны действующие права, доступное хранилище и однозначная пара из запуска и назначения. При отсутствии исходного задания используйте локальный поиск по папке. Данные SSH восстанавливают на принимающей машине. При отмене уже восстановленные файлы могут остаться. Автоматический импорт SQL, выбор отдельных файлов в Панели, перезапись оригиналов из браузера и восстановление защищённых приложений из Панели недоступны.
 
-**Перенос приложения.** На [стенде WordPress и Dovecot](../client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests.Cli.cs) команда `restore` на чистом Linux находит копию по папке и возвращает файлы и дампы (R2). Квитанцию проверяет стенд. Импорт SQL и запуск приложений выполняет отдельный сценарий стенда. Автоматический ввод приложения в эксплуатацию (R6) остаётся за пределами команды.
+**Перенос приложения.** На [стенде WordPress и Dovecot](../client/tests/Custos.Linux.Tests/ApplicationRestoreLabTests.Cli.cs) команда `restore` на чистом Linux находит копию по папке и возвращает файлы и дампы (R2). С параметром `--manifest-sha256` агент сверяет манифест с отдельно сохранённой квитанцией до записи файлов. Импорт SQL и запуск приложений выполняет отдельный сценарий стенда. Автоматический ввод приложения в эксплуатацию (R6) остаётся за пределами команды.
 
 **Остановка.** Во всех окнах восстановления, включая [современный Desktop](../client/tests/Custos.Desktop.Shots/Program.cs), macOS и [Legacy](../client/tests/Custos.Gui.Tests/DialogTests.cs), кнопка связана с номером показанного восстановления. Если номер исчез либо сменился, кнопка скрывается. Отменить следующее восстановление старой кнопкой нельзя.
 
@@ -155,6 +163,9 @@
 | F1 F2 | — | `tasks.save tasks.delete tasks.enable` | `task.upsert task.delete task.disable task.enable` | — |
 | F3 | — | — | `task.schedule` | — |
 | F4 | `test` | `tasks.test` | `task.test` | — |
+| F10 | — | `tasks.preview` | — | — |
+| F11 | — | — | — | — |
+| F12 | — | `templates.status templates.preview templates.apply` | — | — |
 | F5 | `paths` | — | — | — |
 | F6 | `run stop` | `tasks.run tasks.run_all runs.stop runs.stop_all` | `task.run task.stop` | — |
 | F7 | `pause resume` | `runs.pause runs.resume` | `task.pause task.resume` | — |
@@ -175,8 +186,9 @@
 | P1 P2 | `application` | `linux.application linux.application-wizard linux.application-preset` | `workspace.application` | `appdiscover appplan appsave` |
 | P3 P4 | — | — | `application.analyze` | — |
 | P5 | `profile` | `linux.profile` | — | — |
-| R1 R2 R3 | `restore` | `restore.list restore.start restore.status` | `restore.list restore.start restore.status` | — |
+| R1 R2 R3 | `restore` | `restore.list restore.start restore.status restore.application.list restore.application` | `restore.list restore.start restore.status` | — |
 | R4 | — | `restore.stop` | `restore.stop` | — |
+| R7 | — | `restore.receipt restore.preview restore.checked` | — | — |
 | R5 R6 | — | — | `restore.export` | — |
 | O1 | `status version help` | `hello agent.snapshot` | — | — |
 | O2 | `history log` | `log.recent history.get runs.log` | `log.fetch` | — |

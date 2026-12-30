@@ -4,6 +4,9 @@ KeepAwakeReason	CUSTOS: backup task «{0}» is running	CUSTOS: выполняе�
 RunStarted	Task «{0}» started: {1} backup, {2}.	Задание «{0}» начато: {1} копия, {2}.
 RunFinished	Task «{0}» finished: {1}. Files copied: {2}, {3}, in {4}.	Задание «{0}» завершено: {1}. Скопировано файлов: {2}, {3}, за {4}.
 RunAborted	The run was stopped.	Задание прервано.
+MixedCaptureScope	File and database checks do not prove a common point in time. Pause application writes for a consistent backup and verify restored records against their attachments.	Файлы и базы проверяются отдельно. Для согласованной копии приостановите запись в приложение. После восстановления сверьте записи с вложениями.
+MixedCaptureResult	Files and databases may reflect different points in time. For a trial restore, use a separate empty folder and check records in a test database against their attachments.	Файлы и базы данных могли быть скопированы в разное время. Для пробного восстановления выберите отдельную пустую папку и сверьте записи в тестовой базе с вложениями.
+MixedSourceChanged	Files changed during the database and file backup. No new set was published. Pause writes to the application and retry.	Во время копирования базы и файлов изменился источник. Новый набор не опубликован. Приостановите запись в приложение и повторите копирование.
 NothingChanged	No file has changed since the last backup, so no new set was made.	С прошлой копии файлы не менялись, новый набор не создан.
 MirrorNeedsPlainFiles	A mirror keeps plain files: switch compression off for this task.	Зеркало хранит обычные файлы: выключите сжатие для этого задания.
 MirrorOverlapsSource	{0}: the mirror folder and the source {1} lie inside each other.	{0}: папка зеркала и источник {1} вложены друг в друга.
@@ -305,6 +308,8 @@ StoredVerifyDone	Stored copies verified: {0} sets, damaged: {1}.	Хранящи�
 
 # Restore (section 6.11)
 RestoreFullMissing	The full copy «{0}» this set builds on is not in the destination.	В назначении нет полной копии «{0}», на которой построен этот набор.
+RestoreSetIncompleteLabel	Incomplete backup	Неполная копия
+RestoreSetIncomplete	This backup is incomplete. Some files or databases may be missing.	Копия неполная. Часть файлов или баз данных может отсутствовать.
 RestoreStarted	Restoring «{0}» to {1}. Sets used: {2}.	Восстановление «{0}» в {1}. Используются наборы: {2}.
 RestoreToOriginal	the original places	исходные места
 RestoreNotInChain	{0} is in no set of the chain and was not restored.	{0} нет ни в одном наборе цепочки, файл не восстановлен.
@@ -315,6 +320,7 @@ RestorePathLink	The mapped path passes through a link or junction at {0}.	Пут
 RestoreNeedsMountedPath	Mount {0} and select its local mount point as the restore folder.	Смонтируйте {0} и выберите локальную точку монтирования как папку восстановления.
 RestoreNoPlace	{0}: no source of the set fits this path; restore it into a folder instead.	{0}: путь не подходит ни к одному источнику набора; восстановите в отдельную папку.
 RestoreSkipped	Skipped, already there: {0}	Пропущен, уже есть: {0}
+RestoreSkippedCheck	Skipped files were not restored from this backup. For a full check, repeat the restore in a new empty folder.	Пропущенные файлы не восстановлены из этой копии. Для полной проверки повторите восстановление в новую пустую папку.
 RestoreFileFailed	Not restored: {0}: {1}	Не восстановлен {0}: {1}
 RestoreFileDone	Restored {0} ({1})	Восстановлен {0} ({1})
 RestoreFinished	Restore finished: {0} files restored ({1}), {2} skipped, {3} failed.	Восстановление завершено: восстановлено файлов {0} ({1}), пропущено {2}, с ошибкой {3}.
@@ -390,6 +396,16 @@ DbNoDatabases	none	нет
 DbDataDirInSources	The data folder of the server {0} is among the sources. Its files copied while the server runs are of little use: the dumps are the copy of the databases.	Папка данных сервера {0} входит в источники. Её файлы, скопированные при работающем сервере, мало пригодны: копией баз служат дампы.
 DbServerUnavailable	{0}: no dumps taken: {1}	{0}: дампы не сняты: {1}
 DbNotFound	The database «{0}» is not on {1}.	Базы «{0}» нет на сервере {1}.
+DbPreviewUnavailable	Could not read the database list. Check the source, client tools and service account permissions.	Не удалось получить список баз. Проверьте источник, клиентские утилиты и права учётной записи службы.
+DbPreviewFile	Database or schema «{0}» → {1}	База или схема «{0}» → {1}
+DbPreviewUsers	Users and permissions → {0}	Пользователи и права → {0}
+DbPreviewExcluded	Excluded by the task · «{0}»	Исключено в задании · «{0}»
+DbPreviewMissing	Requested database or schema «{0}» is missing, hidden or unavailable for export.	Запрошенная база или схема «{0}» отсутствует, скрыта или недоступна для выгрузки.
+DbPreviewIncomplete	Check the database selection and access rights. Some or all databases are unavailable for export.	Проверьте выбор баз и права доступа. Часть баз или все базы недоступны для выгрузки.
+DbPreviewStream	SQL dumps stream into the backup set without a separate temporary dump file.	SQL-дампы поступают прямо в набор копии без отдельного временного файла дампа.
+DbPreviewStage	Temporary folder · {0}. Allow space for one uncompressed export at a time.	Временная папка · {0}. Учитывайте место для одной несжатой выгрузки за раз.
+DbPreviewStageAll	Temporary folder · {0}. For 7z, allow space for all binary exports at once before compression.	Временная папка · {0}. Для 7z нужно место сразу для всех двоичных выгрузок до сжатия.
+DbPreviewLimits	Only visible databases and schemas are listed. Export permissions and dump sizes are checked during backup.	В списке только видимые базы и схемы. Права на выгрузку и размеры дампов проверяются при копировании.
 DumpWritten	Dump taken: {0} ({1})	Снят дамп: {0} ({1})
 DumpFailed	Dump failed: {0}: {1}	Дамп не удался: {0}: {1}
 DumpNotTaken	the dump was not taken	дамп не снят
@@ -522,6 +538,8 @@ RemoteTarWarning	Some files changed or disappeared while they were read.	Час�
 RemoteTarWritten	Files of the server taken: {0} files and {1} folders and links ({2})	Файлы сервера забраны: файлов {0}, папок и ссылок {1} ({2})
 
 # Restore of sets of Linux servers (CUSTOS-remote-pull.md 4.5)
+RestoreReceiptMismatch	The application backup could not be verified against the supplied manifest SHA-256.	Не удалось проверить копию приложения по указанной контрольной сумме SHA-256 манифеста.
+RestoreReceiptTarget	Choose an empty directory owned by the agent (0700) outside the backup folder, with no symbolic links.	Укажите пустую папку агента с правами 0700 вне каталога копий, без символьных ссылок.
 RestoreRemoteNeedsFolder	A copy of a Linux server is restored only into a folder of this computer: choose one.	Копия Linux-сервера восстанавливается только в папку на этом компьютере: выберите папку.
 RestoreRemoteTarProblem	files.tar of the set «{0}»: {1}	files.tar набора «{0}»: {1}
 RestoreRemoteMoreMissing	… and {0} more files that no set of the chain holds.	… и ещё файлов, которых нет ни в одном наборе цепочки: {0}.
@@ -635,6 +653,9 @@ MonitorUpdateDownloading	Downloading the update to CUSTOS {0} from the Control P
 MonitorUpdateWaiting	The update to {0} is checked; it is installed when the task in progress ends.	Обновление до {0} проверено; оно установится, когда закончится текущее задание.
 MonitorUpdateRestoreRunning	a restore is running; the update can be sent again when it is over	идёт восстановление; обновление можно отправить ещё раз, когда оно закончится
 MonitorUpdateInstalling	Installing the update from {0} to {1}: the service stops for a minute and starts again.	Установка обновления с {0} до {1}: служба остановится на минуту и запустится снова.
+MacUpdateKeyUnavailable	CUSTOS cannot confirm access to the existing key after an update. A different ad-hoc build may lose access to the System keychain. Keep the current version, keys and settings.	CUSTOS не может подтвердить доступ к прежнему ключу после обновления. Другая сборка с временной подписью может потерять доступ к системной связке ключей. Сохраните текущую версию, ключи и настройки.
+MacInstallerRejected	The macOS installer did not confirm the update. Check /var/log/install.log.	Установщик macOS не подтвердил обновление. Проверьте /var/log/install.log.
+MacInstallerNoStop	The macOS installer did not stop the service in 10 minutes. Check /var/log/install.log.	Установщик macOS не остановил службу за 10 минут. Проверьте /var/log/install.log.
 MonitorUpdateNoStop	Custos.Updater did not stop the service in 10 minutes	Custos.Updater не остановил службу за 10 минут
 MonitorUpdateNoResult	Custos.Updater did not report what it did (see C:\ProgramData\CUSTOS\logs\updater.log)	Custos.Updater не сообщил результат (см. C:\ProgramData\CUSTOS\logs\updater.log)
 MonitorUpdateDone	CUSTOS updated from {0} to {1}.	CUSTOS обновлён с {0} до {1}.
@@ -719,6 +740,11 @@ CloudBadRedirect	The address the sign-in returns to must be on this computer (ht
 CloudConnected	The account {0} of {1} was connected by {2}.	Аккаунт {0} ({1}) подключил {2}.
 CloudAppsSaved	The applications of CUSTOS at the cloud drives were changed by {0}.	Приложения CUSTOS у облачных дисков изменил {0}.
 # Export and import of tasks (section 9a)
+TransferAccountKind	An account ID belongs to an incompatible account type on this computer. Correct the account binding before importing this task.	Идентификатор на этом компьютере принадлежит учётной записи другого типа. Исправьте привязку учётной записи перед импортом задания.
+TransferAccountConflict	The account ID belongs to a different login or access key on this computer. Nothing was imported. Reopen the file with the updated client and check the local account.	Этому ID на компьютере соответствует другой логин или ключ доступа. Импорт отменён. Откройте файл в обновлённом клиенте и проверьте местную учётную запись.
+TransferChanged	The tasks or accounts changed during review. Reopen the file or start the export again.	Задания или учётные записи изменились во время проверки. Откройте файл заново или повторите экспорт.
+TransferRunExpired	Skipped a queued run because the task was replaced during import. Review the new task before starting it.	Запуск из очереди отменён, поскольку задание заменено при импорте. Проверьте новое задание перед запуском.
+TransferInvalid	invalid task or account data, or duplicate IDs	неверные данные заданий или учётных записей либо повторяющиеся идентификаторы
 ExportNotAFile	This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».	Это не файл заданий CUSTOS. Выберите файл, сохранённый командой «Экспорт заданий в файл…».
 ExportNewerVersion	The file was made by a newer CUSTOS (format {0}). Update CUSTOS on this computer first.	Файл сделан более новой версией CUSTOS (формат {0}). Сначала обновите CUSTOS на этом компьютере.
 ExportDamaged	The file is damaged: {0}	Файл повреждён: {0}
@@ -764,6 +790,31 @@ ConfigSevenZipDictionary	Choose Auto or a power-of-two dictionary from 4 KiB to 
 SevenZipPreflightMemory	There is too little available memory to start 7z compression at level {0}. Free up memory, then run the task again.	Для сжатия 7z на уровне {0} сейчас недостаточно памяти. Освободите память и запустите задание снова.
 SevenZipPreflightMemoryManual	There is too little available memory to start 7z compression at level {0} with these settings. Free up memory, or use Auto for the dictionary and threads, then run the task again.	Для сжатия 7z на уровне {0} с этими настройками сейчас недостаточно памяти. Освободите память или выберите «Авто» для словаря и потоков, затем запустите задание снова.
 SevenZipEncodingMemory	7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.	7-Zip не хватило памяти во время сжатия (0x8007000E). Освободите память или уменьшите словарь либо число потоков и запустите задание снова.
+SelectionBusy	Another test is in progress without a preview. Wait for it to finish and test the task again.	Уже идёт проверка без предпросмотра. Дождитесь её завершения и проверьте задание ещё раз.
+SelectionDate	Checked at {0}. Test again after a backup or a change to the files or storage.	Проверено {0}. После запуска копирования, изменения файлов или хранилищ повторите проверку.
+SelectionExpired	This preview is no longer available. Test the saved task again as a local administrator.	Предпросмотр уже недоступен. Повторите проверку сохранённого задания от имени местного администратора.
+SelectionScope	The service checked the live source metadata. A skipped directory counts once. The actual run can read a different snapshot, reuse files or encounter read errors.	Служба проверила метаданные текущих источников. Пропущенная папка учтена один раз. При запуске возможны другой снимок, повторное использование файлов и ошибки чтения.
+SelectionTotals	Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}	Выбрано файлов · {0} ({1})   Пропущено объектов · {2}   Выбрано баз · {3}   Не найдено баз · {4}
+SelectionPartial	Some checks are incomplete or paths need attention. See the task test report before starting.	Есть непроверенные условия или проблемы с путями. Перед запуском изучите отчёт проверки задания.
+SelectionSamples	Only examples are shown. The totals cover all entries the service could enumerate.	Показаны только примеры. Итоги учитывают все объекты, которые удалось перечислить службе.
+SelectionRestore	After the first backup, select its date in Restore and choose a new empty folder. Open a file from the copy. For a database, test the export on a separate instance.	После первой копии откройте «Восстановление», выберите её дату и новую пустую папку. Откройте возвращённый файл. Выгрузку БД проверьте на отдельном экземпляре.
+SelectionSource	Source · {0}	Источник · {0}
+SelectionTarget	Destination · {0}	Назначение · {0}
+SelectionVolumeWarning	Multiple destinations are on the same volume. For protection against drive failure, use an independent storage device.	Несколько назначений находятся на одном томе. Для защиты от отказа диска нужна копия на другом носителе.
+SelectionSameVolume	Same volume · {0} and {1}	Один том · {0} и {1}
+SelectionInclude	Include files · {0}	Включить файлы · {0}
+SelectionExclude	Exclude files · {0}	Исключить файлы · {0}
+SelectionExcludeDir	Exclude folders · {0}	Исключить папки · {0}
+SelectionSelected	Included · {0}	Включён · {0}
+SelectionDirect	Included directly · {0} · A single-file source bypasses folder filters.	Включён напрямую · {0} · На отдельно выбранный файл фильтры папок не действуют.
+SelectionExcluded	Skipped · {0} · {1}	Пропущен · {0} · {1}
+SelectionMask	Matches exclusion mask {0}	Подходит под маску исключения {0}
+SelectionAttribute	Skipped attributes · {0}	Исключённые атрибуты · {0}
+SelectionNoMatch	No include mask matched	Не подходит ни под одну маску включения
+SelectionDirectoryLink	Link to a directory	Ссылка на папку
+SelectionDestination	Backup destination inside a source	Назначение копии внутри источника
+SelectionFiltered	Excluded by the selection rules	Исключён по правилам отбора
+SelectionNonRecursive	Subfolders are disabled	Вложенные папки отключены
 PathCheckUnsupported	This edition does not support task path testing.	Это издание не поддерживает проверку путей задания.
 PathCheckRemoteFiles	Individual names in the remote archive are not tested as destination paths.	Имена внутри удалённого архива не проверяются как пути назначения.
 PathCheckOtherStore	Name and path limits were not tested for this destination type.	Для этого типа назначения проверка длины имён и путей не выполнялась.
@@ -848,3 +899,78 @@ WorkspaceDbPermission	The approved database plan or the machine permission is no
 WorkspaceDbSource	Could not confirm the selected databases. Check the instance, its local access and the export tools.	Не удалось подтвердить выбранные базы. Проверьте экземпляр, локальный доступ и программы выгрузки.
 WorkspaceDbStorage	Could not confirm the storage folder or volume. Check the mount and the allowed destinations.	Не удалось подтвердить папку или том. Проверьте подключение диска и разрешённые назначения.
 WorkspaceDbFailed	Could not verify the entire backup. Check the database and destination results, then the agent log.	Не удалось проверить всю копию. Сверьте результаты по базам и назначениям, затем журнал агента.
+
+# Local task preview based on committed backup history.
+ForecastType	Expected backup type at the time of this check — {0}.	По состоянию на момент проверки ожидается {0} копия.
+ForecastMirror	This task updates a mirror without creating a chain of backups.	Задание обновляет зеркало без создания цепочки копий.
+ForecastAlwaysFull	This task creates a full backup on every run.	При каждом запуске задание создаёт полную копию.
+ForecastUnsupported	The backup type is unknown. A forecast is unavailable.	Тип копии неизвестен. Прогноз недоступен.
+ForecastHistory	Last full backup at {0}. Successful backups since then — {1}.	Последняя полная копия от {0}. С тех пор добавлено копий — {1}.
+ForecastNoPredecessor	The last write is unconfirmed. A full backup will start a new chain.	Предыдущая запись не подтверждена. Полная копия начнёт новую цепочку.
+ForecastIncremental	Restoring requires the full backup and each subsequent incremental backup in this chain.	Для восстановления нужны полная копия и все последующие инкрементальные копии этой цепочки.
+ForecastDifferential	Restoring requires the full backup and the selected differential backup.	Для восстановления нужны полная копия и выбранная дифференциальная копия.
+ForecastCheckChain	At run time, missing or incompatible sets in any destination can require a full backup.	При запуске может понадобиться полная копия, если хотя бы в одном назначении наборы отсутствуют или несовместимы.
+ForecastFullRules	Full backup schedule — {0}.	Правила создания полной копии — {0}.
+ForecastVerifyNext	The service will verify the next new backup.	Служба проверит следующую новую копию.
+ForecastVerifyNumber	Verification is due on backup number {0}, counting the next new backup as number one.	Проверка запланирована на {0}-ю новую копию, считая с ближайшей.
+ForecastVerifyOff	Automatic verification of new backups is off.	Автоматическая проверка новых копий выключена.
+ForecastStoredNext	Stored backups are due for verification on the next successful run.	Хранящиеся копии будут проверены при ближайшем успешном запуске.
+ForecastStoredFrom	Stored backups are due for verification on the first successful run starting on or after {0}.	Хранящиеся копии будут проверены при первом успешном запуске начиная с {0}.
+ForecastStoredOff	Scheduled verification of stored backups is off.	Плановая проверка хранящихся копий выключена.
+ForecastStoredOutOfRange	The verification interval for stored backups exceeds the calendar range.	Интервал проверки хранящихся копий выходит за пределы календаря.
+TemplateNotTrusted	Check the file signature, the independently obtained publisher fingerprint and the installed version of the service.	Проверьте подпись файла, полученный отдельно отпечаток издателя и установленную версию службы.
+TemplateBindingsInvalid	Check the local files, databases, destinations and schedule selected for this template.	Проверьте местные файлы, базы данных, назначения и расписание, выбранные для этого шаблона.
+TemplateChanged	The review has expired or the selection has changed. Check the template and local choices again.	Срок подтверждения истёк или состав копии изменился. Проверьте шаблон и местные настройки заново.
+TemplateAnotherPublisher	A different publisher has already used this template ID here. The existing task was left unchanged.	Шаблон с этим идентификатором уже установлен от другого издателя. Существующее задание осталось без изменений.
+TemplateCheckUnavailable	The check could not finish. Verify access to the selected resources and try again.	Не удалось завершить проверку. Проверьте доступ к выбранным ресурсам и попробуйте ещё раз.
+TemplateRevisionConflict	This revision has different contents. Ask the publisher for a newer revision.	Содержимое этой редакции отличается от ранее принятого. Запросите у издателя новую редакцию.
+TemplateRevisionDowngrade	This revision is older than or equal to the highest accepted revision. Ask the publisher for a newer one.	Номер редакции не превышает наибольший принятый номер. Запросите у издателя более новую редакцию.
+TemplateChangeBusy	The task is running, being checked or queued. Wait for it to finish and review the plan again.	Задание выполняется, проверяется или стоит в очереди. Дождитесь завершения и повторите просмотр.
+
+# Recovery receipts and the local restore plan
+RecoveryTarget	To restore with a receipt, select an existing empty local folder without links and disable file replacement. On Linux, use a separate folder owned by root with permissions 0700. Protect every parent directory from writes by other users.	Для восстановления по квитанции укажите существующую пустую локальную папку без ссылок и запретите замену файлов. В Linux нужна отдельная папка с владельцем root и правами 0700. Защитите все родительские каталоги от записи посторонними пользователями.
+RecoveryOriginalNetwork	CUSTOS cannot check original network paths automatically. Choose a separate local folder for the restore.	Для исходных сетевых путей автоматическая проверка недоступна. Выберите отдельную локальную папку восстановления.
+RecoveryUnverified	CUSTOS could not confirm that the backup is complete and matches the receipt.	Нельзя подтвердить полноту копии и соответствие квитанции.
+RecoveryReceiptMissing	This backup has no complete chain of saved receipts. Choose another restore point or verify the source before using ordinary restore.	Для этой копии нет полной цепочки сохранённых квитанций. Выберите другую точку или выполните обычное восстановление после проверки источника.
+RecoveryPreviewBusy	The backup contents cannot be checked right now. Wait for the restore to finish and try again.	Проверка состава недоступна. Дождитесь окончания восстановления и повторите попытку.
+RecoveryGuideTitle	CUSTOS recovery plan	План восстановления CUSTOS
+RecoveryGuidePreview	This preview has not written any files. It contains local paths and database names. Keep it private.	При подготовке плана файлы не записывались. В тексте есть местные пути и имена баз данных. Храните его в закрытом месте.
+RecoveryGuidePoint	Task {0} · set {1} · backup started {2} · {3}	Задание {0} · набор {1} · начало копирования {2} · {3}
+RecoveryGuideVerified	The manifests in the chain match the receipt. Use only a receipt that a trusted administrator saved separately from the backup. CUSTOS checks file and dump contents during protected restore.	Манифесты цепочки совпадают с квитанцией. Используйте только квитанцию, которую доверенный администратор сохранил отдельно от копии. Содержимое файлов и дампов CUSTOS проверит при восстановлении по квитанции.
+RecoveryGuideUnchecked	The manifests have not been checked against an independent receipt. Verify the source before restoring. This preview cannot confirm the integrity of the backup.	Манифесты не сверялись с отдельной квитанцией. Проверьте источник перед восстановлением. Этот план не подтверждает целостность копии.
+RecoveryGuideCounts	Regular files selected {0} · files to skip {1} · conflicts {2}	Выбрано обычных файлов {0} · будет пропущено файлов {1} · конфликтов {2}
+RecoveryGuideConflict	Some entries cannot be restored. Resolve the conflicts and generate a new plan before proceeding.	Часть данных восстановить нельзя. Устраните конфликты и получите новый план перед продолжением.
+RecoveryGuideSkipWarning	Skipped entries will remain as they are. Treat them as unverified, even if a file with the same name already exists.	На месте пропущенных файлов останутся прежние данные. Считайте их непроверенными, даже если имена файлов совпадают.
+RecoveryGuideChain	Backup chain in restore order ({0})	Цепочка наборов в порядке восстановления ({0})
+RecoveryGuideFolder	Folder	Папка
+RecoveryGuideSources	Original paths -> paths inside the set ({0})	Исходные пути -> пути внутри набора ({0})
+RecoveryGuideRoot	root of the set	корень набора
+RecoveryGuideTarget	Restore files to {0}	Куда вернуть файлы — {0}
+RecoveryGuideSkip	Keep existing files.	Оставить существующие файлы.
+RecoveryGuideReplace	Replace existing files. Check the target folder carefully.	Заменить существующие файлы. Внимательно проверьте папку назначения.
+RecoveryGuideOlder	Replace only files older than the copies in the backup.	Заменить только файлы, которые старше своих копий.
+RecoveryGuideExamples	File examples · set and path in the set -> intended destination	Примеры файлов · набор и путь в наборе -> место восстановления
+RecoveryGuideCopy	Restore	Восстановить
+RecoveryGuideOmit	Skip	Пропустить
+RecoveryGuideUnavailable	Unavailable	Недоступно
+RecoveryGuideOmitted	Additional entries not shown — {0}.	Не показано записей — {0}.
+RecoveryGuideShortened	[shortened]	[сокращено]
+RecoveryGuidePrivate	[address or credentials hidden]	[адрес или данные доступа скрыты]
+RecoveryGuideDumps	Database exports ({0}) · skipped {1} · unavailable {2} · path in the set -> intended destination	Выгрузки баз данных ({0}) · пропущено {1} · недоступно {2} · путь в наборе -> место восстановления
+RecoveryGuideIncompleteDumps	Incomplete exports to be saved for inspection ({0}). Do not import them.	Неполных выгрузок для разбора ошибок — {0}. Не импортируйте их.
+RecoveryGuidePendingDumps	Exports with unknown completion status ({0}). CUSTOS can check these only during the restore. Do not import them until the check succeeds.	Выгрузок без отметки о завершении — {0}. Проверить их полноту можно только при восстановлении. До успешной проверки не импортируйте их.
+RecoveryGuideIncompleteDump	Incomplete · do not import	Неполная выгрузка · не импортировать
+RecoveryGuidePendingDump	Completion unconfirmed	Завершение выгрузки не подтверждено
+RecoveryGuideDumpFolder	Look for restored dumps in the db subfolder of {0}. Only use files reported as successfully restored.	После восстановления ищите дампы в подпапке db внутри {0}. Используйте только файлы, которые удалось восстановить без ошибок.
+RecoveryGuideNoDumpFolder	No folder selected for database exports. CUSTOS will not restore any dumps.	Не выбрана папка для выгрузок баз данных. Дампы не будут восстановлены.
+RecoveryGuideRoles	Users, roles and grants	Пользователи, роли и права
+RecoveryGuideFileCheck	Checking the restored files	Проверка восстановленных файлов
+RecoveryGuideFileSteps	Use an empty local folder away from production data. Allow only trusted people to access it until the restore is complete. Check free space and access rights. Review the restore log, file counts, errors and omissions. Compare known checksums and open sample documents read-only. Do not execute restored programs or scripts.	Выберите пустую локальную папку отдельно от рабочих данных. До конца восстановления доступ к ней должен быть только у доверенных лиц. Проверьте свободное место и права доступа. После восстановления сверьте журнал, количество файлов, ошибки и пропуски. Сравните известные контрольные суммы и откройте несколько документов только для чтения. Не запускайте восстановленные программы и сценарии.
+RecoveryGuideRetry	If there are errors or unexpected omissions, keep the backup intact and retry in a new empty folder. Do not put an incomplete result into service.	При ошибках или неожиданных пропусках сохраните исходную копию без изменений и повторите восстановление в новой пустой папке. Не используйте неполный результат в работе.
+RecoveryGuideImport	Manual database recovery on an isolated test system	Ручное восстановление баз данных на изолированном стенде
+RecoveryGuideIsolation	Use a separate test instance with compatible tools and no access to production systems. Review scripts and target names before importing. A backup can contain executable code.	Подготовьте отдельный тестовый экземпляр с совместимыми утилитами без доступа к рабочим системам. Перед импортом проверьте сценарии и имена целевых баз. Копия может содержать исполняемый код.
+RecoveryGuideRoleWarning	Role exports may contain password hashes and elevated privileges. Review grants first. Recreate only necessary roles and preserve the test administrator account.	Выгрузка ролей может содержать хеши паролей и расширенные права. Сначала проверьте права. Создайте только нужные роли и сохраните доступ администратора стенда.
+RecoveryGuidePostgres	PostgreSQL · Prepare the required owners and roles. Create an empty database with createdb and load the SQL file using psql with ON_ERROR_STOP enabled.	PostgreSQL · Подготовьте нужных владельцев и роли. Создайте пустую базу через createdb и загрузите SQL-файл через psql с включённым ON_ERROR_STOP.
+RecoveryGuideMysql	MySQL / MariaDB · Check which database the SQL script selects. Create an empty database, verify its character set and load the file using mysql or mariadb.	MySQL / MariaDB · Проверьте, какую базу выбирает SQL-сценарий. Создайте пустую базу, сверьте кодировку и загрузите файл через mysql или mariadb.
+RecoveryGuideUnknownDb	Unknown database format. Identify the engine and compatible restore tools before using this file.	Неизвестный формат базы. До работы с файлом определите СУБД и подходящие утилиты восстановления.
+RecoveryGuideValidate	Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent records and access rights. Test the application read-only against the restored data. Check that files and databases agree before switching over.	Изучите журнал импорта и выполните проверку целостности средствами СУБД. Сверьте схемы, количество строк, последние записи и права доступа. Проверьте приложение на восстановленных данных в режиме чтения. До переключения убедитесь, что файлы и базы согласованы.

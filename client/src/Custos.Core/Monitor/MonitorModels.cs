@@ -330,12 +330,18 @@ public sealed record MonitorRestoreSet(string SetRunId, string DestinationId, st
     // Display order in a protected plan. The configuration snapshot deliberately omits all local paths.
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? DestinationNumber { get; init; }
+
+    // Omit for older / ordinary sets. An absent flag says nothing about data integrity.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Incomplete { get; init; }
 }
 
 public sealed record MonitorRestoreExport(string JobId, long Bytes, string Sha256);
 
 public sealed record MonitorRestoreJob(string JobId, string State)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Incomplete { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public int? ExportTaskRevision { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
@@ -562,6 +568,37 @@ public sealed class InventorySet
     public DateTimeOffset? VerifiedAt { get; set; }
 
     public bool? VerifyOk { get; set; }
+
+    /// <summary>A known omission survives a successful byte check. Unknown for older or provisional manifests.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? Incomplete { get; set; }
+
+    public static InventorySet FromSet(Backup.StoredSet set, DateTimeOffset? verifiedAt, bool? verifyOk)
+    {
+        ArgumentNullException.ThrowIfNull(set);
+        var header = set.Header;
+        bool? incomplete = null;
+        if (Backup.SetCatalog.IsIncomplete(header))
+        {
+            incomplete = true;
+        }
+        else if (verifyOk == true && verifiedAt is not null && header.Status == Model.RunStatuses.Success
+            && header.Databases.All(d => d.Ok == true))
+        {
+            // An early 7z manifest can list text dumps before their outcome is known.
+            incomplete = false;
+        }
+        return new InventorySet
+        {
+            Name = header.SetName,
+            Type = header.BackupType,
+            Time = header.StartedAt,
+            Bytes = set.Storage == Backup.SetStorage.Archive ? set.Bytes : header.SetBytes,
+            VerifiedAt = verifiedAt,
+            VerifyOk = verifyOk,
+            Incomplete = incomplete,
+        };
+    }
 }
 
 /// <summary>Body of an error answer (A.11).</summary>
@@ -658,6 +695,10 @@ public sealed class PendingUpdate
     /// <summary>The private working directory name of a native Linux desktop updater, if any.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? DesktopPackageWork { get; set; }
+
+    /// <summary>Local receipt ID of this macOS installer attempt. Older agents used one shared file.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? MacInstallId { get; set; }
 }
 
 /// <summary><c>config\update-result.json</c>: what Custos.Updater did (it writes the same fields by hand).</summary>

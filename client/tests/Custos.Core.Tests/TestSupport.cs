@@ -9,9 +9,24 @@ namespace Custos.Core.Tests;
 /// <summary>A folder under the temp directory, deleted with everything inside on dispose.</summary>
 internal sealed class TempFolder : IDisposable
 {
-    public TempFolder()
+    public TempFolder(bool physicalRoot = false)
     {
-        Path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "custos-tests", Guid.NewGuid().ToString("N"));
+        string root = System.IO.Path.GetTempPath();
+        if (physicalRoot && !OperatingSystem.IsWindows())
+        {
+            // macOS may supply TMPDIR below /var -> /private/var. Only resolve
+            // the fixture root, never links set up inside a test or a user path.
+            string physical = "/";
+            foreach (string part in root.Split('/', StringSplitOptions.RemoveEmptyEntries))
+            {
+                string path = System.IO.Path.Combine(physical, part);
+                physical = Directory.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path;
+            }
+
+            root = physical;
+        }
+
+        Path = System.IO.Path.Combine(root, "custos-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Path);
     }
 
@@ -182,6 +197,24 @@ internal sealed class TestPlatform : LocalBackupPlatform, IUnixDestinationMounts
 /// sources elsewhere (CUSTOS_7Z_DLL, set by the macOS CI or by hand).</summary>
 internal static class SevenZipCheck
 {
+    // Repack a small text-only fixture, keeping its original early manifest. Older agents could
+    // publish a 7z whose CRCs are valid even though the items promised by that manifest are not.
+    public static void RewriteTextArchive(IArchiveProvider provider, string path, IReadOnlyDictionary<string, string> files)
+    {
+        var items = files.Select(pair =>
+        {
+            byte[] data = System.Text.Encoding.UTF8.GetBytes(pair.Value);
+            return new ArchiveItem
+            {
+                Path = pair.Key, Size = data.Length, Separate = pair.Key == SetManifest.FileName,
+                Open = () => new MemoryStream(data),
+            };
+        }).ToList();
+        using var output = File.Create(path);
+        provider.CreateWriter(ArchiveFormats.SevenZip).Write(items, output, new ArchiveWriteOptions { Level = 0 },
+            TestContext.Current.CancellationToken);
+    }
+
     /// <summary>Skips a 7z test where 7z cannot work; with CUSTOS_REQUIRE_7Z=1 (the Windows and macOS CI) it fails
     /// instead, so that a lost library cannot quietly turn every 7z test off.</summary>
     public static void SkipUnlessAvailable(string format)

@@ -248,6 +248,15 @@
                           IsVisible="{Binding CanMigrateSnapshot}" Click="OnMigrateSnapshot" />
                   <Button Theme="{StaticResource TextButton}" Content="{x:Static d:DesktopStrings.SnapshotReview}"
                           IsVisible="{Binding CanReviewSnapshot}" Click="OnReviewSnapshot" />
+                  <StackPanel IsVisible="{Binding HasPreview}" Spacing="4" Margin="0,6,0,0">
+                    <Button Name="TaskPreviewButton" Theme="{StaticResource TextButton}" Content="{x:Static g:Strings.TaskPreviewOpen}"
+                            HorizontalAlignment="Left" Click="OnTaskPreview" />
+                    <TextBlock Classes="small var" Text="{Binding Preview.Summary}" TextWrapping="Wrap" />
+                    <Grid ColumnDefinitions="Auto,*" IsVisible="{Binding Preview.HasWarning}">
+                      <p:Icon Kind="warning" Classes="level warn" VerticalAlignment="Top" Margin="0,0,6,0" />
+                      <TextBlock Grid.Column="1" Classes="small" Text="{Binding Preview.Warning}" TextWrapping="Wrap" />
+                    </Grid>
+                  </StackPanel>
                   <StackPanel IsVisible="{Binding HasPathCheck}" Spacing="4" Margin="0,6,0,0">
                     <TextBlock Classes="key" Text="{x:Static p:MacStrings.PathCheckTitle}" />
                     <Grid ColumnDefinitions="Auto,*">

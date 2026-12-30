@@ -13,11 +13,18 @@ internal sealed partial class AgentService
     private List<ApplicationStatus> HeartbeatApplicationChecks(long configRevision)
     {
         var reports = new List<ApplicationStatus>();
-        foreach (var task in _config.GetApplicationTasks())
+        var tasks = _config.GetApplicationTasks();
+        // Read attempts and receipts on the same side of any local publication. This does
+        // not wait for a backup or verification to finish and does not open backup sets.
+        lock (_applicationLock)
         {
-            if (ApplicationSummary(task) is { } status && ApplicationChecks.Matches(task, status))
+            var attempts = TryDatabase(db => db.GetLastApplicationAttempts(tasks));
+            foreach (var task in tasks)
             {
-                reports.Add(status);
+                if (ApplicationSummary(task) is { } status && ApplicationChecks.Matches(task, status))
+                {
+                    reports.Add(WithApplicationAttempt(status, attempts?.GetValueOrDefault(task.Id)));
+                }
             }
         }
         return _config.ConfigRevision == configRevision ? reports : [];

@@ -190,6 +190,19 @@ final class ApplicationTasks
                 'checked_at' => $item->time('checked_at', true),
                 'destinations' => array_values($destinations),
             ];
+            // Older agents only report checks. A local recheck can postdate a newer, interrupted run.
+            $attempt = $item->object('last_attempt', true);
+            if ($attempt !== null) {
+                $runId = $attempt->uuid('run_id');
+                if ($runId === self::EMPTY_ID) {
+                    throw new InvalidInput('invalid application attempt run_id');
+                }
+                $checks[$taskId]['last_attempt'] = [
+                    'run_id' => $runId,
+                    'started_at' => $attempt->time('started_at'),
+                    'status' => $attempt->enum('status', ['running', ...Reports::FINAL_STATUSES]),
+                ];
+            }
         }
         return $checks;
     }
@@ -226,6 +239,30 @@ final class ApplicationTasks
             $check['remote'] = false;
         }
         return $check;
+    }
+
+    /** A historical receipt alone does not establish that the currently inspected set is verified. */
+    public static function copyState(array $destination): string
+    {
+        if ($destination['state'] === 'verified' && (!isset($destination['verified_at'], $destination['verified_run_id'])
+            || ($destination['run_id'] ?? null) !== $destination['verified_run_id'])) {
+            return 'unknown';
+        }
+        return $destination['state'];
+    }
+
+    /** Count explicit negative observations. Zero requires positive evidence for every known destination. */
+    public static function copyIssues(?array $check, array $task): ?int
+    {
+        $destinations = $check['destinations'] ?? [];
+        $states = array_count_values(array_map(self::copyState(...), $destinations));
+        $issues = count($destinations) - ($states['verified'] ?? 0) - ($states['unknown'] ?? 0);
+        if ($issues > 0) {
+            return $issues;
+        }
+        $expected = array_column($task['def']['destinations'] ?? [], 'id');
+        return $destinations !== [] && !isset($states['unknown'])
+            && !array_diff($expected, array_column($destinations, 'destination_id')) ? 0 : null;
     }
 
     public static function canAnalyze(array $agent, ?array $check): bool

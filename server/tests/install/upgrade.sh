@@ -98,6 +98,7 @@ agent --url="$url"
 if [ -d /opt/browser ]; then
     agent --url="$url" --result=error
     curl -fsS -b "$cookies" "$url/" -o /opt/browser/dashboard.html
+    curl -fsS -b "$cookies" "$url/agents/$id" -o /opt/browser/machine.html
     curl -fsS -b "$cookies" "$url/updates" -o /opt/browser/updates.html
     agent --url="$url" --result=error
     curl -fsS -b "$cookies" -H 'Accept: application/json' "$url/dashboard/live" -o /opt/browser/live.json
@@ -112,6 +113,13 @@ if [ -d /opt/browser ]; then
             VALUES (UUID(),'$id','$task',UTC_TIMESTAMP()-INTERVAL $((4-n)) MINUTE,UTC_TIMESTAMP(),$n,$n*100,$n*10,'success',UTC_TIMESTAMP())"
         curl -fsS -b "$cookies" "$url/agents/$id/tasks/$task" -o "/opt/browser/task-$n.html"
     done
+
+    # Replay the same installation under two accounts and a fresh session of the first.
+    curl -fsS -c "$cookies" "$url/login" -o "$work/page"
+    post /login -d 'login=operator&password=Other-password-2'
+    curl -fsS -b "$cookies" "$url/" -o /opt/browser/operator.html
+    login "$version"
+    cp "$work/page" /opt/browser/signed-in-again.html
 fi
 
 echo 'Checking rollback to Monitor 1.5.6'

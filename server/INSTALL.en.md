@@ -33,7 +33,7 @@ Two rules:
 
 ✅ A file such as `custos-server-1.5.2.zip` is downloaded. Do not unpack it on your computer.
 
-> A test build that is not released yet (for example, to check a fix): **Actions** → **Server** on the left → the top run with a green check mark → at the bottom, in **Artifacts**, `custos-server`. It downloads as `custos-server.zip`; the commands below work for it too. Such builds are kept for 14 days.
+> For a test build, open **Actions → Server**, choose the successful run for your commit and download `custos-server-<version>.zip` from **Artifacts**. Compare its SHA-256 with the run summary. The separate **.1-test.zip** is for testing updates. Both are kept for 14 days.
 
 ---
 
@@ -289,7 +289,16 @@ In the client settings, paste it under **Control Panel** (**Monitoring server** 
 `custos-linux-<version>.zip` package under **Updates**, then run the command from **Headless Linux server** on
 the server. Approve the machine under **Machines**. [Linux agent requirements and commands](../client/README.md#custos-for-linux)
 
-**Set up the same task on several machines.** Open **Templates → New template**. The editor starts with a full backup, one empty source and one empty destination. Fill in the paths and schedule, save the template, then apply it to a group or to selected machines.
+**Set up the same task on several machines.** Open **Templates → New template**. The editor starts with a full backup, one empty source and one empty destination. Fill in the paths and schedule, then save the template.
+
+1. Choose a group, individual machines or previously linked tasks. Select **Review distribution**. This step does not queue any changes.
+2. Check names, time zones, current and proposed schedules, enabled states and storage destinations. The panel explains why each skipped machine is ineligible. Review pre- and post-backup commands and arguments in the template editor.
+3. Review the connections. A new password goes to every eligible machine using that account. A blank field preserves an existing password on the machine, even when replacing a pending distribution. Send separately to machines with different passwords. Cloud accounts must already be connected locally.
+4. Select **Confirm distribution**. A review is valid once for 15 minutes. If the group, task or settings change, reopen the template and review again. The panel queues a task creation or update. It sends no separate run command. An enabled task can start on schedule or catch up on a missed run. Wait for the agent to respond and try a restore.
+
+After upgrading, review pending cloud distributions again. The panel cancels old commands without a record of the selected cloud connection. Review again if the login changed after confirmation. Update the agent as well to check at execution time. If two accounts display the same name, verify the profile on the machine.
+
+These internal templates are for your own machines. Share a `.custos-template` file separately using a desktop client that includes the template wizard. Recipients check the author, choose their own paths and configure their own connections.
 
 ---
 
@@ -423,11 +432,11 @@ Do not share the link publicly. If it got to the wrong place, press "Generate a 
 | Home shows a red message "Background jobs (cron) …" | Cron does not work: check step 12. By hand: `php8.4 bin/cron.php --verbose` in the `server` folder must print a `{ ... }` block without errors. |
 | Telegram test: `Telegram is not reachable` | The server cannot reach `api.telegram.org`. If your provider blocks it, enter a proxy in the "Proxy" field, for example `socks5h://192.0.2.1:1080`. |
 | Telegram test: `HTTP 401` | Wrong token: copy it from the `@BotFather` message again. |
-| Telegram test: `HTTP 400 Bad Request: chat not found` | Wrong Chat ID, or the bot is not in the group (items 2–3 of part 9). |
-| Telegram test: `HTTP 403` | The bot was removed from the group or blocked in the personal chat. Add it again. |
-| Test email: `Could not connect to SMTP host`, `SMTP connect() failed` or `Could not authenticate` | Check the server, port and encryption (587 is STARTTLS, 465 is SSL), login and password. Many mail services require an "app password" instead of the normal one. |
-| The page says "Internal server error", and the log in `var/log` has `Server key ... is missing` | The server key is gone, for example the `server` folder was deleted and unpacked again. Run `php8.4 bin/install.php`: it creates the key. Agents that were already connected have to register again. |
-| Error 500, or `Permission denied` for the `var` folder or `Server key ... cannot be read` in the log | The files were unpacked or the installation was run as root. As root run `chown -R custos:custos /home/custos/htdocs/custos.lan` and check again. |
+| Telegram test with `Telegram answered HTTP 400` | Check the Chat ID and whether the bot has been added to the group. Telegram may also reject an invalid request. |
+| Telegram test with `Telegram answered HTTP 403` | Check whether the bot can post in the target chat and whether it is blocked. |
+| Test email: `Could not connect to SMTP host`, `SMTP delivery failed` or `Could not authenticate` | Check the server, port and encryption (587 is STARTTLS, 465 is SSL), login and password. Many mail services require an "app password" instead of the normal one. |
+| The page says "Internal server error", and the log in `var/log` has `Server key is missing` or `Server key is damaged` | First [restore the original keys, configuration and database](RECOVERY.en.md) from the same backup. Only after permanent key loss, move any damaged key to protected storage, create a new pair with `php8.4 bin/install.php --replace-lost-key` and register every agent again. |
+| Error 500, or `Permission denied` for the `var` folder or `Server key cannot be read` in the log | The files were unpacked or the installation was run as root. As root run `chown -R custos:custos /home/custos/htdocs/custos.lan` and check again. |
 | Zabbix: the item "CUSTOS: status data" is not supported, the error has `401` | The `{$CUSTOS.TOKEN}` macro is wrong (or the token was generated again). Copy the token from the page "Zabbix and wall screen" again. |
 | Zabbix: the error has `403` and `ip_not_allowed` | The Zabbix server address is not in "Allowed from". Add it (the address is in the answer) or clear the field. |
 | Zabbix: the error has `Couldn't resolve host` or `Connection refused` | The Zabbix server cannot reach the site: check `{$CUSTOS.URL}` and step 20. |
@@ -446,6 +455,15 @@ On **Updates**, choose **Stable** or **Preview** under **GitHub release channel*
 Stable is the default. Preview also includes published pre-releases. Both skip drafts. Switching to Stable
 cancels a queued pre-release update for the panel that has yet to start. Choose which stored packages to deploy
 separately under **For deployment**.
+
+Owners can expand **Updates → Components** to compare installed PHPMailer and Chart.js versions with the
+newer package on the selected channel. Bundled PHP applies only to Windows Setup. The ZIP leaves the system
+PHP version unchanged. Releases without a component inventory show installed versions only. If a request
+fails, check the time of the last successful check.
+
+When two runs share the same start, finish and receipt times down to the second, the Panel keeps the error
+or warning visible and records the last successful backup separately. Upgrading does not reopen historical
+incidents. The next finish report refreshes the task summary. Earlier runs remain in the journal.
 
 <a id="update-monitor-itself"></a>
 
@@ -567,7 +585,7 @@ The script asks for the site address (it suggests `http://server-IP`) and the lo
 
 - Running it again is safe: settings, keys, the database and users stay.
 - Updating: with "Update the control panel to …" under Updates, or `sudo bash install.sh --update`. The script downloads the newest release, checks its SHA-256 and installs it with `bin/update.php`, like the button of the site: if anything fails, the old version comes back by itself. Without access to GitHub: `sudo bash install.sh --update --package=custos-server-1.5.2.zip`.
-- HTTPS: if the site has a public name that points to this server, add `--https`. The Let's Encrypt certificate renews by itself.
+- For a site with a matching DNS name, use `--https`. The installer requests a certificate before giving out a connection string. If this fails, restrict access to the site, check DNS and nginx, and retry. Existing HTTP listeners can still be active. Check certificate trust and renewal (`certbot renew --dry-run`) before connecting agents.
 - If the server cannot reach GitHub, download the package (step 1), put it next to the script and run `sudo bash install.sh --package=custos-server-1.5.2.zip` (with the name of your file).
 - All options: `bash install.sh --help`.
 
@@ -633,8 +651,12 @@ systemctl restart php8.3-fpm
 nano /etc/nginx/sites-available/custos
 ```
 
+Wall links and one-time installer URLs contain secrets. Define the log format in the nginx `http` context, outside the `server` block. An update preserves existing site and proxy settings, including those managed by Certbot. Check every access log, including HTTPS redirects. Error logs may still include URLs. Restrict access to them, redact them before sharing and revoke any exposed links.
+
 ```nginx
+log_format custos_safe '$remote_addr $time_iso8601 "$request_method" $status $body_bytes_sent';
 server {
+    access_log /var/log/nginx/custos-access.log custos_safe;
     listen 80;
     server_name custos.lan;
     root /var/www/custos/server/public;

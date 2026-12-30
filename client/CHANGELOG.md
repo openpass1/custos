@@ -16,6 +16,36 @@ How to write it:
 
 The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGELOG-legacy.md).
 
+## 2.0.1
+
+### Added
+- Linux: Save a separate receipt for each application backup and verify the selected date before restoring files and SQL.
+
+### Improved
+- Windows and Linux desktop users can try a restore to an empty folder with a receipt from the service history.
+- The task preview now reminds you to pause application writes when backing up files and databases together.
+- Review local account mappings and open settings before importing tasks. Imported tasks start disabled by default.
+- Identify incomplete backups before recovery and see a warning after files have been restored.
+- See when files and databases may reflect different times and how to repeat a restore that skipped files.
+- Recovery plans now show database import steps only for usable exports, even when server roles are restored separately.
+- Linux: Use the commands in the task preview to list backup dates and test a restore in a separate folder.
+- Linux: Application checks now show interrupted attempts separately from the last verified backup at each destination.
+
+### Fixed
+- Restore reports now mark the backup as incomplete when a file version required for the selected date is missing or damaged.
+- Keep queued backups after a clock correction and wait until their scheduled time before starting them.
+- Keep expired backups from starting after a clock correction and restart if the queue could not remove them.
+- Leave cloud app settings unchanged when a missing agent key blocks a task import.
+- Reject a Control Panel template when the selected cloud account name has changed since review.
+- Detect file changes that preserve both size and modification time when selecting local and network files.
+- Stop publication of separate backup sets when files change during a combined database and file backup.
+- Linux and macOS: Show the selected SMB share in the task preview even after the temporary mount is closed.
+- Keep local changes when a Control Panel template arrives with an outdated task revision.
+- Reject outdated Control Panel commands after a task is replaced by an import or a newer template.
+- macOS: Keep the installed agent when a package cannot safely reuse protected configuration files.
+- Linux: Reconnecting, switching or resetting a Control Panel connection now stops if the binding changed during confirmation.
+- Linux: If an application backup fails on one disk, only copies that reached their final location are marked as verified.
+
 ## 2.0.0
 
 ### Added

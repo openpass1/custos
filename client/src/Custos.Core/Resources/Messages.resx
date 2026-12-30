@@ -25,6 +25,15 @@
   <data name="RunAborted" xml:space="preserve">
     <value>The run was stopped.</value>
   </data>
+  <data name="MixedCaptureScope" xml:space="preserve">
+    <value>File and database checks do not prove a common point in time. Pause application writes for a consistent backup and verify restored records against their attachments.</value>
+  </data>
+  <data name="MixedCaptureResult" xml:space="preserve">
+    <value>Files and databases may reflect different points in time. For a trial restore, use a separate empty folder and check records in a test database against their attachments.</value>
+  </data>
+  <data name="MixedSourceChanged" xml:space="preserve">
+    <value>Files changed during the database and file backup. No new set was published. Pause writes to the application and retry.</value>
+  </data>
   <data name="NothingChanged" xml:space="preserve">
     <value>No file has changed since the last backup, so no new set was made.</value>
   </data>
@@ -914,6 +923,12 @@
   <data name="RestoreFullMissing" xml:space="preserve">
     <value>The full copy «{0}» this set builds on is not in the destination.</value>
   </data>
+  <data name="RestoreSetIncompleteLabel" xml:space="preserve">
+    <value>Incomplete backup</value>
+  </data>
+  <data name="RestoreSetIncomplete" xml:space="preserve">
+    <value>This backup is incomplete. Some files or databases may be missing.</value>
+  </data>
   <data name="RestoreStarted" xml:space="preserve">
     <value>Restoring «{0}» to {1}. Sets used: {2}.</value>
   </data>
@@ -943,6 +958,9 @@
   </data>
   <data name="RestoreSkipped" xml:space="preserve">
     <value>Skipped, already there: {0}</value>
+  </data>
+  <data name="RestoreSkippedCheck" xml:space="preserve">
+    <value>Skipped files were not restored from this backup. For a full check, repeat the restore in a new empty folder.</value>
   </data>
   <data name="RestoreFileFailed" xml:space="preserve">
     <value>Not restored: {0}: {1}</value>
@@ -1162,6 +1180,36 @@
   </data>
   <data name="DbNotFound" xml:space="preserve">
     <value>The database «{0}» is not on {1}.</value>
+  </data>
+  <data name="DbPreviewUnavailable" xml:space="preserve">
+    <value>Could not read the database list. Check the source, client tools and service account permissions.</value>
+  </data>
+  <data name="DbPreviewFile" xml:space="preserve">
+    <value>Database or schema «{0}» → {1}</value>
+  </data>
+  <data name="DbPreviewUsers" xml:space="preserve">
+    <value>Users and permissions → {0}</value>
+  </data>
+  <data name="DbPreviewExcluded" xml:space="preserve">
+    <value>Excluded by the task · «{0}»</value>
+  </data>
+  <data name="DbPreviewMissing" xml:space="preserve">
+    <value>Requested database or schema «{0}» is missing, hidden or unavailable for export.</value>
+  </data>
+  <data name="DbPreviewIncomplete" xml:space="preserve">
+    <value>Check the database selection and access rights. Some or all databases are unavailable for export.</value>
+  </data>
+  <data name="DbPreviewStream" xml:space="preserve">
+    <value>SQL dumps stream into the backup set without a separate temporary dump file.</value>
+  </data>
+  <data name="DbPreviewStage" xml:space="preserve">
+    <value>Temporary folder · {0}. Allow space for one uncompressed export at a time.</value>
+  </data>
+  <data name="DbPreviewStageAll" xml:space="preserve">
+    <value>Temporary folder · {0}. For 7z, allow space for all binary exports at once before compression.</value>
+  </data>
+  <data name="DbPreviewLimits" xml:space="preserve">
+    <value>Only visible databases and schemas are listed. Export permissions and dump sizes are checked during backup.</value>
   </data>
   <data name="DumpWritten" xml:space="preserve">
     <value>Dump taken: {0} ({1})</value>
@@ -1554,6 +1602,12 @@ Load a database into an empty one: tables already there get in the way.</value>
   <data name="RemoteTarWritten" xml:space="preserve">
     <value>Files of the server taken: {0} files and {1} folders and links ({2})</value>
   </data>
+  <data name="RestoreReceiptMismatch" xml:space="preserve">
+    <value>The application backup could not be verified against the supplied manifest SHA-256.</value>
+  </data>
+  <data name="RestoreReceiptTarget" xml:space="preserve">
+    <value>Choose an empty directory owned by the agent (0700) outside the backup folder, with no symbolic links.</value>
+  </data>
   <data name="RestoreRemoteNeedsFolder" xml:space="preserve">
     <value>A copy of a Linux server is restored only into a folder of this computer: choose one.</value>
   </data>
@@ -1885,6 +1939,15 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="MonitorUpdateInstalling" xml:space="preserve">
     <value>Installing the update from {0} to {1}: the service stops for a minute and starts again.</value>
   </data>
+  <data name="MacUpdateKeyUnavailable" xml:space="preserve">
+    <value>CUSTOS cannot confirm access to the existing key after an update. A different ad-hoc build may lose access to the System keychain. Keep the current version, keys and settings.</value>
+  </data>
+  <data name="MacInstallerRejected" xml:space="preserve">
+    <value>The macOS installer did not confirm the update. Check /var/log/install.log.</value>
+  </data>
+  <data name="MacInstallerNoStop" xml:space="preserve">
+    <value>The macOS installer did not stop the service in 10 minutes. Check /var/log/install.log.</value>
+  </data>
   <data name="MonitorUpdateNoStop" xml:space="preserve">
     <value>Custos.Updater did not stop the service in 10 minutes</value>
   </data>
@@ -2131,6 +2194,21 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="CloudAppsSaved" xml:space="preserve">
     <value>The applications of CUSTOS at the cloud drives were changed by {0}.</value>
   </data>
+  <data name="TransferAccountKind" xml:space="preserve">
+    <value>An account ID belongs to an incompatible account type on this computer. Correct the account binding before importing this task.</value>
+  </data>
+  <data name="TransferAccountConflict" xml:space="preserve">
+    <value>The account ID belongs to a different login or access key on this computer. Nothing was imported. Reopen the file with the updated client and check the local account.</value>
+  </data>
+  <data name="TransferChanged" xml:space="preserve">
+    <value>The tasks or accounts changed during review. Reopen the file or start the export again.</value>
+  </data>
+  <data name="TransferRunExpired" xml:space="preserve">
+    <value>Skipped a queued run because the task was replaced during import. Review the new task before starting it.</value>
+  </data>
+  <data name="TransferInvalid" xml:space="preserve">
+    <value>invalid task or account data, or duplicate IDs</value>
+  </data>
   <data name="ExportNotAFile" xml:space="preserve">
     <value>This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».</value>
   </data>
@@ -2253,6 +2331,81 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="SevenZipEncodingMemory" xml:space="preserve">
     <value>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or fewer threads, then run the task again.</value>
+  </data>
+  <data name="SelectionBusy" xml:space="preserve">
+    <value>Another test is in progress without a preview. Wait for it to finish and test the task again.</value>
+  </data>
+  <data name="SelectionDate" xml:space="preserve">
+    <value>Checked at {0}. Test again after a backup or a change to the files or storage.</value>
+  </data>
+  <data name="SelectionExpired" xml:space="preserve">
+    <value>This preview is no longer available. Test the saved task again as a local administrator.</value>
+  </data>
+  <data name="SelectionScope" xml:space="preserve">
+    <value>The service checked the live source metadata. A skipped directory counts once. The actual run can read a different snapshot, reuse files or encounter read errors.</value>
+  </data>
+  <data name="SelectionTotals" xml:space="preserve">
+    <value>Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}</value>
+  </data>
+  <data name="SelectionPartial" xml:space="preserve">
+    <value>Some checks are incomplete or paths need attention. See the task test report before starting.</value>
+  </data>
+  <data name="SelectionSamples" xml:space="preserve">
+    <value>Only examples are shown. The totals cover all entries the service could enumerate.</value>
+  </data>
+  <data name="SelectionRestore" xml:space="preserve">
+    <value>After the first backup, select its date in Restore and choose a new empty folder. Open a file from the copy. For a database, test the export on a separate instance.</value>
+  </data>
+  <data name="SelectionSource" xml:space="preserve">
+    <value>Source · {0}</value>
+  </data>
+  <data name="SelectionTarget" xml:space="preserve">
+    <value>Destination · {0}</value>
+  </data>
+  <data name="SelectionVolumeWarning" xml:space="preserve">
+    <value>Multiple destinations are on the same volume. For protection against drive failure, use an independent storage device.</value>
+  </data>
+  <data name="SelectionSameVolume" xml:space="preserve">
+    <value>Same volume · {0} and {1}</value>
+  </data>
+  <data name="SelectionInclude" xml:space="preserve">
+    <value>Include files · {0}</value>
+  </data>
+  <data name="SelectionExclude" xml:space="preserve">
+    <value>Exclude files · {0}</value>
+  </data>
+  <data name="SelectionExcludeDir" xml:space="preserve">
+    <value>Exclude folders · {0}</value>
+  </data>
+  <data name="SelectionSelected" xml:space="preserve">
+    <value>Included · {0}</value>
+  </data>
+  <data name="SelectionDirect" xml:space="preserve">
+    <value>Included directly · {0} · A single-file source bypasses folder filters.</value>
+  </data>
+  <data name="SelectionExcluded" xml:space="preserve">
+    <value>Skipped · {0} · {1}</value>
+  </data>
+  <data name="SelectionMask" xml:space="preserve">
+    <value>Matches exclusion mask {0}</value>
+  </data>
+  <data name="SelectionAttribute" xml:space="preserve">
+    <value>Skipped attributes · {0}</value>
+  </data>
+  <data name="SelectionNoMatch" xml:space="preserve">
+    <value>No include mask matched</value>
+  </data>
+  <data name="SelectionDirectoryLink" xml:space="preserve">
+    <value>Link to a directory</value>
+  </data>
+  <data name="SelectionDestination" xml:space="preserve">
+    <value>Backup destination inside a source</value>
+  </data>
+  <data name="SelectionFiltered" xml:space="preserve">
+    <value>Excluded by the selection rules</value>
+  </data>
+  <data name="SelectionNonRecursive" xml:space="preserve">
+    <value>Subfolders are disabled</value>
   </data>
   <data name="PathCheckUnsupported" xml:space="preserve">
     <value>This edition does not support task path testing.</value>
@@ -2499,5 +2652,218 @@ is missing on the new server gets the number of the old one. To see what a tar h
   </data>
   <data name="WorkspaceDbFailed" xml:space="preserve">
     <value>Could not verify the entire backup. Check the database and destination results, then the agent log.</value>
+  </data>
+  <data name="ForecastType" xml:space="preserve">
+    <value>Expected backup type at the time of this check — {0}.</value>
+  </data>
+  <data name="ForecastMirror" xml:space="preserve">
+    <value>This task updates a mirror without creating a chain of backups.</value>
+  </data>
+  <data name="ForecastAlwaysFull" xml:space="preserve">
+    <value>This task creates a full backup on every run.</value>
+  </data>
+  <data name="ForecastUnsupported" xml:space="preserve">
+    <value>The backup type is unknown. A forecast is unavailable.</value>
+  </data>
+  <data name="ForecastHistory" xml:space="preserve">
+    <value>Last full backup at {0}. Successful backups since then — {1}.</value>
+  </data>
+  <data name="ForecastNoPredecessor" xml:space="preserve">
+    <value>The last write is unconfirmed. A full backup will start a new chain.</value>
+  </data>
+  <data name="ForecastIncremental" xml:space="preserve">
+    <value>Restoring requires the full backup and each subsequent incremental backup in this chain.</value>
+  </data>
+  <data name="ForecastDifferential" xml:space="preserve">
+    <value>Restoring requires the full backup and the selected differential backup.</value>
+  </data>
+  <data name="ForecastCheckChain" xml:space="preserve">
+    <value>At run time, missing or incompatible sets in any destination can require a full backup.</value>
+  </data>
+  <data name="ForecastFullRules" xml:space="preserve">
+    <value>Full backup schedule — {0}.</value>
+  </data>
+  <data name="ForecastVerifyNext" xml:space="preserve">
+    <value>The service will verify the next new backup.</value>
+  </data>
+  <data name="ForecastVerifyNumber" xml:space="preserve">
+    <value>Verification is due on backup number {0}, counting the next new backup as number one.</value>
+  </data>
+  <data name="ForecastVerifyOff" xml:space="preserve">
+    <value>Automatic verification of new backups is off.</value>
+  </data>
+  <data name="ForecastStoredNext" xml:space="preserve">
+    <value>Stored backups are due for verification on the next successful run.</value>
+  </data>
+  <data name="ForecastStoredFrom" xml:space="preserve">
+    <value>Stored backups are due for verification on the first successful run starting on or after {0}.</value>
+  </data>
+  <data name="ForecastStoredOff" xml:space="preserve">
+    <value>Scheduled verification of stored backups is off.</value>
+  </data>
+  <data name="ForecastStoredOutOfRange" xml:space="preserve">
+    <value>The verification interval for stored backups exceeds the calendar range.</value>
+  </data>
+  <data name="TemplateNotTrusted" xml:space="preserve">
+    <value>Check the file signature, the independently obtained publisher fingerprint and the installed version of the service.</value>
+  </data>
+  <data name="TemplateBindingsInvalid" xml:space="preserve">
+    <value>Check the local files, databases, destinations and schedule selected for this template.</value>
+  </data>
+  <data name="TemplateChanged" xml:space="preserve">
+    <value>The review has expired or the selection has changed. Check the template and local choices again.</value>
+  </data>
+  <data name="TemplateAnotherPublisher" xml:space="preserve">
+    <value>A different publisher has already used this template ID here. The existing task was left unchanged.</value>
+  </data>
+  <data name="TemplateCheckUnavailable" xml:space="preserve">
+    <value>The check could not finish. Verify access to the selected resources and try again.</value>
+  </data>
+  <data name="TemplateRevisionConflict" xml:space="preserve">
+    <value>This revision has different contents. Ask the publisher for a newer revision.</value>
+  </data>
+  <data name="TemplateRevisionDowngrade" xml:space="preserve">
+    <value>This revision is older than or equal to the highest accepted revision. Ask the publisher for a newer one.</value>
+  </data>
+  <data name="TemplateChangeBusy" xml:space="preserve">
+    <value>The task is running, being checked or queued. Wait for it to finish and review the plan again.</value>
+  </data>
+  <data name="RecoveryTarget" xml:space="preserve">
+    <value>To restore with a receipt, select an existing empty local folder without links and disable file replacement. On Linux, use a separate folder owned by root with permissions 0700. Protect every parent directory from writes by other users.</value>
+  </data>
+  <data name="RecoveryOriginalNetwork" xml:space="preserve">
+    <value>CUSTOS cannot check original network paths automatically. Choose a separate local folder for the restore.</value>
+  </data>
+  <data name="RecoveryUnverified" xml:space="preserve">
+    <value>CUSTOS could not confirm that the backup is complete and matches the receipt.</value>
+  </data>
+  <data name="RecoveryReceiptMissing" xml:space="preserve">
+    <value>This backup has no complete chain of saved receipts. Choose another restore point or verify the source before using ordinary restore.</value>
+  </data>
+  <data name="RecoveryPreviewBusy" xml:space="preserve">
+    <value>The backup contents cannot be checked right now. Wait for the restore to finish and try again.</value>
+  </data>
+  <data name="RecoveryGuideTitle" xml:space="preserve">
+    <value>CUSTOS recovery plan</value>
+  </data>
+  <data name="RecoveryGuidePreview" xml:space="preserve">
+    <value>This preview has not written any files. It contains local paths and database names. Keep it private.</value>
+  </data>
+  <data name="RecoveryGuidePoint" xml:space="preserve">
+    <value>Task {0} · set {1} · backup started {2} · {3}</value>
+  </data>
+  <data name="RecoveryGuideVerified" xml:space="preserve">
+    <value>The manifests in the chain match the receipt. Use only a receipt that a trusted administrator saved separately from the backup. CUSTOS checks file and dump contents during protected restore.</value>
+  </data>
+  <data name="RecoveryGuideUnchecked" xml:space="preserve">
+    <value>The manifests have not been checked against an independent receipt. Verify the source before restoring. This preview cannot confirm the integrity of the backup.</value>
+  </data>
+  <data name="RecoveryGuideCounts" xml:space="preserve">
+    <value>Regular files selected {0} · files to skip {1} · conflicts {2}</value>
+  </data>
+  <data name="RecoveryGuideConflict" xml:space="preserve">
+    <value>Some entries cannot be restored. Resolve the conflicts and generate a new plan before proceeding.</value>
+  </data>
+  <data name="RecoveryGuideSkipWarning" xml:space="preserve">
+    <value>Skipped entries will remain as they are. Treat them as unverified, even if a file with the same name already exists.</value>
+  </data>
+  <data name="RecoveryGuideChain" xml:space="preserve">
+    <value>Backup chain in restore order ({0})</value>
+  </data>
+  <data name="RecoveryGuideFolder" xml:space="preserve">
+    <value>Folder</value>
+  </data>
+  <data name="RecoveryGuideSources" xml:space="preserve">
+    <value>Original paths -&gt; paths inside the set ({0})</value>
+  </data>
+  <data name="RecoveryGuideRoot" xml:space="preserve">
+    <value>root of the set</value>
+  </data>
+  <data name="RecoveryGuideTarget" xml:space="preserve">
+    <value>Restore files to {0}</value>
+  </data>
+  <data name="RecoveryGuideSkip" xml:space="preserve">
+    <value>Keep existing files.</value>
+  </data>
+  <data name="RecoveryGuideReplace" xml:space="preserve">
+    <value>Replace existing files. Check the target folder carefully.</value>
+  </data>
+  <data name="RecoveryGuideOlder" xml:space="preserve">
+    <value>Replace only files older than the copies in the backup.</value>
+  </data>
+  <data name="RecoveryGuideExamples" xml:space="preserve">
+    <value>File examples · set and path in the set -&gt; intended destination</value>
+  </data>
+  <data name="RecoveryGuideCopy" xml:space="preserve">
+    <value>Restore</value>
+  </data>
+  <data name="RecoveryGuideOmit" xml:space="preserve">
+    <value>Skip</value>
+  </data>
+  <data name="RecoveryGuideUnavailable" xml:space="preserve">
+    <value>Unavailable</value>
+  </data>
+  <data name="RecoveryGuideOmitted" xml:space="preserve">
+    <value>Additional entries not shown — {0}.</value>
+  </data>
+  <data name="RecoveryGuideShortened" xml:space="preserve">
+    <value>[shortened]</value>
+  </data>
+  <data name="RecoveryGuidePrivate" xml:space="preserve">
+    <value>[address or credentials hidden]</value>
+  </data>
+  <data name="RecoveryGuideDumps" xml:space="preserve">
+    <value>Database exports ({0}) · skipped {1} · unavailable {2} · path in the set -&gt; intended destination</value>
+  </data>
+  <data name="RecoveryGuideIncompleteDumps" xml:space="preserve">
+    <value>Incomplete exports to be saved for inspection ({0}). Do not import them.</value>
+  </data>
+  <data name="RecoveryGuidePendingDumps" xml:space="preserve">
+    <value>Exports with unknown completion status ({0}). CUSTOS can check these only during the restore. Do not import them until the check succeeds.</value>
+  </data>
+  <data name="RecoveryGuideIncompleteDump" xml:space="preserve">
+    <value>Incomplete · do not import</value>
+  </data>
+  <data name="RecoveryGuidePendingDump" xml:space="preserve">
+    <value>Completion unconfirmed</value>
+  </data>
+  <data name="RecoveryGuideDumpFolder" xml:space="preserve">
+    <value>Look for restored dumps in the db subfolder of {0}. Only use files reported as successfully restored.</value>
+  </data>
+  <data name="RecoveryGuideNoDumpFolder" xml:space="preserve">
+    <value>No folder selected for database exports. CUSTOS will not restore any dumps.</value>
+  </data>
+  <data name="RecoveryGuideRoles" xml:space="preserve">
+    <value>Users, roles and grants</value>
+  </data>
+  <data name="RecoveryGuideFileCheck" xml:space="preserve">
+    <value>Checking the restored files</value>
+  </data>
+  <data name="RecoveryGuideFileSteps" xml:space="preserve">
+    <value>Use an empty local folder away from production data. Allow only trusted people to access it until the restore is complete. Check free space and access rights. Review the restore log, file counts, errors and omissions. Compare known checksums and open sample documents read-only. Do not execute restored programs or scripts.</value>
+  </data>
+  <data name="RecoveryGuideRetry" xml:space="preserve">
+    <value>If there are errors or unexpected omissions, keep the backup intact and retry in a new empty folder. Do not put an incomplete result into service.</value>
+  </data>
+  <data name="RecoveryGuideImport" xml:space="preserve">
+    <value>Manual database recovery on an isolated test system</value>
+  </data>
+  <data name="RecoveryGuideIsolation" xml:space="preserve">
+    <value>Use a separate test instance with compatible tools and no access to production systems. Review scripts and target names before importing. A backup can contain executable code.</value>
+  </data>
+  <data name="RecoveryGuideRoleWarning" xml:space="preserve">
+    <value>Role exports may contain password hashes and elevated privileges. Review grants first. Recreate only necessary roles and preserve the test administrator account.</value>
+  </data>
+  <data name="RecoveryGuidePostgres" xml:space="preserve">
+    <value>PostgreSQL · Prepare the required owners and roles. Create an empty database with createdb and load the SQL file using psql with ON_ERROR_STOP enabled.</value>
+  </data>
+  <data name="RecoveryGuideMysql" xml:space="preserve">
+    <value>MySQL / MariaDB · Check which database the SQL script selects. Create an empty database, verify its character set and load the file using mysql or mariadb.</value>
+  </data>
+  <data name="RecoveryGuideUnknownDb" xml:space="preserve">
+    <value>Unknown database format. Identify the engine and compatible restore tools before using this file.</value>
+  </data>
+  <data name="RecoveryGuideValidate" xml:space="preserve">
+    <value>Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent records and access rights. Test the application read-only against the restored data. Check that files and databases agree before switching over.</value>
   </data>
 </root>

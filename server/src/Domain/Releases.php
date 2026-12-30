@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Domain;
 
 use Custos\App;
+use Custos\Infra\Time;
 
 /**
  * Releases of CUSTOS on GitHub (section 8). The checker reads the list of releases of the repository and
@@ -123,6 +124,36 @@ final class Releases
         return $this->settings->get('releases_check') !== '0';
     }
 
+    public function lastSuccessfulCheck(): string
+    {
+        $channel = $this->channel();
+        return $this->settings->get("releases_{$channel}_success_at") ?: $this->legacySuccess($channel);
+    }
+
+    /** Before successful checks were tracked, only the latest attempt and its error were stored. */
+    private function legacySuccess(string $channel): string
+    {
+        if ($this->settings->get('releases_check_error') !== ''
+            || ($channel === self::PREVIEW && $this->settings->get('releases_channels_checked') === '')) {
+            return '';
+        }
+        return $this->settings->get('releases_checked_at');
+    }
+
+    private function recordCheck(int $now, string $error): void
+    {
+        // One complete lookup covers both channels. Preserve a known legacy success on the first failure after upgrade.
+        foreach ([self::STABLE, self::PREVIEW] as $channel) {
+            $key = "releases_{$channel}_success_at";
+            if ($error === '') {
+                $this->settings->set($key, Time::db($now));
+            } elseif ($this->settings->get($key) === '' && ($previous = $this->legacySuccess($channel)) !== '') {
+                $this->settings->set($key, $previous);
+            }
+        }
+        GitHubCheck::Custos->record($this->settings, $now, $error);
+    }
+
     /** Reads the releases on GitHub and remembers the newest of each part. False when the list could not be read. */
     public function check(int $now): bool
     {
@@ -131,7 +162,7 @@ final class Releases
         [$status, $body] = $response;
         $releases = json_decode($body, true);
         if ($status !== 200 || !is_array($releases) || !str_starts_with(ltrim($body), '[')) {
-            GitHubCheck::Custos->record($this->settings, $now, GitHubCheck::error($response));
+            $this->recordCheck($now, GitHubCheck::error($response));
             return false;
         }
         $verified = [];
@@ -147,8 +178,8 @@ final class Releases
             $this->remember('release_' . $part, self::pick($releases, $part), $tags, true, $incomplete);
             $this->remember('release_' . $part . '_preview', self::pick($preview, $part, true), $tags, false, $incomplete);
         }
+        $this->recordCheck($now, $siteError);
         $this->settings->set('releases_channels_checked', '1');
-        GitHubCheck::Custos->record($this->settings, $now, $siteError);
         return true;
     }
 
@@ -211,7 +242,7 @@ final class Releases
     /**
      * The newest release of a part in GitHub's list: version, tag, url (the release page), published_at, the package
      * (zip_name, zip_url, zip_size), prerelease, sha256 (GitHub's digest of the package, when given), sums_url (the release's
-     * SHA256SUMS.txt, when present) and installers (name => address). Desktop releases are selected by their
+     * SHA256SUMS.txt, when present), installers (name => address) and optional panel components. Desktop releases are selected by their
      * DEB/RPM installers, independently of the Linux agent ZIP.
      */
     public static function pick(array $releases, string $part, bool $includePreview = false): ?array
@@ -272,8 +303,30 @@ final class Releases
                 'installers' => $installers,
                 'installer_sha256' => $installerDigests,
             ];
+            if ($part === 'server' && ($components = self::panelComponents($release['body'] ?? null, $version)) !== null) {
+                $best['components'] = $components;
+            }
         }
         return $best;
+    }
+
+    /**
+     * Only cache the three version numbers from the release workflow's inventory line.
+     * The declaration is informational. It has no bearing on package selection or verification.
+     *
+     * @return ?array<string, string>
+     */
+    private static function panelComponents(mixed $body, string $version): ?array
+    {
+        if (!is_string($body) || preg_match_all('~^CUSTOS Panel \S+ — PHPMailer ~m', $body) !== 1) {
+            return null;
+        }
+        $v = '([0-9]{1,6}(?:\.[0-9]{1,6}){2})';
+        $line = '~^CUSTOS Panel ' . $v . ' — PHPMailer ' . $v . ', Chart\.js ' . $v . ', PHP ' . $v . ' \(Windows\)\.\r?$~m';
+        if (!preg_match($line, $body, $match) || $match[1] !== $version) {
+            return null;
+        }
+        return ['PHPMailer' => $match[2], 'Chart.js' => $match[3], 'PHP' => $match[4]];
     }
 
     /** The newest release of a part found by the last check. */

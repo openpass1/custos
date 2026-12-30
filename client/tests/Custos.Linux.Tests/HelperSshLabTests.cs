@@ -397,10 +397,12 @@ public sealed partial class HelperSshLabTests
         AssertReleased(disk);
     }
 
+    private enum PostgresSession { Administrator, Application, TableDenied, LoginDenied }
+
     // Only the known local peer of this synthetic lab receives SQL on stdin. The product restores
     // files only. It never invokes a database client on the destination to execute remote output.
     private static async Task<string> SqlAsync(string database, string sql, CancellationToken token,
-        int port = PostgresPort, bool expectDenied = false)
+        int port = PostgresPort, PostgresSession session = PostgresSession.Administrator)
     {
         var start = new ProcessStartInfo("/usr/sbin/runuser")
         {
@@ -412,6 +414,7 @@ public sealed partial class HelperSshLabTests
                 "HOME=/run/postgresql/home", "PATH=/usr/bin:/bin", "/usr/lib/postgresql/16/bin/psql",
                 "-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=verbose",
                 "--host=/run/postgresql", "--port=" + port.ToString(CultureInfo.InvariantCulture), "--dbname", database,
+                "--username", session == PostgresSession.Administrator ? "postgres" : "custos_user",
             },
         };
         start.Environment.Clear();
@@ -419,10 +422,16 @@ public sealed partial class HelperSshLabTests
         using var stop = KillOnStop(process, token);
         var output = process.StandardOutput.ReadToEndAsync(token);
         var errors = process.StandardError.ReadToEndAsync(token);
-        await process.StandardInput.WriteLineAsync(sql.AsMemory(), token);
+        if (session != PostgresSession.LoginDenied)
+            await process.StandardInput.WriteLineAsync(sql.AsMemory(), token);
         process.StandardInput.Close();
         await process.WaitForExitAsync(token);
-        if (expectDenied)
+        if (session == PostgresSession.LoginDenied)
+        {
+            Assert.Equal(2, process.ExitCode);
+            Assert.Contains("Peer authentication failed for user \"custos_user\"", await errors, StringComparison.Ordinal);
+        }
+        else if (session == PostgresSession.TableDenied)
         {
             Assert.Equal(3, process.ExitCode);
             string message = await errors;

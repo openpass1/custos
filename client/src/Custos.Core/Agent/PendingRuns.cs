@@ -23,14 +23,26 @@ public sealed class PendingRuns
     }
 
     /// <summary>Adds a run unless its task is already queued.</summary>
-    public bool TryEnqueue(QueuedRun run)
+    public bool TryEnqueue(QueuedRun run, Func<QueuedRun?, bool>? beforeAdd = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         lock (_lock)
         {
-            if (_entries.Any(e => SameTask(e.TaskId, run.TaskId)))
+            var existing = _entries.Find(e => SameTask(e.TaskId, run.TaskId));
+            if (existing is not null && existing.ImportStamp >= run.ImportStamp)
             {
                 return false;
+            }
+
+            // A fresh run may arrive before import has cancelled a request for the previous task.
+            // A failed persistence callback must leave that previous entry intact.
+            if (beforeAdd?.Invoke(existing) == false)
+            {
+                return false;
+            }
+            if (existing is not null)
+            {
+                _entries.Remove(existing);
             }
 
             _entries.Add(run);
@@ -43,6 +55,14 @@ public sealed class PendingRuns
         lock (_lock)
         {
             return _entries.Any(e => SameTask(e.TaskId, taskId));
+        }
+    }
+
+    public QueuedRun? Find(string taskId)
+    {
+        lock (_lock)
+        {
+            return _entries.Find(e => SameTask(e.TaskId, taskId));
         }
     }
 
@@ -65,11 +85,11 @@ public sealed class PendingRuns
         }
     }
 
-    public bool Remove(string taskId)
+    public bool Remove(string taskId, long? beforeImport = null)
     {
         lock (_lock)
         {
-            return _entries.RemoveAll(e => SameTask(e.TaskId, taskId)) > 0;
+            return _entries.RemoveAll(e => SameTask(e.TaskId, taskId) && (beforeImport is null || e.ImportStamp < beforeImport)) > 0;
         }
     }
 

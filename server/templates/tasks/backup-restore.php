@@ -39,6 +39,9 @@ $remoteOff = TaskEdits::remoteEditOff($agent);
             <?php if ($listData['sets'] === []): ?>
                 <p class="empty"><?= e(t('restore.no_sets')) ?></p>
             <?php elseif (!$active): ?>
+                <?php if (in_array(true, array_column($listData['sets'], 'incomplete'), true)): ?>
+                    <p class="alert alert-warn"><?= e(t('restore.incomplete_hint')) ?></p>
+                <?php endif ?>
                 <form method="post" class="stack" action="<?= e(url($restoreUrl . '/start')) ?>"
                       data-confirm="<?= e(t('restore.confirm.start')) ?>">
                     <?= csrf_field() ?><input type="hidden" name="list_id" value="<?= e($list['id']) ?>">
@@ -51,6 +54,7 @@ $remoteOff = TaskEdits::remoteEditOff($agent);
                             <label class="check">
                                 <input type="radio" name="set" value="<?= e($key) ?>" required>
                                 <span>
+                                    <?php if (!empty($set['incomplete'])): ?><strong><?= e(t('restore.incomplete')) ?></strong> · <?php endif ?>
                                     <strong><?= e(fmt_time($set['started_at'])) ?> · <?= e(t('restore.destination', ['id' => $store])) ?></strong>
                                     <br><?= e($set['name']) ?> · <?= e(t('restore.storage.' . $set['storage'])) ?> · <?= e(fmt_bytes($set['bytes'])) ?>
                                 </span>
@@ -63,7 +67,7 @@ $remoteOff = TaskEdits::remoteEditOff($agent);
                             <option value=""><?= e(t('restore.select')) ?></option>
                             <?php foreach ($listData['sets'] as $key => $set): ?>
                                 <?php $store = $destinations[$set['destination_id']] ?? $set['destination_id']; ?>
-                                <option value="<?= e($key) ?>"><?= e(implode(' · ', [fmt_time($set['started_at']), $set['name'],
+                                <option value="<?= e($key) ?>"><?= !empty($set['incomplete']) ? e(t('restore.incomplete')) . ' · ' : '' ?><?= e(implode(' · ', [fmt_time($set['started_at']), $set['name'],
                                     t('restore.destination', ['id' => $store]), t('backup.' . $set['backup_type']),
                                     t('restore.storage.' . $set['storage']), fmt_bytes($set['bytes'])])) ?></option>
                             <?php endforeach ?>
@@ -88,6 +92,9 @@ $remoteOff = TaskEdits::remoteEditOff($agent);
     <?php endif ?>
     <?php if ($job !== null): ?>
         <p><?= e(t($missing ? 'restore.last_known' : 'restore.accepted')) ?> · <?= badge($job['state'], t('restore.state.' . $job['state'])) ?></p>
+        <?php if (!empty($job['incomplete'])): ?>
+            <p class="alert alert-warn"><?= e(t('restore.incomplete_result')) ?></p>
+        <?php endif ?>
         <dl class="props">
             <dt><?= e(t('restore.output')) ?></dt>
             <dd><code><?= e('restores/' . $job['job_id']) ?></code> · <?= e(t('restore.output_hint')) ?></dd>
@@ -154,6 +161,9 @@ $remoteOff = TaskEdits::remoteEditOff($agent);
         <p><?= e(t('restore.export_requirements')) ?></p>
     <?php else: ?>
         <p class="alert alert-warn"><?= e(t('restore.export_warning')) ?></p>
+        <p><?= e(t('restore.check_group')) ?></p>
+        <pre><code>getent group custos-restore
+getent passwd | awk -F: -v gid="$(getent group custos-restore | cut -d: -f3)" 'gid != "" &amp;&amp; $4 == gid { print $1 }'</code></pre>
         <form method="post" class="stack" action="<?= e(url($restoreUrl . '/export')) ?>" data-confirm="<?= e(t('restore.export_confirm')) ?>">
             <?= csrf_field() ?>
             <input type="hidden" name="job_id" value="<?= e($job['job_id']) ?>">

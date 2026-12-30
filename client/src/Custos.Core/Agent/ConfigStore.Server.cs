@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Custos.Core.Backup;
@@ -16,6 +17,26 @@ public sealed record ServerTaskChange(TaskDefinition Saved, TaskDefinition? Prev
 
 /// <summary>An account sent with <c>task.upsert</c>, its secret already decrypted (A.4).</summary>
 public sealed record ServerCredential(string Id, string Kind, string User, string? Domain, string Secret);
+
+/// <summary>Older panels omit the revision. Their commands cannot authorize an imported replacement.</summary>
+public readonly record struct ServerTaskRevision(int? Value)
+{
+    public const string Conflict = "task_revision_conflict";
+
+    public bool Matches(TaskDefinition task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return Value is { } revision ? revision > 0 && task.Revision == revision : task.ImportStamp == 0;
+    }
+
+    internal void RequireMatch(TaskDefinition task)
+    {
+        if (!Matches(task))
+        {
+            throw new ConfigException(Conflict) { IsConflict = true };
+        }
+    }
+}
 
 /// <summary>Changes that come from the monitoring server and the configuration snapshot (A.4, A.6).</summary>
 public sealed partial class ConfigStore
@@ -238,16 +259,26 @@ public sealed partial class ConfigStore
 
     /// <summary>
     /// <c>task.upsert</c> (A.4): creates or replaces a task with the accounts that came with it. The last edit wins: a
-    /// task changed here meanwhile is replaced all the same, and its version is returned as overwritten.
+    /// task changed here meanwhile is returned as overwritten. Template deployments and imported tasks require an exact revision.
     /// </summary>
     /// <exception cref="ConfigException">The task or an account is not valid.</exception>
-    public ServerTaskChange UpsertFromServer(JsonElement taskJson, int baseRevision, IReadOnlyList<ServerCredential> credentials, DateTimeOffset now)
+    public ServerTaskChange UpsertFromServer(JsonElement taskJson, int baseRevision, IReadOnlyList<ServerCredential> credentials,
+        DateTimeOffset now, bool requireBaseRevision = false, JsonElement cloudBindings = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
+        // A.4 delivery metadata must never become task extension data or travel with an export.
+        if (taskJson.ValueKind == JsonValueKind.Object && taskJson.TryGetProperty("cloud_bindings", out _))
+        {
+            throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+        }
         TaskDefinition task;
         try
         {
             task = taskJson.Deserialize(ConfigJsonContext.Default.TaskDefinition) ?? throw new ConfigException(Messages.MonitorTaskNotObject);
+        }
+        catch (JsonException) when (cloudBindings.ValueKind != JsonValueKind.Undefined)
+        {
+            throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
         }
         catch (JsonException ex)
         {
@@ -263,8 +294,24 @@ public sealed partial class ConfigStore
 
         lock (_lock)
         {
+            // A local reconnect can reuse a credential ID without editing this task. Compare the A.6
+            // labels while holding the same lock as SaveCloudAccount, before touching any credentials.
+            if (cloudBindings.ValueKind != JsonValueKind.Undefined && (!requireBaseRevision || !MatchesCloudBindings(task, cloudBindings)))
+            {
+                throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+            }
             Normalize(task);
             var existing = Find(task.Id);
+            // The heartbeat used to deliver a template can race a local save. Check the same task
+            // under the writer lock, before storing credentials or changing the configuration.
+            if (requireBaseRevision && existing is null && baseRevision != 0)
+            {
+                throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+            }
+            if (existing is not null && (requireBaseRevision || existing.ImportStamp != 0))
+            {
+                new ServerTaskRevision(baseRevision).RequireMatch(existing);
+            }
             if (_tasks.Tasks.Any(t => t.Application?.CredentialId is { } credentialId && UsesCredential(task, credentialId))
                 || !KeepsSnapshotAccounts(task, existing))
             {
@@ -303,6 +350,15 @@ public sealed partial class ConfigStore
                     throw new ConfigException(Messages.CloudAccountOnlyConnected);
                 }
 
+                if (requireBaseRevision && index >= 0)
+                {
+                    var current = stored[index].Credential;
+                    if (current.Kind != credential.Kind || current.User != credential.User ||
+                        (current.Domain ?? string.Empty) != (credential.Domain ?? string.Empty))
+                    {
+                        throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+                    }
+                }
                 var protectedCredential = Protect(credential, input.Secret);
                 if (index >= 0)
                 {
@@ -319,7 +375,8 @@ public sealed partial class ConfigStore
 
             Validate(task, AccountKinds(stored));
             bool conflict = existing is not null && existing.Revision != baseRevision;
-            task.Revision = Math.Max(existing?.Revision ?? 0, baseRevision) + 1;
+            task.ImportStamp = existing?.ImportStamp ?? 0;
+            task.Revision = NextTaskRevision(Math.Max(existing?.Revision ?? 0, baseRevision));
             task.UpdatedAt = Truncate(now);
             task.UpdatedBy = ServerAuthor(task.UpdatedBy);
 
@@ -345,10 +402,57 @@ public sealed partial class ConfigStore
         }
     }
 
+    private bool MatchesCloudBindings(TaskDefinition task, JsonElement bindings)
+    {
+        if (bindings.ValueKind != JsonValueKind.Object || task.Destinations is not { Count: > 0 })
+        {
+            return false;
+        }
+        var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var destination in task.Destinations)
+        {
+            if (destination is null)
+            {
+                return false;
+            }
+            var id = destination.CredentialId;
+            var stored = id is null ? null : FindCredential(id);
+            if (!DestinationKinds.IsCloudDrive(destination.Kind))
+            {
+                if (CredentialKinds.IsCloud(stored?.Credential.Kind))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (id is not { Length: 36 } || !Guid.TryParseExact(id, "D", out var key) || key == Guid.Empty
+                || stored?.SecretDpapi is not { Length: > 0 } || stored.Credential.Kind != DestinationKinds.CredentialKind(destination.Kind)
+                || string.IsNullOrWhiteSpace(stored.Credential.User))
+            {
+                return false;
+            }
+            // Several destinations may use one account. Hash exactly the UTF-8 label sent in A.6.
+            expected[id] = MonitorCrypto.Sha256Hex(Encoding.UTF8.GetBytes(stored.Credential.User));
+        }
+        if (expected.Count == 0)
+        {
+            return false;
+        }
+        foreach (var pair in bindings.EnumerateObject())
+        {
+            // Enumerating the wire object and removing each match also rejects duplicate and extra IDs.
+            if (!expected.Remove(pair.Name, out var digest) || pair.Value.ValueKind != JsonValueKind.String || !pair.Value.ValueEquals(digest))
+            {
+                return false;
+            }
+        }
+        return expected.Count == 0;
+    }
+
     /// <summary><c>task.enable</c> and <c>task.disable</c> (A.4): a new revision with the other state.</summary>
     /// <returns>The change, or null when the task is already so.</returns>
     /// <exception cref="ConfigException">No such task, or the task cannot be enabled.</exception>
-    public TaskChange? SetEnabled(string taskId, bool enabled, string updatedBy, DateTimeOffset now)
+    public TaskChange? SetEnabled(string taskId, bool enabled, string updatedBy, DateTimeOffset now, ServerTaskRevision revision = default)
     {
         lock (_lock)
         {
@@ -357,6 +461,7 @@ public sealed partial class ConfigStore
             {
                 throw ProtectedTaskError(existing);
             }
+            revision.RequireMatch(existing);
             if (existing.Enabled == enabled)
             {
                 return null;
@@ -369,7 +474,7 @@ public sealed partial class ConfigStore
                 Validate(copy);
             }
 
-            copy.Revision = existing.Revision + 1;
+            copy.Revision = NextTaskRevision(existing.Revision);
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
             var tasks = new List<TaskDefinition>(_tasks.Tasks);
@@ -493,6 +598,10 @@ public sealed partial class ConfigStore
             return changed;
         }
     }
+
+    // Saving a managed task reads its grant while holding this lock. Binding writers must
+    // take the locks in the same order, and release both before publishing a snapshot.
+    internal Lock.Scope EnterBindingChange() => _lock.EnterScope();
 
     /// <summary>Sets the address of the monitoring server (a local setting, A.9); null = no server.</summary>
     public void SetServerUrl(string? url)

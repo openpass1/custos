@@ -12,12 +12,21 @@ permissions:
 
 jobs:
   apps:
-    name: WordPress and Dovecot · recover on a clean server
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    name: WordPress and Dovecot · two dates ${{ matrix.source }} → ${{ matrix.target }} (${{ matrix.mode }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { source: x64, target: x64, runner: ubuntu-24.04, mode: native }
+          - { source: arm64, target: arm64, runner: ubuntu-24.04-arm, mode: native }
+          - { source: x64, target: arm64, runner: ubuntu-24.04, mode: QEMU }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
     env:
       VERSION: ${{ inputs.version }}
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      LAB_SOURCE: ${{ matrix.source }}
+      LAB_TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -27,31 +36,41 @@ jobs:
         with:
           name: lab-linux
           path: packages
-      - name: Verify the package and prepare offline fixtures
+      - name: Verify both packages and prepare offline fixtures
         run: |
           set -euo pipefail
+          test "$RUNNER_ARCH" = "${LAB_SOURCE^^}"
           (cd packages && sha256sum --strict -c SHA256SUMS.txt && test "$(cat COMMIT.txt)" = "$SOURCE_SHA")
-          mkdir agent probe
-          tar -xzf packages/custos-linux-x64.tar.gz -C agent
+          mkdir source receiver probe
+          tar -xzf "packages/custos-linux-$LAB_SOURCE.tar.gz" -C source
+          tar -xzf "packages/custos-linux-$LAB_TARGET.tar.gz" -C receiver
           cp client/tools/ci-application-restore.py probe/apps.py
           cp .github/scripts/lab-linux-upgrade.py probe/ipc.py
+          cp .github/scripts/lab-app-revisions.py probe/revisions.py
           cp .github/scripts/lab-app-recovery.py probe/recover.py
           curl --proto '=https' -fsSL --retry 3 -o wordpress.tar.gz \
             https://codeload.github.com/WordPress/WordPress/tar.gz/refs/tags/6.8.3
           echo '0fc5c8f7f95282f4df30b1688468f35332bd806a4791e2e34343b98baa492478  wordpress.tar.gz' | sha256sum --strict -c
-          chmod -R a+rX agent probe wordpress.tar.gz
+          chmod -R a+rX source receiver probe wordpress.tar.gz
           docker build --target agent -t custos-app-recovery - < client/tools/ci-application-restore.Dockerfile
-      - name: Back up with the packaged service, restore into empty databases and verify HTTP and IMAP
+          if [[ $LAB_SOURCE != "$LAB_TARGET" ]]; then
+            docker build --target arm64-on-x64 -t custos-app-arm64 - < client/tools/ci-application-restore.Dockerfile
+          fi
+      - name: Take two backups, reject swapped receipts and verify each date over HTTP and IMAP
         run: |
           set -euo pipefail
           sets=$(docker volume create)
           receipts=$(docker volume create)
           trap 'docker volume rm "$sets" "$receipts"' EXIT
           options=(--rm --network none --cap-drop=ALL --security-opt=no-new-privileges
-                   -v "$PWD/agent:/opt/custos:ro" -v "$PWD/probe:/probe:ro")
-          docker run "${options[@]}" -v "$PWD/wordpress.tar.gz:/wordpress.tar.gz:ro" \
+                   -e LAB_SOURCE -e LAB_TARGET -v "$PWD/probe:/probe:ro")
+          docker run "${options[@]}" -v "$PWD/source:/opt/custos:ro" -v "$PWD/wordpress.tar.gz:/wordpress.tar.gz:ro" \
             -v "$sets:/sets" -v "$receipts:/receipts" \
             custos-app-recovery python3 -IB /probe/recover.py backup "$VERSION"
-          # The clean target sees only the read-only sets and test receipts. Never upload either.
-          docker run "${options[@]}" -v "$sets:/sets:ro" -v "$receipts:/receipts:ro" \
-            custos-app-recovery python3 -IB /probe/recover.py restore "$VERSION"
+          # A new container and empty databases for each date. Never upload sets or receipts.
+          receiver=custos-app-recovery
+          if [[ $LAB_SOURCE != "$LAB_TARGET" ]]; then receiver=custos-app-arm64; fi
+          for date in 1 2; do
+            docker run "${options[@]}" -v "$PWD/receiver:/opt/custos:ro" -v "$sets:/sets:ro" -v "$receipts:/receipts:ro" \
+              "$receiver" python3 -IB /probe/recover.py restore "$VERSION" "$date"
+          done

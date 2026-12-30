@@ -6,6 +6,7 @@
 //   php bin/install.php                       asks for the first administrator's login and password
 //   php bin/install.php --admin-login=admin   takes the password from the CUSTOS_ADMIN_PASSWORD environment variable
 //   php bin/install.php --language=en         sets the default language of the site (ru or en; Settings change it later)
+//   php bin/install.php --replace-lost-key   create a new identity after permanent key loss (agents must reconnect)
 //   php bin/install.php --cron-added          leaves out the cron hint (install.sh writes the cron job itself)
 
 declare(strict_types=1);
@@ -22,6 +23,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use Custos\Cli;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\Users;
+use Custos\Infra\Log;
 use Custos\Infra\Migrator;
 
 $options = Cli::options($argv);
@@ -45,7 +47,7 @@ $app = Cli::boot();
 try {
     $db = $app->db();
 } catch (PDOException $e) {
-    Cli::fail('Cannot connect to the database: ' . $e->getMessage() . '. Check the "db" section of config/config.php.');
+    Cli::fail('Cannot connect to the database: ' . Log::diagnostic($e) . '. Check the "db" section of config/config.php.');
 }
 $version = (string) $db->value('SELECT VERSION()');
 $isMaria = stripos($version, 'mariadb') !== false;
@@ -72,6 +74,13 @@ Cli::ok('Folder ' . $app->config->varDir() . ' is ready');
 
 // 5. Server keys (A.2).
 $keys = $app->keys();
+// Rerunning Setup on a partially restored site must not silently change its identity.
+if (!$keys->exists() && ($options['replace-lost-key'] ?? false) !== true
+    && (is_file($app->config->keysDir() . '/server.pub') || $app->users()->count() > 0
+        || $db->value('SELECT 1 FROM agents LIMIT 1') !== null)) {
+    Cli::fail('Server key is missing. Restore the original key as described in RECOVERY.md. '
+        . 'Only after permanent loss, run bin/install.php --replace-lost-key and register every agent again.');
+}
 try {
     $created = $keys->create();
     $keys->privateKey();
@@ -81,6 +90,10 @@ try {
 Cli::ok($created ? 'Created the server key pair in ' . $app->config->keysDir() : 'Server key pair already exists');
 
 // 6. The first administrator.
+if (!str_starts_with(strtolower($app->config->url()), 'https://')) {
+    $app->useLanguage($language);
+    Cli::warn($app->lang()->get('login.http_warning'));
+}
 $users = $app->users();
 if ($users->count() === 0) {
     $login = is_string($options['admin-login'] ?? null) ? $options['admin-login'] : Cli::prompt('Login of the first administrator: ');

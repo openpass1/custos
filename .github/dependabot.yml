@@ -27,3 +27,26 @@ updates:
     groups:
       legacy-servicing:
         patterns: ["*"]
+
+  - package-ecosystem: composer
+    directory: /server
+    schedule:
+      interval: daily
+    groups:
+      panel-test-tools:
+        dependency-type: development
+        update-types: [minor, patch]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+
+  # Test images only. Keep the compatibility matrix on its selected OS and application lines.
+  - package-ecosystem: docker
+    directories: ["/client/tools", "/client/tools/publication-reboot", "/helper/tests", "/helper/tests/reboot"]
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

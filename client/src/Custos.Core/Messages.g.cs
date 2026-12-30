@@ -17,6 +17,15 @@ static partial class Messages
     /// <summary>The run was stopped.</summary>
     public static string RunAborted => Get(nameof(RunAborted));
 
+    /// <summary>File and database checks do not prove a common point in time. Pause application writes for a consistent bac...</summary>
+    public static string MixedCaptureScope => Get(nameof(MixedCaptureScope));
+
+    /// <summary>Files and databases may reflect different points in time. For a trial restore, use a separate empty folder ...</summary>
+    public static string MixedCaptureResult => Get(nameof(MixedCaptureResult));
+
+    /// <summary>Files changed during the database and file backup. No new set was published. Pause writes to the applicatio...</summary>
+    public static string MixedSourceChanged => Get(nameof(MixedSourceChanged));
+
     /// <summary>No file has changed since the last backup, so no new set was made.</summary>
     public static string NothingChanged => Get(nameof(NothingChanged));
 
@@ -902,6 +911,12 @@ static partial class Messages
     /// <summary>The full copy «{0}» this set builds on is not in the destination.</summary>
     public static string RestoreFullMissing => Get(nameof(RestoreFullMissing));
 
+    /// <summary>Incomplete backup</summary>
+    public static string RestoreSetIncompleteLabel => Get(nameof(RestoreSetIncompleteLabel));
+
+    /// <summary>This backup is incomplete. Some files or databases may be missing.</summary>
+    public static string RestoreSetIncomplete => Get(nameof(RestoreSetIncomplete));
+
     /// <summary>Restoring «{0}» to {1}. Sets used: {2}.</summary>
     public static string RestoreStarted => Get(nameof(RestoreStarted));
 
@@ -931,6 +946,9 @@ static partial class Messages
 
     /// <summary>Skipped, already there: {0}</summary>
     public static string RestoreSkipped => Get(nameof(RestoreSkipped));
+
+    /// <summary>Skipped files were not restored from this backup. For a full check, repeat the restore in a new empty folder.</summary>
+    public static string RestoreSkippedCheck => Get(nameof(RestoreSkippedCheck));
 
     /// <summary>Not restored: {0}: {1}</summary>
     public static string RestoreFileFailed => Get(nameof(RestoreFileFailed));
@@ -1150,6 +1168,36 @@ static partial class Messages
 
     /// <summary>The database «{0}» is not on {1}.</summary>
     public static string DbNotFound => Get(nameof(DbNotFound));
+
+    /// <summary>Could not read the database list. Check the source, client tools and service account permissions.</summary>
+    public static string DbPreviewUnavailable => Get(nameof(DbPreviewUnavailable));
+
+    /// <summary>Database or schema «{0}» → {1}</summary>
+    public static string DbPreviewFile => Get(nameof(DbPreviewFile));
+
+    /// <summary>Users and permissions → {0}</summary>
+    public static string DbPreviewUsers => Get(nameof(DbPreviewUsers));
+
+    /// <summary>Excluded by the task · «{0}»</summary>
+    public static string DbPreviewExcluded => Get(nameof(DbPreviewExcluded));
+
+    /// <summary>Requested database or schema «{0}» is missing, hidden or unavailable for export.</summary>
+    public static string DbPreviewMissing => Get(nameof(DbPreviewMissing));
+
+    /// <summary>Check the database selection and access rights. Some or all databases are unavailable for export.</summary>
+    public static string DbPreviewIncomplete => Get(nameof(DbPreviewIncomplete));
+
+    /// <summary>SQL dumps stream into the backup set without a separate temporary dump file.</summary>
+    public static string DbPreviewStream => Get(nameof(DbPreviewStream));
+
+    /// <summary>Temporary folder · {0}. Allow space for one uncompressed export at a time.</summary>
+    public static string DbPreviewStage => Get(nameof(DbPreviewStage));
+
+    /// <summary>Temporary folder · {0}. For 7z, allow space for all binary exports at once before compression.</summary>
+    public static string DbPreviewStageAll => Get(nameof(DbPreviewStageAll));
+
+    /// <summary>Only visible databases and schemas are listed. Export permissions and dump sizes are checked during backup.</summary>
+    public static string DbPreviewLimits => Get(nameof(DbPreviewLimits));
 
     /// <summary>Dump taken: {0} ({1})</summary>
     public static string DumpWritten => Get(nameof(DumpWritten));
@@ -1538,6 +1586,12 @@ static partial class Messages
     /// <summary>Files of the server taken: {0} files and {1} folders and links ({2})</summary>
     public static string RemoteTarWritten => Get(nameof(RemoteTarWritten));
 
+    /// <summary>The application backup could not be verified against the supplied manifest SHA-256.</summary>
+    public static string RestoreReceiptMismatch => Get(nameof(RestoreReceiptMismatch));
+
+    /// <summary>Choose an empty directory owned by the agent (0700) outside the backup folder, with no symbolic links.</summary>
+    public static string RestoreReceiptTarget => Get(nameof(RestoreReceiptTarget));
+
     /// <summary>A copy of a Linux server is restored only into a folder of this computer: choose one.</summary>
     public static string RestoreRemoteNeedsFolder => Get(nameof(RestoreRemoteNeedsFolder));
 
@@ -1865,6 +1919,15 @@ static partial class Messages
     /// <summary>Installing the update from {0} to {1}: the service stops for a minute and starts again.</summary>
     public static string MonitorUpdateInstalling => Get(nameof(MonitorUpdateInstalling));
 
+    /// <summary>CUSTOS cannot confirm access to the existing key after an update. A different ad-hoc build may lose access ...</summary>
+    public static string MacUpdateKeyUnavailable => Get(nameof(MacUpdateKeyUnavailable));
+
+    /// <summary>The macOS installer did not confirm the update. Check /var/log/install.log.</summary>
+    public static string MacInstallerRejected => Get(nameof(MacInstallerRejected));
+
+    /// <summary>The macOS installer did not stop the service in 10 minutes. Check /var/log/install.log.</summary>
+    public static string MacInstallerNoStop => Get(nameof(MacInstallerNoStop));
+
     /// <summary>Custos.Updater did not stop the service in 10 minutes</summary>
     public static string MonitorUpdateNoStop => Get(nameof(MonitorUpdateNoStop));
 
@@ -2111,6 +2174,21 @@ static partial class Messages
     /// <summary>The applications of CUSTOS at the cloud drives were changed by {0}.</summary>
     public static string CloudAppsSaved => Get(nameof(CloudAppsSaved));
 
+    /// <summary>An account ID belongs to an incompatible account type on this computer. Correct the account binding before ...</summary>
+    public static string TransferAccountKind => Get(nameof(TransferAccountKind));
+
+    /// <summary>The account ID belongs to a different login or access key on this computer. Nothing was imported. Reopen th...</summary>
+    public static string TransferAccountConflict => Get(nameof(TransferAccountConflict));
+
+    /// <summary>The tasks or accounts changed during review. Reopen the file or start the export again.</summary>
+    public static string TransferChanged => Get(nameof(TransferChanged));
+
+    /// <summary>Skipped a queued run because the task was replaced during import. Review the new task before starting it.</summary>
+    public static string TransferRunExpired => Get(nameof(TransferRunExpired));
+
+    /// <summary>invalid task or account data, or duplicate IDs</summary>
+    public static string TransferInvalid => Get(nameof(TransferInvalid));
+
     /// <summary>This is not a file of CUSTOS tasks. Choose a file saved with «Export tasks to a file…».</summary>
     public static string ExportNotAFile => Get(nameof(ExportNotAFile));
 
@@ -2233,6 +2311,81 @@ static partial class Messages
 
     /// <summary>7-Zip ran out of memory during compression (0x8007000E). Free up memory or select a smaller dictionary or f...</summary>
     public static string SevenZipEncodingMemory => Get(nameof(SevenZipEncodingMemory));
+
+    /// <summary>Another test is in progress without a preview. Wait for it to finish and test the task again.</summary>
+    public static string SelectionBusy => Get(nameof(SelectionBusy));
+
+    /// <summary>Checked at {0}. Test again after a backup or a change to the files or storage.</summary>
+    public static string SelectionDate => Get(nameof(SelectionDate));
+
+    /// <summary>This preview is no longer available. Test the saved task again as a local administrator.</summary>
+    public static string SelectionExpired => Get(nameof(SelectionExpired));
+
+    /// <summary>The service checked the live source metadata. A skipped directory counts once. The actual run can read a di...</summary>
+    public static string SelectionScope => Get(nameof(SelectionScope));
+
+    /// <summary>Selected files · {0} ({1})   Skipped entries · {2}   Databases selected · {3}   Missing · {4}</summary>
+    public static string SelectionTotals => Get(nameof(SelectionTotals));
+
+    /// <summary>Some checks are incomplete or paths need attention. See the task test report before starting.</summary>
+    public static string SelectionPartial => Get(nameof(SelectionPartial));
+
+    /// <summary>Only examples are shown. The totals cover all entries the service could enumerate.</summary>
+    public static string SelectionSamples => Get(nameof(SelectionSamples));
+
+    /// <summary>After the first backup, select its date in Restore and choose a new empty folder. Open a file from the copy...</summary>
+    public static string SelectionRestore => Get(nameof(SelectionRestore));
+
+    /// <summary>Source · {0}</summary>
+    public static string SelectionSource => Get(nameof(SelectionSource));
+
+    /// <summary>Destination · {0}</summary>
+    public static string SelectionTarget => Get(nameof(SelectionTarget));
+
+    /// <summary>Multiple destinations are on the same volume. For protection against drive failure, use an independent stor...</summary>
+    public static string SelectionVolumeWarning => Get(nameof(SelectionVolumeWarning));
+
+    /// <summary>Same volume · {0} and {1}</summary>
+    public static string SelectionSameVolume => Get(nameof(SelectionSameVolume));
+
+    /// <summary>Include files · {0}</summary>
+    public static string SelectionInclude => Get(nameof(SelectionInclude));
+
+    /// <summary>Exclude files · {0}</summary>
+    public static string SelectionExclude => Get(nameof(SelectionExclude));
+
+    /// <summary>Exclude folders · {0}</summary>
+    public static string SelectionExcludeDir => Get(nameof(SelectionExcludeDir));
+
+    /// <summary>Included · {0}</summary>
+    public static string SelectionSelected => Get(nameof(SelectionSelected));
+
+    /// <summary>Included directly · {0} · A single-file source bypasses folder filters.</summary>
+    public static string SelectionDirect => Get(nameof(SelectionDirect));
+
+    /// <summary>Skipped · {0} · {1}</summary>
+    public static string SelectionExcluded => Get(nameof(SelectionExcluded));
+
+    /// <summary>Matches exclusion mask {0}</summary>
+    public static string SelectionMask => Get(nameof(SelectionMask));
+
+    /// <summary>Skipped attributes · {0}</summary>
+    public static string SelectionAttribute => Get(nameof(SelectionAttribute));
+
+    /// <summary>No include mask matched</summary>
+    public static string SelectionNoMatch => Get(nameof(SelectionNoMatch));
+
+    /// <summary>Link to a directory</summary>
+    public static string SelectionDirectoryLink => Get(nameof(SelectionDirectoryLink));
+
+    /// <summary>Backup destination inside a source</summary>
+    public static string SelectionDestination => Get(nameof(SelectionDestination));
+
+    /// <summary>Excluded by the selection rules</summary>
+    public static string SelectionFiltered => Get(nameof(SelectionFiltered));
+
+    /// <summary>Subfolders are disabled</summary>
+    public static string SelectionNonRecursive => Get(nameof(SelectionNonRecursive));
 
     /// <summary>This edition does not support task path testing.</summary>
     public static string PathCheckUnsupported => Get(nameof(PathCheckUnsupported));
@@ -2479,4 +2632,217 @@ static partial class Messages
 
     /// <summary>Could not verify the entire backup. Check the database and destination results, then the agent log.</summary>
     public static string WorkspaceDbFailed => Get(nameof(WorkspaceDbFailed));
+
+    /// <summary>Expected backup type at the time of this check — {0}.</summary>
+    public static string ForecastType => Get(nameof(ForecastType));
+
+    /// <summary>This task updates a mirror without creating a chain of backups.</summary>
+    public static string ForecastMirror => Get(nameof(ForecastMirror));
+
+    /// <summary>This task creates a full backup on every run.</summary>
+    public static string ForecastAlwaysFull => Get(nameof(ForecastAlwaysFull));
+
+    /// <summary>The backup type is unknown. A forecast is unavailable.</summary>
+    public static string ForecastUnsupported => Get(nameof(ForecastUnsupported));
+
+    /// <summary>Last full backup at {0}. Successful backups since then — {1}.</summary>
+    public static string ForecastHistory => Get(nameof(ForecastHistory));
+
+    /// <summary>The last write is unconfirmed. A full backup will start a new chain.</summary>
+    public static string ForecastNoPredecessor => Get(nameof(ForecastNoPredecessor));
+
+    /// <summary>Restoring requires the full backup and each subsequent incremental backup in this chain.</summary>
+    public static string ForecastIncremental => Get(nameof(ForecastIncremental));
+
+    /// <summary>Restoring requires the full backup and the selected differential backup.</summary>
+    public static string ForecastDifferential => Get(nameof(ForecastDifferential));
+
+    /// <summary>At run time, missing or incompatible sets in any destination can require a full backup.</summary>
+    public static string ForecastCheckChain => Get(nameof(ForecastCheckChain));
+
+    /// <summary>Full backup schedule — {0}.</summary>
+    public static string ForecastFullRules => Get(nameof(ForecastFullRules));
+
+    /// <summary>The service will verify the next new backup.</summary>
+    public static string ForecastVerifyNext => Get(nameof(ForecastVerifyNext));
+
+    /// <summary>Verification is due on backup number {0}, counting the next new backup as number one.</summary>
+    public static string ForecastVerifyNumber => Get(nameof(ForecastVerifyNumber));
+
+    /// <summary>Automatic verification of new backups is off.</summary>
+    public static string ForecastVerifyOff => Get(nameof(ForecastVerifyOff));
+
+    /// <summary>Stored backups are due for verification on the next successful run.</summary>
+    public static string ForecastStoredNext => Get(nameof(ForecastStoredNext));
+
+    /// <summary>Stored backups are due for verification on the first successful run starting on or after {0}.</summary>
+    public static string ForecastStoredFrom => Get(nameof(ForecastStoredFrom));
+
+    /// <summary>Scheduled verification of stored backups is off.</summary>
+    public static string ForecastStoredOff => Get(nameof(ForecastStoredOff));
+
+    /// <summary>The verification interval for stored backups exceeds the calendar range.</summary>
+    public static string ForecastStoredOutOfRange => Get(nameof(ForecastStoredOutOfRange));
+
+    /// <summary>Check the file signature, the independently obtained publisher fingerprint and the installed version of the...</summary>
+    public static string TemplateNotTrusted => Get(nameof(TemplateNotTrusted));
+
+    /// <summary>Check the local files, databases, destinations and schedule selected for this template.</summary>
+    public static string TemplateBindingsInvalid => Get(nameof(TemplateBindingsInvalid));
+
+    /// <summary>The review has expired or the selection has changed. Check the template and local choices again.</summary>
+    public static string TemplateChanged => Get(nameof(TemplateChanged));
+
+    /// <summary>A different publisher has already used this template ID here. The existing task was left unchanged.</summary>
+    public static string TemplateAnotherPublisher => Get(nameof(TemplateAnotherPublisher));
+
+    /// <summary>The check could not finish. Verify access to the selected resources and try again.</summary>
+    public static string TemplateCheckUnavailable => Get(nameof(TemplateCheckUnavailable));
+
+    /// <summary>This revision has different contents. Ask the publisher for a newer revision.</summary>
+    public static string TemplateRevisionConflict => Get(nameof(TemplateRevisionConflict));
+
+    /// <summary>This revision is older than or equal to the highest accepted revision. Ask the publisher for a newer one.</summary>
+    public static string TemplateRevisionDowngrade => Get(nameof(TemplateRevisionDowngrade));
+
+    /// <summary>The task is running, being checked or queued. Wait for it to finish and review the plan again.</summary>
+    public static string TemplateChangeBusy => Get(nameof(TemplateChangeBusy));
+
+    /// <summary>To restore with a receipt, select an existing empty local folder without links and disable file replacement...</summary>
+    public static string RecoveryTarget => Get(nameof(RecoveryTarget));
+
+    /// <summary>CUSTOS cannot check original network paths automatically. Choose a separate local folder for the restore.</summary>
+    public static string RecoveryOriginalNetwork => Get(nameof(RecoveryOriginalNetwork));
+
+    /// <summary>CUSTOS could not confirm that the backup is complete and matches the receipt.</summary>
+    public static string RecoveryUnverified => Get(nameof(RecoveryUnverified));
+
+    /// <summary>This backup has no complete chain of saved receipts. Choose another restore point or verify the source befo...</summary>
+    public static string RecoveryReceiptMissing => Get(nameof(RecoveryReceiptMissing));
+
+    /// <summary>The backup contents cannot be checked right now. Wait for the restore to finish and try again.</summary>
+    public static string RecoveryPreviewBusy => Get(nameof(RecoveryPreviewBusy));
+
+    /// <summary>CUSTOS recovery plan</summary>
+    public static string RecoveryGuideTitle => Get(nameof(RecoveryGuideTitle));
+
+    /// <summary>This preview has not written any files. It contains local paths and database names. Keep it private.</summary>
+    public static string RecoveryGuidePreview => Get(nameof(RecoveryGuidePreview));
+
+    /// <summary>Task {0} · set {1} · backup started {2} · {3}</summary>
+    public static string RecoveryGuidePoint => Get(nameof(RecoveryGuidePoint));
+
+    /// <summary>The manifests in the chain match the receipt. Use only a receipt that a trusted administrator saved separat...</summary>
+    public static string RecoveryGuideVerified => Get(nameof(RecoveryGuideVerified));
+
+    /// <summary>The manifests have not been checked against an independent receipt. Verify the source before restoring. Thi...</summary>
+    public static string RecoveryGuideUnchecked => Get(nameof(RecoveryGuideUnchecked));
+
+    /// <summary>Regular files selected {0} · files to skip {1} · conflicts {2}</summary>
+    public static string RecoveryGuideCounts => Get(nameof(RecoveryGuideCounts));
+
+    /// <summary>Some entries cannot be restored. Resolve the conflicts and generate a new plan before proceeding.</summary>
+    public static string RecoveryGuideConflict => Get(nameof(RecoveryGuideConflict));
+
+    /// <summary>Skipped entries will remain as they are. Treat them as unverified, even if a file with the same name alread...</summary>
+    public static string RecoveryGuideSkipWarning => Get(nameof(RecoveryGuideSkipWarning));
+
+    /// <summary>Backup chain in restore order ({0})</summary>
+    public static string RecoveryGuideChain => Get(nameof(RecoveryGuideChain));
+
+    /// <summary>Folder</summary>
+    public static string RecoveryGuideFolder => Get(nameof(RecoveryGuideFolder));
+
+    /// <summary>Original paths -&gt; paths inside the set ({0})</summary>
+    public static string RecoveryGuideSources => Get(nameof(RecoveryGuideSources));
+
+    /// <summary>root of the set</summary>
+    public static string RecoveryGuideRoot => Get(nameof(RecoveryGuideRoot));
+
+    /// <summary>Restore files to {0}</summary>
+    public static string RecoveryGuideTarget => Get(nameof(RecoveryGuideTarget));
+
+    /// <summary>Keep existing files.</summary>
+    public static string RecoveryGuideSkip => Get(nameof(RecoveryGuideSkip));
+
+    /// <summary>Replace existing files. Check the target folder carefully.</summary>
+    public static string RecoveryGuideReplace => Get(nameof(RecoveryGuideReplace));
+
+    /// <summary>Replace only files older than the copies in the backup.</summary>
+    public static string RecoveryGuideOlder => Get(nameof(RecoveryGuideOlder));
+
+    /// <summary>File examples · set and path in the set -&gt; intended destination</summary>
+    public static string RecoveryGuideExamples => Get(nameof(RecoveryGuideExamples));
+
+    /// <summary>Restore</summary>
+    public static string RecoveryGuideCopy => Get(nameof(RecoveryGuideCopy));
+
+    /// <summary>Skip</summary>
+    public static string RecoveryGuideOmit => Get(nameof(RecoveryGuideOmit));
+
+    /// <summary>Unavailable</summary>
+    public static string RecoveryGuideUnavailable => Get(nameof(RecoveryGuideUnavailable));
+
+    /// <summary>Additional entries not shown — {0}.</summary>
+    public static string RecoveryGuideOmitted => Get(nameof(RecoveryGuideOmitted));
+
+    /// <summary>[shortened]</summary>
+    public static string RecoveryGuideShortened => Get(nameof(RecoveryGuideShortened));
+
+    /// <summary>[address or credentials hidden]</summary>
+    public static string RecoveryGuidePrivate => Get(nameof(RecoveryGuidePrivate));
+
+    /// <summary>Database exports ({0}) · skipped {1} · unavailable {2} · path in the set -&gt; intended destination</summary>
+    public static string RecoveryGuideDumps => Get(nameof(RecoveryGuideDumps));
+
+    /// <summary>Incomplete exports to be saved for inspection ({0}). Do not import them.</summary>
+    public static string RecoveryGuideIncompleteDumps => Get(nameof(RecoveryGuideIncompleteDumps));
+
+    /// <summary>Exports with unknown completion status ({0}). CUSTOS can check these only during the restore. Do not import...</summary>
+    public static string RecoveryGuidePendingDumps => Get(nameof(RecoveryGuidePendingDumps));
+
+    /// <summary>Incomplete · do not import</summary>
+    public static string RecoveryGuideIncompleteDump => Get(nameof(RecoveryGuideIncompleteDump));
+
+    /// <summary>Completion unconfirmed</summary>
+    public static string RecoveryGuidePendingDump => Get(nameof(RecoveryGuidePendingDump));
+
+    /// <summary>Look for restored dumps in the db subfolder of {0}. Only use files reported as successfully restored.</summary>
+    public static string RecoveryGuideDumpFolder => Get(nameof(RecoveryGuideDumpFolder));
+
+    /// <summary>No folder selected for database exports. CUSTOS will not restore any dumps.</summary>
+    public static string RecoveryGuideNoDumpFolder => Get(nameof(RecoveryGuideNoDumpFolder));
+
+    /// <summary>Users, roles and grants</summary>
+    public static string RecoveryGuideRoles => Get(nameof(RecoveryGuideRoles));
+
+    /// <summary>Checking the restored files</summary>
+    public static string RecoveryGuideFileCheck => Get(nameof(RecoveryGuideFileCheck));
+
+    /// <summary>Use an empty local folder away from production data. Allow only trusted people to access it until the resto...</summary>
+    public static string RecoveryGuideFileSteps => Get(nameof(RecoveryGuideFileSteps));
+
+    /// <summary>If there are errors or unexpected omissions, keep the backup intact and retry in a new empty folder. Do not...</summary>
+    public static string RecoveryGuideRetry => Get(nameof(RecoveryGuideRetry));
+
+    /// <summary>Manual database recovery on an isolated test system</summary>
+    public static string RecoveryGuideImport => Get(nameof(RecoveryGuideImport));
+
+    /// <summary>Use a separate test instance with compatible tools and no access to production systems. Review scripts and ...</summary>
+    public static string RecoveryGuideIsolation => Get(nameof(RecoveryGuideIsolation));
+
+    /// <summary>Role exports may contain password hashes and elevated privileges. Review grants first. Recreate only necess...</summary>
+    public static string RecoveryGuideRoleWarning => Get(nameof(RecoveryGuideRoleWarning));
+
+    /// <summary>PostgreSQL · Prepare the required owners and roles. Create an empty database with createdb and load the SQL...</summary>
+    public static string RecoveryGuidePostgres => Get(nameof(RecoveryGuidePostgres));
+
+    /// <summary>MySQL / MariaDB · Check which database the SQL script selects. Create an empty database, verify its charact...</summary>
+    public static string RecoveryGuideMysql => Get(nameof(RecoveryGuideMysql));
+
+    /// <summary>Unknown database format. Identify the engine and compatible restore tools before using this file.</summary>
+    public static string RecoveryGuideUnknownDb => Get(nameof(RecoveryGuideUnknownDb));
+
+    /// <summary>Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent r...</summary>
+    public static string RecoveryGuideValidate => Get(nameof(RecoveryGuideValidate));
 }

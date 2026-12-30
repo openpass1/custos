@@ -25,7 +25,25 @@ and check the result. [Connect to CUSTOS Control Panel](#monitoring-server) if y
    Enter the archive password in the search dialog if the backup needs one.
 3. Pick a backup date. Under **Restore to**, choose **Another folder** and specify an empty folder outside the
    source and backup storage. Leave **Skip it** selected for existing files and choose **Restore**.
-4. Check the result in the restore dialog. Open several restored files and compare them with the originals.
+4. Check the restored and skipped file counts. With **Skip it** selected, the operation can succeed even when
+   every file already existed. In that case repeat the test in a new empty folder. Open several restored files
+   and compare them with the originals.
+
+### Trial restore with a service receipt
+
+In the standard Windows client or the Linux desktop client, open **Restore** → **Backups of the task**.
+Choose the task, date and destination, then **Trial restore with the service receipt**. The service
+looks up the receipt for that exact backup in its history. This step does not write any restored files.
+
+Choose an existing empty local folder outside the source and backup storage, with no links in its path.
+On Linux, root must own the folder with mode 0700 and other users must have no write access to its
+parent directories. Choose **Preview instructions without writing files**. Review the date, destination,
+path and warnings. Confirm that you trust the receipt, then choose **Restore with receipt** and confirm
+the start. Overwriting is disabled. Check the result and open several restored files.
+
+This option is for complete file sets with a known destination. It excludes mirrors, application sets
+and remote server backups. If history has expired, open a trusted receipt saved earlier for the same
+backup. Keep it separate from the backup data.
 
 ## Task settings and logs
 
@@ -48,7 +66,29 @@ from its own scan, including for a server read over SSH. The total excludes data
 file selection even for incremental or differential tasks. On Linux, both the standalone service and the service
 installed with the Desktop package provide this estimate.
 
+### Queued backups after a service restart
+
+If a monthly backup falls due while another task is running, the service saves the pending run in its
+local database. At restart it checks the saved task revision, permissions and age of the pending run.
+With catch-up enabled a run can be up to seven days late. With catch-up disabled the grace period is
+five minutes. The service keeps one pending scheduled run per task. Check the journal for reasons a run
+was skipped.
+
+If the clock moves back, the service keeps a queued backup until its scheduled time. For example,
+a noon backup waits if the clock reads 11:59 after a restart. Other tasks can run in the meantime.
+The service records an expired request before removing it from the queue. Once recorded, that
+request stays expired even if the clock moves back and the service restarts.
+
+To clear a pending request, stop its task or choose to stop all tasks. Restarting the service preserves
+the schedule queue. Reissue manual and remote requests after a restart. For a backup that already
+started, check its history. An upgrade cannot recover requests lost by an earlier release.
+
 ### Testing file names and paths
+
+If two files would share a single ZIP or 7z member name, keep the top folder of each source or adjust
+the selection. Tasks that include both files and databases reserve the top-level `db` directory for dumps.
+Use a separate mirror directory outside the sources. Check that different network aliases do not point
+to the same location.
 
 On Windows, macOS and Linux Desktop, select a task and choose **Test** in the toolbar. The task card shows the result
 for each destination. Choose **Show in journal** for details. On a headless Linux machine, run `sudo custos test 'Documents'`.
@@ -637,11 +677,52 @@ sudo custos application check Shop
 - Local `application check` also rereads the last verified set at each destination using the manifest
   digest held by the agent. This can take time. A failed check preserves the last successful verification
   time. Both `application` commands support `--json`. Check exit code 2 needs attention, 1 indicates a request
-  error. Before the first backup, 0 indicates readiness only.
+  error. Before the first backup, 0 indicates readiness only. A successful check of an older backup
+  after an interruption can also return 0.
+- From 2.0.1 the CLI and Control Panel show the last attempt separately from the verified sets.
+  In JSON, compare the `run_id`, `started_at` and `status` in `status.last_attempt` with the expected run.
+  The object can be absent if history is unavailable, belongs to another plan or predates the upgrade.
+  If the attempt was `aborted`, check each destination ID and verified run ID. Receipts saved before
+  the interruption remain available. Otherwise the check can refer to an earlier backup. Keep that
+  backup until the retry succeeds.
 - Restore files and SQL to a separate directory, inspect paths and recreate links. Import the database
   into an isolated compatible environment. Review grants before applying them. Check the page and upload
   or the message and attachment. File verification alone cannot establish application recovery.
   See the [synthetic restore lab](tools/ci-application-restore.sh) on a disposable host.
+
+**Recover one logical application backup on another Linux machine (2.0.1).** Pause writes for the
+whole backup and verification window. A verified set can still contain files and SQL from different
+moments. Check the application after recovery.
+
+On the source, record the task, destination ID, date and run ID. Use `application check` to confirm
+that the destination is `verified` and that `run_id` and `verified_run_id` match the new run.
+Replace the example IDs below. Export the receipt for each date and destination while the task,
+agent key and run history are still available. For backups made with 2.0.0 only the last verified
+receipt still held for that destination can be exported after upgrading. The agent saves it in
+history before the next backup or plan replacement. If one disk fails, the other may still have
+a verified copy. Check each destination and keep the previous good date until the retry succeeds.
+
+```sh
+sudo custos application check Shop --json
+sudo custos application receipt Shop --set RUN_ID --destination DEST_ID
+```
+
+Keep the 64 hex digits with the IDs in a trusted place separate from the backup. Transfer this
+record independently. Never take the expected digest from the disk you are checking. On the
+recovery machine, mount the backup read-only, create a new private directory outside it and use
+the recorded run ID and digest. No source task or installed profile is required.
+
+```sh
+sudo mkdir -m 0700 /srv/restored
+sudo custos restore start --from /mnt/backup --set RUN_ID --to /srv/restored --manifest-sha256 HEX
+```
+
+This mode checks the manifest, both SQL dumps and all listed files before writing to the empty
+directory. It accepts a single full local folder, excludes archives and physical snapshots, and
+never restores in place. Use `sudo custos restore status` and `sudo custos restore stop --job JOB_ID`.
+Cancellation or a failure during copying can leave partial results. Retry in a fresh directory.
+Check owners and permissions before starting the isolated service. Import only the application
+database and review required grants individually. Never replay the whole `_users.sql`.
 
 **Single-node Carbonio CE on Linux (experimental).** Run the CLI without the agent for inventory.
 The second command queries local services and checks the source layout even with no free VG space.
@@ -676,6 +757,24 @@ and scanning states, detected conflicts and the path to the full report. Ctrl+C 
 Use `custos test --status 'Documents'` to read the current state or the last result. Exit code 0 means the configured task
 can handle the checked paths, 2 means conflicts or incomplete checks need attention, and 3 means no result is ready.
 Exit code 1 indicates a request error.
+
+**Preview the selection.** Run `sudo custos test --preview 'Documents'` to include examples of selected and skipped files,
+databases the service can enumerate and the destinations being tested. Run `sudo custos test --status --preview 'Documents'`
+to read the previous result. Details require local administrator rights and the program password if set. The service keeps
+examples in memory until a new check, a task change or a restart. The terminal output can contain private names and paths.
+The shared path diagnostics can still include the names of inaccessible files.
+
+When a task includes both files and databases, the preview card and the detailed report warn that the files
+and the database export can reflect different points in time. Pause writes to the application for the entire
+backup. After a test restore, open a record in the application and check that its attachment is the right version.
+
+Selecting a file directly includes it even when a folder filter would exclude it. A skipped directory counts once.
+The preview includes unchanged files. The actual set depends on the snapshot, history and storage at run time.
+The absence of a shared-volume warning does not prove that the drives are independent. Verify the first backup by
+restoring the selected date into an empty folder and opening a restored file.
+The preview ends with commands for this task. Replace `RUN_ID` with the selected backup ID from `restore list`
+and `EMPTY_FOLDER` with the absolute path to a new empty folder outside the sources and backup storage.
+Exit code 0 allows existing files to be skipped. If any were skipped, repeat the test in another empty folder.
 
 **Configure path shortening.** Use the task name or ID to read or change the saved setting.
 
@@ -824,6 +923,9 @@ only the ticked ones are dumped.
   `db\mysql\_users.sql` (users and grants). There is no need to copy the server's data folder as files.
 - If the server is not running (for example, OSPanel is off) or a dump breaks off, the run ends with an error, but the
   files and the other databases are copied and old backups are not deleted.
+- Files and database exports in the same backup may reflect different points in time. The run log, recovery plan
+  and `db/README.txt` include a reminder. Open several records in a test instance of the application and compare
+  their attachments with the restored files.
 - On restore the dumps are written as `.sql` files into the `db` folder together with `README.txt`, which gives the
   commands to load them into a server (run them in `cmd`, not in PowerShell). CUSTOS does not load dumps into a server
   itself. When restoring to the original locations, select a separate folder for database dumps. On macOS,
@@ -878,6 +980,22 @@ share the same server configuration. Check other tasks using it before reinstall
 - If the server sends data faster than the archive can compress it (more than 256 MB waiting in memory), the run stops:
   set a speed limit in the server window or lower the compression level.
 
+## How CUSTOS detects changes
+
+A file on disk or on a network share can change without changing its size or timestamp. When
+selecting files for an incremental or differential backup, CUSTOS reads matching files and compares
+their SHA-256 digests with the saved values. All destinations share this comparison. Changed files
+are read again for copying. Allow time for these reads even when few files change. Older index
+entries without a digest require another copy after an upgrade. Separate differential sets can
+include those files until the next full backup. SSH tasks using Bash have their own selection rules.
+
+With files and databases in separate sets or archives, CUSTOS reads the files again and checks the
+source tree before publication. For 7z, the archiver controls the read order, so the agent makes an extra
+pass after packing. If it detects a concurrent change, pause application writes and retry.
+A consistent application backup requires a common recovery point for files and databases.
+If a backup is marked incomplete, recover any available files and check which database exports and
+documents are present.
+
 ## Backups on servers: SFTP, FTP, WebDAV, S3
 
 A task's destination can be a server: «SFTP server», «FTP server», «FTP server with TLS (FTPS)», «WebDAV» (Nextcloud
@@ -896,9 +1014,9 @@ works on a server: archives and backups without compression, mirror, retention, 
 - **7z** is written only where the program can go back to the start of the file: a folder, a network folder, a USB
   disk, SFTP. For FTP, WebDAV and S3 choose ZIP or a backup without compression.
 - **Speed limit** is set on the destination in KB/s (network folders and servers); 0 means no limit.
-- **A mirror on a server** compares files by size and by the time from its own list of the last run: most servers do
-  not keep a file's time as it was sent. A file that someone replaced on the server itself with another one of the same
-  size goes unnoticed by the mirror.
+- **Mirrors and shared folders.** CUSTOS can reuse the saved destination digest when timestamps and
+  recorded history are reliable. Otherwise it may need to read the destination over the network.
+  Enable storage verification to detect external replacements that preserve size and timestamp.
 - NTFS permissions and modification times are not kept on servers; on restore the time is taken from the set's list.
 
 ### S3: rights of the key and protection from deletion (Object Lock)
@@ -1069,6 +1187,11 @@ contact. Once connected, the page shows the address and both key fingerprints. I
 choose **Change server…** to enter another address. Confirming the change discards reports queued for the old
 server. Cancelling keeps the connection and its queue.
 
+If another administrator switches panels during setup, run `custos status` on Linux and check the address and
+permissions before retrying. If the address changes while `custos connect` is waiting for the service, the command
+exits with an error. The service keeps the last confirmed connection. A late reply to a report or configuration
+snapshot from the previous panel cannot change the new panel's permissions.
+
 After connecting, the computer appears on the site under «Machines» as «awaiting approval». Until it is approved, the
 service sends only heartbeats; after approval it sends run reports, progress, a snapshot of its settings and the
 inventory of backups (every 6 hours). If the server cannot be reached, the reports wait in a queue (`custos.db`, up to
@@ -1092,7 +1215,8 @@ the panel connection is not configured. The settings show the address and last c
 - **If the agent key or binding is unavailable at startup**, the service pauses the Control Panel connection.
   Local jobs can continue if they have access to the data they need. When a Control Panel address is configured,
   run reports stay queued and the Control Panel retains control of updates. The service blocks account changes
-  while the key, binding or `credentials.json` is unavailable. Keep the original files in `config`. Restore the service's
+  while the key, binding or `credentials.json` is unavailable. Importing tasks from a transfer file is also blocked,
+  even when you select no new accounts. Keep the original files in `config`. Restore the service's
   access to `agent.key`, `server.json`, the accounts and the original key store, then restart the service.
   Compare the agent fingerprint with the Control Panel and test restoring an earlier backup to a separate folder.
 - If access to `settings.json` is blocked, the service stops during startup. The backup file could contain older
@@ -1126,61 +1250,84 @@ goes to the Windows event log (4000 / 4001), as with an update from the site.
 The request carries only the name of the program, nothing about the computer or its tasks; the installer says so
 before installing. Everything the program sends over the network is listed in the [privacy policy](../PRIVACY.md).
 
+## Create a portable backup template
+
+In the 2.0 development build for standard Windows x64 and Linux Desktop, open **Create ▾** as an administrator.
+Create a template from scratch or select parts of a task. Review the slot names, filters and full description.
+The signature protects integrity. Anyone with the file can read its contents. For databases with attachments,
+arrange a pause in writes with the application owner.
+
+Share the `.custos-template` file and send the full publisher fingerprint separately over a trusted channel.
+Keep your `.custos-key` and password private.
+
+Recipients can review a template offline from **Create ▾**. After verifying the publisher, a local administrator
+chooses paths, databases, accounts and destinations. The service may create a folder and a temporary file
+to test access. Confirmation saves a disabled task. Configure encryption and retention before enabling it.
+Test a restore from each destination after the first backup.
+
+Use the original key to sign the next revision. Recipients can open the new file to compare rules and keep
+their local paths and accounts. Open the currently installed file for a one-step rollback of the rules.
+Both operations disable the task. Existing backups stay intact. Task import below uses a separate file format.
+
+### Check recovery before losing a computer
+
+In the standard Windows x64 or Linux desktop client, select **Restore** by task. Export a separate
+`.custos-receipt` for each date and destination you need. Keep receipts away from the backup media,
+protect them from changes and test each copy before the service history expires. A receipt is unsigned.
+Only accept one from a trusted source.
+
+On another computer, open the folder or storage account, select the date and load the receipt.
+Use an empty local folder protected from other writers. On Linux use a root-owned folder with mode
+0700 and protected parents. Preview checks the manifests. Restore checks individual files before
+publishing them. If recovery stops, previously verified files can remain. Check the log before using them.
+Older sets and archives with missing hashes may only support ordinary restore.
+
 ## Moving tasks: export and import
 
-Needed when you reinstall Windows or move the tasks to another computer. Administrators do it.
+Use `custos-tasks-<computer>-<date>.json` to migrate tasks after a reinstall or to another trusted computer.
+Export requires administrator rights. **Do not publish this file as a template.** Even with an export password,
+anyone with the file can read or edit tasks. The computer name, users and domains, public SSH keys, paths, server
+addresses, comments, extra fields, commands and arguments remain in plain text and may contain secrets.
+The export password does not authenticate these settings. Protect the file in storage and in transit.
 
-**Export.** Main window → the arrow next to «Create» → «Export tasks to a file…».
-On Windows x64, Linux Desktop and macOS, tasks created for Helper 2, the Control Panel database wizard
-and application backups need local setup on the new machine. If any are present, CUSTOS shows how many
-will be skipped and asks before exporting ordinary tasks, including regular database tasks, with only
-the accounts they use. If no tasks can be transferred, CUSTOS creates no file.
+**Export** from the main window via «Create ▾» → «Export tasks to a file…».
 
-**In the Legacy task selection window**, tick the tasks (all are ticked by
-default) and press «Save…». The file `custos-tasks-<computer>-<date>.json` is plain JSON; it can be read and edited
-in Notepad.
+- On Windows x64, Linux Desktop and macOS you can transfer ordinary tasks, including regular database backups.
+  Helper 2, Control Panel database wizard and application tasks require local setup on the new machine.
+  If both types are present, check the number of skipped tasks and confirm export of the rest.
+  In Legacy you can untick individual tasks. If none are portable, CUSTOS creates no file.
+- By default only accounts used by the selected tasks go into the file. To migrate the entire computer,
+  explicitly include unused accounts from Settings. This option is unavailable if any tasks require local setup.
+- The stored secrets section is omitted by default. To include it, set an export password of at least 8 characters.
+  Only this section is encrypted (PBKDF2-SHA256, 600,000 iterations, AES-256-GCM). It can contain account and archive
+  passwords, private SSH keys, cloud drive tokens and the app secrets for those tokens. Keep the export password
+  separately. Save your archive password too, as you need it to open existing backups.
 
-The accounts the tasks need go into the file with them. «Also the accounts of the settings that the chosen tasks do
-not use» (on by default) adds the other accounts of the settings too: for example, a network folder or an SFTP server
-that no task uses yet. With «Show password» the field for repeating the password is hidden: a visible password need
-not be typed twice.
+**Import** via «Create ▾» → «Import tasks from a file…». Only choose files from trusted sources.
+Before confirming, check schedules, retention and actions before and after the backup. Select «Show paths, commands
+and arguments» to review addresses, accounts, database utilities and external commands. In Legacy select the task
+row first. These details may contain confidential text.
 
-- **Without passwords** (the default). The file has the tasks and the names of the accounts, but no passwords, SSH
-  keys or cloud drive tokens. Such a file can be kept anywhere.
-- **With passwords.** The box «Put passwords and keys into the file, encrypted with an export password» and an export
-  password (at least 8 characters). The file then gets the passwords of network folders, servers (FTP, SFTP, WebDAV,
-  S3) and databases, the archive password, the SSH keys of Linux servers, the cloud drive tokens and the own cloud
-  applications that issued those tokens. All of it is encrypted with the export password (PBKDF2-SHA256, 600,000
-  iterations, AES-256-GCM). Without the export password nobody can get them out, CUSTOS included. Keep such a file off
-  this computer: on a USB stick or in a network folder.
-- Write down the archive password separately in any case: without it the backups already made cannot be opened.
-
-**Import.** On the new computer install CUSTOS → «Create ▾» → «Import tasks from a file…» → «Browse…». If the file has
-passwords, the window asks for the export password at once: enter the one set at export and press «Open». If you do
-not remember it, press «Without passwords from the file»: then the passwords of the accounts and archives can be
-entered at the bottom of the import window.
-
-- Tasks keep their identifiers. So «Restore» sees at once the backups they made before the reinstall, and retention
-  goes on deleting old ones by its rules. The first run after the import makes a full backup: the database of files
-  stayed on the old system.
-- A task that is already on the computer (the same identifier) is not ticked by default. If you tick it, the task from
-  the file replaces it.
-- An account that is already on the computer stays as it is.
-- Accounts of the file that no task uses are offered with a separate box at the bottom («Also the accounts of the file
-  that no task uses»). If the computer already has the same one (the same kind and user), there will not be a second.
-- Passwords that the file lacks (or when the file is not opened) are asked at the bottom of the window, each once.
-  These are the passwords of accounts and archives, not the export password. If the computer already has the same
-  account (the same user), you can leave «use the stored password».
-- A task arrives **switched off** when it lacks something: a password was left empty, or the file has no SSH key or
-  cloud drive token. What to do is written in «What to check» of the task:
-  - cloud drive: Settings → the list of accounts → «Connect again…»;
-  - Linux server: «Edit» → «Sources» → the server → «Create new key», then add the new key line on the server (the
-    install block in the same window);
-  - then switch the task on in the editor.
-- Variables such as `%USERPROFILE%` in paths are taken from the profile of the one who created the task. If that
-  profile is not on the computer (after a reinstall, local Windows accounts are new), the profile of the one who
-  imports is used.
-- If the computer is connected to the panel, imported tasks go to the site as an ordinary local edit.
+- Tasks keep their IDs. If an ID matches, importing replaces the local task **including all local edits**.
+  Compare its name and revision. Windows x64, Linux Desktop and macOS ask for separate consent to replace all
+  matches. In Legacy tick each task to replace. If the task list changes during review, the updated service
+  rejects the request. Start again. A queued run for the previous task will not start the imported task.
+- Tasks are **disabled by default** on import. Review them before enabling or starting them manually. If you choose
+  to keep them enabled, scheduled runs may start immediately and execute commands with service privileges.
+  Backups with the same ID remain available for restore and are subject to retention rules.
+- To migrate stored secrets, enter the export password. To skip them, clear «Use stored secrets from the file»
+  or select «Without passwords from the file» in Legacy. You can enter account and archive passwords separately.
+  Tasks missing a required password, private SSH key or token stay disabled even if you opted into active schedules.
+  Reconnect cloud drives in Settings or create a new SSH key in the editor and install it on the server.
+- If an account ID matches, the local account keeps its password. The file can fill a missing secret only when the
+  account type, login, domain and any SSH key or cloud application binding match. If the account types differ, Desktop
+  blocks the entire file. In Legacy, you can untick the conflicting task and import the rest. If the types match but
+  the login details differ, compare both accounts and confirm use of the local account separately. In Legacy, tick
+  the affected task manually. If a password is needed, enter the local account's password or keep the task disabled.
+  Accounts unused by any task in the file require a separate opt-in.
+- On Windows, variables such as `%USERPROFILE%` use the task creator's profile when available, otherwise the
+  importing user's profile. On Linux, correct unsupported paths before enabling tasks.
+  If the computer is connected to the Control Panel, imported tasks are sent to it as ordinary local edits.
 
 ## Moving from Cobian Backup
 

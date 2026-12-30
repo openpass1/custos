@@ -216,27 +216,40 @@ public sealed partial class BackupEngine
         }
     }
 
+    // Validate the final logical names, including inherited files, after the scanner has
+    // disambiguated explicit sources. A flattened folder can collide with another input.
+    private static void ValidateStoredPaths(RunContext run)
+    {
+        bool archive = IsArchive(run.Task);
+        bool mirror = run.BackupType == BackupTypes.Mirror;
+        bool remote = run.ActiveTargets.Any(t => t.Store is RemoteStore);
+        bool ftp = remote && run.ActiveTargets.Any(t => t.Store.Kind is DestinationKinds.Ftp or DestinationKinds.Ftps);
+        bool checkNames = archive || run.Sources.Count > 1 || (SeparateSets(run.Task) && HasDatabases(run.Task));
+        if (!mirror && !remote && !checkNames)
+        {
+            return;
+        }
+
+        var entries = checkNames ? new Dictionary<string, bool>(PathNames.Comparer) : null;
+        foreach (var (member, folder) in LogicalEntries(run))
+        {
+            run.Cancellation.ThrowIfCancellationRequested();
+            if (FilePathMap.StorageNameProblem(member, archive, mirror, remote, ftp) is { } problem)
+            {
+                throw new BackupException(problem);
+            }
+            if (entries is not null)
+            {
+                FilePathMap.RegisterEntry(entries, member, folder);
+            }
+        }
+    }
+
     /// <summary>Ordinary native sets remain readable by older clients. Names that v1 could interpret as the
     /// same path need an explicitly POSIX manifest, also when the physical spelling can be kept exactly.</summary>
     private void SelectUnixPathFormat(RunContext run)
     {
-        if (!FilePathMap.IsUnix)
-        {
-            return;
-        }
-        if (IsArchive(run.Task))
-        {
-            foreach (var (member, _) in LogicalEntries(run))
-            {
-                run.Cancellation.ThrowIfCancellationRequested();
-                if (!FilePathMap.PortableMember(member))
-                {
-                    throw new BackupException(Messages.Format(Messages.CopyPathArchiveCannotRepresent, member));
-                }
-            }
-            return;
-        }
-        if (!run.ActiveTargets.Any(t => t.Store is LocalStore))
+        if (!FilePathMap.IsUnix || IsArchive(run.Task) || !run.ActiveTargets.Any(t => t.Store is LocalStore))
         {
             return;
         }
@@ -287,8 +300,22 @@ public sealed partial class BackupEngine
 
     private void PlanOutputPaths(RunContext run, Target target)
     {
-        if (run.BackupType == BackupTypes.Mirror || target.PathLimits is not { } limits)
+        if (run.BackupType == BackupTypes.Mirror)
         {
+            return;
+        }
+        if (target.PathLimits is not { } limits)
+        {
+            // Unmapped stores publish the manifest and the interrupted-write marker by
+            // their literal names. Do not let either replace a user's file on that target.
+            foreach (var (relative, _) in LogicalEntries(run))
+            {
+                run.Cancellation.ThrowIfCancellationRequested();
+                if (FilePathMap.Reserved(relative))
+                {
+                    throw new IOException(Messages.Format(Messages.CopyPathCollision, relative));
+                }
+            }
             return;
         }
         var task = run.Task;

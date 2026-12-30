@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Custos\Domain;
 
-use Custos\Infra\Db;
 use Custos\Infra\Time;
 
 /**
@@ -24,7 +23,7 @@ final class Integrations
     public const CODES = ['ok' => 0, 'running' => 1, 'paused' => 1, 'warning' => 2, 'anomaly' => 2, 'missed_offline' => 3,
                           'stale' => 4, 'missed' => 5, 'error' => 6, 'disabled' => 9, 'never' => 9];
 
-    public function __construct(private readonly Db $db, private readonly Settings $settings)
+    public function __construct(private readonly Settings $settings)
     {
     }
 
@@ -49,7 +48,8 @@ final class Integrations
     /** Compares a token in constant time; an empty stored token lets nobody in. */
     public function tokenMatches(string $name, string $given): bool
     {
-        $stored = $this->settings->get($name);
+        // A different request can revoke the link after our settings were cached.
+        $stored = $this->settings->fresh($name);
         return $stored !== '' && $given !== '' && hash_equals($stored, $given);
     }
 
@@ -127,12 +127,6 @@ final class Integrations
                 'version' => (string) $agent['agent_version'],
             ];
         }
-        $last = [];
-        foreach ($this->db->all(
-            'SELECT r.agent_id, r.task_id, r.status, r.bytes_written FROM runs r JOIN tasks t ON t.last_result_run_id = r.id'
-        ) as $run) {
-            $last[$run['agent_id'] . '/' . $run['task_id']] = $run;
-        }
         $tasks = [];
         foreach ($board->tasks as $key => $task) {
             if (!isset($agents[$task['agent_id']])) {
@@ -143,8 +137,14 @@ final class Integrations
                 'status' => $task['status'],
                 'status_code' => self::code($task),
                 'last_success_age_s' => $task['last_success_at'] === null ? -1 : max(0, $now - Time::unix($task['last_success_at'])),
-                'last_run_status' => (string) ($last[$key]['status'] ?? ''),
-                'last_bytes_written' => (int) ($last[$key]['bytes_written'] ?? 0),
+                'last_run_status' => (string) $task['last_run_status'],
+                'last_bytes_written' => (int) ($task['last_bytes_written'] ?? 0),
+                'last_attempt_status' => (string) $task['last_attempt_status'],
+                'last_attempt_reported' => (int) $task['last_attempt_reported'],
+                'copy_issues' => $task['copy_issues'] ?? null,
+                'stale' => (int) in_array('stale', $task['flags'], true),
+                'age_limit_exceeded' => (int) $task['age_limit_exceeded'],
+                'missed' => (int) in_array('missed', $task['flags'], true),
                 'anomaly' => in_array('anomaly', $task['flags'], true) ? 1 : 0,
                 // Days until the storage fills up while the site warns about it (an open "space" problem), else -1.
                 'space_days' => isset($task['problems']['space']) ? (int) $task['problems']['space']['days_left'] : -1,

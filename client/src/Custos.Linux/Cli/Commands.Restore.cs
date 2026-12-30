@@ -16,7 +16,7 @@ internal static partial class Commands
     {
         if (args is [] or ["help"] or ["--help"] or ["-h"])
         {
-            return Done(LinuxStrings.CliRestoreHelp);
+            return Done(LinuxStrings.CliRestoreHelp + Environment.NewLine + LinuxStrings.CliRestoreReceipt);
         }
 
         if (args is ["status"] or ["stop"] or ["stop", "--job", _])
@@ -48,7 +48,7 @@ internal static partial class Commands
         bool starting = args[0] == "start";
         if ((!starting && args[0] != "list") || !TryRestoreOptions(args, starting, out var options))
         {
-            return Fail(LinuxStrings.CliRestoreHelp);
+            return Fail(LinuxStrings.CliRestoreHelp + Environment.NewLine + LinuxStrings.CliRestoreReceipt);
         }
 
         string? folder = options.GetValueOrDefault("--from");
@@ -105,7 +105,8 @@ internal static partial class Commands
                 CredentialId = options.GetValueOrDefault("--account"),
                 Password = password,
             };
-            var list = await WithProgramPasswordAsync(session, () => session.RequestAsync(PipeProtocol.Methods.RestoreList, source,
+            string listMethod = options.ContainsKey("--manifest-sha256") ? PipeProtocol.Methods.RestoreApplicationList : PipeProtocol.Methods.RestoreList;
+            var list = await WithProgramPasswordAsync(session, () => session.RequestAsync(listMethod, source,
                 IpcJsonContext.Default.RestoreListRequest, IpcJsonContext.Default.RestoreListResult,
                 timeout: RestoreSearchTimeout, cancellationToken: interrupt.Token)).ConfigureAwait(false);
             if (!starting)
@@ -129,6 +130,11 @@ internal static partial class Commands
                 return Fail(Messages.RestoreRemoteNeedsFolder);
             }
 
+            if (chosen.IsIncomplete)
+            {
+                Console.Error.WriteLine(Messages.RestoreSetIncompleteLabel);
+            }
+
             var request = new RestoreStartRequest
             {
                 TaskId = source.TaskId,
@@ -136,6 +142,8 @@ internal static partial class Commands
                 CredentialId = source.CredentialId,
                 Password = source.Password,
                 SetRunId = string.IsNullOrEmpty(chosen.Header.RunId) ? null : chosen.Header.RunId,
+                ExpectedIncomplete = chosen.IsIncomplete,
+                ManifestSha256 = options.GetValueOrDefault("--manifest-sha256"),
                 Location = chosen.Location,
                 Where = chosen.Where,
                 DestinationId = chosen.DestinationId,
@@ -161,7 +169,8 @@ internal static partial class Commands
                     try
                     {
                         interrupt.Token.ThrowIfCancellationRequested();
-                        return await session.RequestAsync(PipeProtocol.Methods.RestoreStart, request,
+                        string method = request.ManifestSha256 is null ? PipeProtocol.Methods.RestoreStart : PipeProtocol.Methods.RestoreApplication;
+                        return await session.RequestAsync(method, request,
                             IpcJsonContext.Default.RestoreStartRequest, IpcJsonContext.Default.RestoreStartResult,
                             timeout: Timeout.InfiniteTimeSpan).ConfigureAwait(false);
                     }
@@ -200,7 +209,7 @@ internal static partial class Commands
         {
             string option = args[i];
             bool allowed = option is "--task" or "--from" or "--account" or "--password-stdin"
-                || starting && option is "--set" or "--destination" or "--to" or "--original" or "--dumps-to" or "--existing";
+                || starting && option is "--set" or "--destination" or "--to" or "--original" or "--dumps-to" or "--existing" or "--manifest-sha256";
             if (!allowed || options.ContainsKey(option))
             {
                 return false;
@@ -221,6 +230,12 @@ internal static partial class Commands
         }
 
         bool fromFolder = options.ContainsKey("--from");
+        if (options.GetValueOrDefault("--manifest-sha256") is { } digest)
+        {
+            return options.Count == 4 && fromFolder && options.ContainsKey("--set") && options.ContainsKey("--to")
+                && digest.Length == 64 && digest.All(Uri.IsHexDigit) && !BackupEngine.IsNetworkPath(options["--from"]!);
+        }
+
         if (options.ContainsKey("--task") == fromFolder || (options.ContainsKey("--account") && !fromFolder)
             || (options.ContainsKey("--destination") && fromFolder))
         {
@@ -232,6 +247,12 @@ internal static partial class Commands
     }
 
     private static string RestoreSelection(RestoreSetInfo set) => string.IsNullOrEmpty(set.Header.RunId) ? set.Location : set.Header.RunId;
+
+    private static string RestoreSetName(RestoreSetInfo set)
+    {
+        string name = Terminal(set.Header.SetName);
+        return set.IsIncomplete ? $"[{Messages.RestoreSetIncompleteLabel}] {name}" : name;
+    }
 
     private static int ShowRestoreSets(RestoreListResult list)
     {
@@ -250,7 +271,7 @@ internal static partial class Commands
         {
             string destination = set.DestinationId is null ? set.Where : $"{set.DestinationId}  {set.Where}";
             Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreListLine,
-                Terminal(RestoreSelection(set)), Time(set.Header.StartedAt), Terminal(set.Header.SetName), Terminal(set.Storage), Terminal(destination)));
+                Terminal(RestoreSelection(set)), Time(set.Header.StartedAt), RestoreSetName(set), Terminal(set.Storage), Terminal(destination)));
         }
 
         return 0;
@@ -327,6 +348,14 @@ internal static partial class Commands
 
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreResult, Words.Status(result.Status),
             result.FilesRestored, result.FilesSkipped, result.FilesFailed, result.Warnings));
+        if (result.FilesSkipped > 0)
+        {
+            Console.WriteLine(Messages.RestoreSkippedCheck);
+        }
+        if (result.SourceIncomplete)
+        {
+            Console.Error.WriteLine(Messages.RestoreSetIncomplete);
+        }
         if (result.ErrorMessage is { } error)
         {
             Console.Error.WriteLine(error);

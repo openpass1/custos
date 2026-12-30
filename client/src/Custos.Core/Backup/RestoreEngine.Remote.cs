@@ -186,14 +186,11 @@ public sealed partial class RestoreEngine
         Report(force: true);
         if (state.WriteError is null && (snapshot is null || result.FilesFailed == 0))
         {
-            var lines = snapshot is null && dumps.Count > 0 ? CheckDumps(request, dumps, result) : state.PublishedDumps;
-            WriteRemoteReadme(request, folder, state, lines);
+            var lines = snapshot is null && dumps.Count > 0 ? PublishedDumps(dumps) : state.PublishedDumps;
+            WriteRemoteReadme(request, folder, state, lines, result.SourceIncomplete);
         }
 
-        result.Status = result.FilesFailed > 0 ? RunStatuses.Error : result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
-        _log.Write(result.FilesFailed > 0 ? RunLogLevel.Error : RunLogLevel.Info, Messages.Format(Messages.RestoreFinished,
-            result.FilesRestored, Sizes.Format(result.Bytes), result.FilesSkipped, result.FilesFailed));
-        return result;
+        return FinishRestore(header, result);
     }
 
     // Keep every output under a temporary name until both the complete tar and all approved
@@ -606,7 +603,8 @@ public sealed partial class RestoreEngine
         }
     }
 
-    private void WriteRemoteReadme(RestoreRequest request, string folder, RemoteRestore state, IReadOnlyList<(ManifestDatabase Database, string Path, bool Complete)> dumps)
+    private void WriteRemoteReadme(RestoreRequest request, string folder, RemoteRestore state,
+        IReadOnlyList<(ManifestDatabase Database, string Path, bool Complete)> dumps, bool sourceIncomplete)
     {
         string readme = Path.Combine(folder, "README.txt");
         var tars = state.Outputs.Where(o => o.Written && !state.Partial).Select(o => (o.Root, Path.GetFileName(o.Path))).ToList();
@@ -615,7 +613,7 @@ public sealed partial class RestoreEngine
         {
             text = Messages.RestorePartialTar + "\n\n" + text;
         }
-        WriteInstructions(request, readme, text, bom: false, preserve: state.Partial);
+        WriteInstructions(request, readme, text, sourceIncomplete, bom: false, preserve: state.Partial);
     }
 
     /// <summary>What a restore of a Linux server still looks for, and where it goes.</summary>

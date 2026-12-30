@@ -51,8 +51,30 @@ internal static class DataFolders
         return problems;
     }
 
+    // Apply the same private ACL to the two directories that may already exist under public run logs.
+    // Never recurse into a pre-existing tree or open an unprotected log on failure.
     [SupportedOSPlatform("windows")]
-    private static void Protect(string folder, List<string> problems)
+    public static void ProtectRestoreLog(string folder, DateTimeOffset started)
+    {
+        string month = started.ToLocalTime().ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+        var problems = new List<string>();
+        foreach (string path in new[] { folder, Path.Combine(folder, month) })
+        {
+            var directory = Directory.CreateDirectory(path);
+            if ((directory.Attributes & FileAttributes.ReparsePoint) != 0)
+            {
+                throw new IOException(Messages.RecoveryUnverified);
+            }
+            Protect(path, problems, recursive: false);
+            if (problems.Count != 0)
+            {
+                throw new IOException(Messages.RecoveryUnverified);
+            }
+        }
+    }
+
+    [SupportedOSPlatform("windows")]
+    private static void Protect(string folder, List<string> problems, bool recursive = true)
     {
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         var administrators = new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null);
@@ -70,6 +92,11 @@ internal static class DataFolders
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or InvalidOperationException or PrivilegeNotHeldException)
         {
             problems.Add($"{folder}: {ex.Message}");
+            return;
+        }
+
+        if (!recursive)
+        {
             return;
         }
 

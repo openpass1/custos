@@ -1,13 +1,19 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Custos.Core.Model;
 
 namespace Custos.Core.Monitor;
 
 /// <summary>Latest local preflight, independent of the last backup and its verification.</summary>
 public sealed record ApplicationStatus(Guid TaskId, int TaskRevision, string PlanId, bool Remote, string Readiness,
-    string? Reason, DateTimeOffset? CheckedAt, List<ApplicationDestination> Destinations);
+    string? Reason, DateTimeOffset? CheckedAt, List<ApplicationDestination> Destinations)
+{
+    // Supplied on read, independently of the preflight and the last receipt at each destination.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public ApplicationAttempt? LastAttempt { get; init; }
+}
 
-/// <summary>Last attempt and last verified backup at one destination. The two run IDs can differ.</summary>
+/// <summary>Last recorded set result and last verified backup at one destination. Either can predate LastAttempt.</summary>
 public sealed record ApplicationDestination(Guid DestinationId, string State, DateTimeOffset? CheckedAt, Guid? RunId,
     DateTimeOffset? VerifiedAt, Guid? VerifiedRunId);
 
@@ -60,6 +66,7 @@ public static class ApplicationChecks
             && status.PlanId == app.PlanId && status.TaskRevision == task.Revision && task.Revision > 0
             && Guid.TryParseExact(task.Id, "D", out var id) && id != Guid.Empty && status.TaskId == id
             && status.Readiness is "ready" or "blocked" or "unknown"
+            && (status.LastAttempt is null || status.LastAttempt.IsValid())
             && status.Reason is null or "plan_changed" or "database" or "storage" or "unavailable" or "checking" or "approval"
             && status.Destinations is { Count: > 0 and <= MaxDestinations } && status.Destinations.Count == task.Destinations.Count
             && status.Destinations.All(d => d is { State: "verified" or "missing" or "incomplete" or "mismatch" or "unknown" }

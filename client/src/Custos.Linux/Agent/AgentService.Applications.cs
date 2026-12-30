@@ -41,9 +41,13 @@ internal sealed partial class AgentService
                 var task = request.Destination is { } path ? StrictApplicationPlanner.LocalTemplate(path)
                     : request.Preset ? ApplicationPresets.Resolve(_config, request.TaskId, out preset) ?? throw NotFound()
                     : _config.GetTask(request.TaskId) ?? throw NotFound();
-                if (task.Revision != request.Revision || (request.Action == "check") != (task.Application is not null))
+                if (task.Revision != request.Revision || (request.Action != "plan") != (task.Application is not null))
                 {
                     throw new ApplicationPlanException("plan_changed");
+                }
+                if (request.Action == "receipt")
+                {
+                    return ExportApplicationReceipt(task, Guid.Parse(request.SetRunId!), Guid.Parse(request.DestinationId!));
                 }
                 return request.Action == "check"
                     ? new ApplicationResponse("checked", Status: CheckApplication(task, remote: false, token))
@@ -181,6 +185,11 @@ internal sealed partial class AgentService
                     throw new ApplicationPlanException("plan_changed");
                 }
             }
+            if (request.ReplaceId is { } replacing && _config.GetTask(replacing) is { } prior
+                && ApplicationPolicy.IsLogical(prior.Application) && ApplicationVault.Read(prior) is { } previousPlan)
+            {
+                RetainPreviousReceipts(prior, previousPlan);
+            }
             ApplicationVault.Write(shell, plan);
             try
             {
@@ -210,6 +219,29 @@ internal sealed partial class AgentService
 
     private static ApplicationStatus MissingApproval(TaskDefinition task) => new(Guid.Parse(task.Id), task.Revision,
         task.Application!.PlanId, false, "blocked", "approval", null, EmptyDestinations(task));
+
+    // The local history is independent of the encrypted approval. In particular a crash
+    // may leave a closed, aborted row and either the old receipts or the new receipts.
+    private ApplicationStatus WithApplicationAttempt(ApplicationStatus status, ApplicationAttempt? attempt)
+    {
+        if (attempt?.Status == ApplicationAttempt.Running)
+        {
+            // A failed final history write can also leave a row open. Only advertise a live run.
+            lock (_lock)
+            {
+                if (_current is not { } current || !SameId(current.RunId, attempt.RunId.ToString())
+                    || !SameId(current.Task.Id, status.TaskId.ToString()) || current.Task.Revision != status.TaskRevision
+                    || current.Task.Application?.PlanId != status.PlanId)
+                {
+                    attempt = null;
+                }
+            }
+        }
+        return status with { LastAttempt = attempt };
+    }
+
+    private ApplicationStatus LocalApplicationStatus(TaskDefinition task, ApplicationStatus status) =>
+        WithApplicationAttempt(status, TryDatabase(db => db.GetLastApplicationAttempts([task]).GetValueOrDefault(task.Id)));
 
     private ApplicationStatus? ApplicationSummary(TaskDefinition task)
     {
@@ -373,6 +405,10 @@ internal sealed partial class AgentService
         PreparedApplication prepared;
         try
         {
+            if (ApplicationPolicy.IsLogical(task.Application))
+            {
+                RetainPreviousReceipts(task, plan);
+            }
             prepared = RebuildApplication(plan, token);
         }
         catch (ApplicationPlanException ex)
@@ -390,7 +426,7 @@ internal sealed partial class AgentService
         var plan = ApplicationVault.Read(task);
         if (plan is null && !remote)
         {
-            return MissingApproval(task);
+            return LocalApplicationStatus(task, MissingApproval(task));
         }
         if (plan is null || remote && (!ApplicationPolicy.CanRemote(task.Application) || !plan.Status.Remote || !_config.GetSettings().AllowRemoteEdit))
         {
@@ -453,11 +489,76 @@ internal sealed partial class AgentService
                 status = status with { Destinations = checkedSets };
             }
             ApplicationVault.Write(task, plan with { Status = status });
-            return status;
+            return checkedSets is null ? status : LocalApplicationStatus(task, status);
         }
     }
 
-    private void FinishApplicationRun(TaskDefinition task, BackupResult result, string runId)
+    private ApplicationResponse ExportApplicationReceipt(TaskDefinition task, Guid runId, Guid destinationId)
+    {
+        if (ApplicationPolicy.IsLogical(task.Application)
+            && TryDatabase(db => db.GetApplicationReceipts(task.Id, runId.ToString())) is { Found: true } row)
+        {
+            lock (_applicationLock)
+            {
+                RequireCurrent(task);
+                string? digest = null;
+                if (row.ProtectedReceipts is { } stored)
+                {
+                    digest = ApplicationRunReceipts.Read(stored, Guid.Parse(task.Id), runId, destinationId);
+                }
+                else if (ApplicationVault.Read(task) is { } plan
+                    && plan.Status.Destinations.Exists(d => d.DestinationId == destinationId && d.VerifiedRunId == runId))
+                {
+                    // Pre-upgrade history has no encrypted column. Only the exact last receipt may still exist.
+                    digest = plan.Receipts.Find(r => r.DestinationId == destinationId)?.ManifestSha256;
+                }
+                if (digest is { Length: 64 } && digest.All(char.IsAsciiHexDigit))
+                {
+                    return new("receipt", ManifestSha256: digest.ToUpperInvariant());
+                }
+            }
+        }
+        throw new AgentRequestException(PipeProtocol.Errors.NotFound, LinuxStrings.AppReceiptMissing);
+    }
+
+    // A 2.0.0 vault holds one receipt per destination. They can belong to different runs after
+    // a partial publication. Preserve only these exact receipts before replacing the vault.
+    private void RetainPreviousReceipts(TaskDefinition task, ApprovedApplication plan)
+    {
+        foreach (var group in plan.Status.Destinations.Where(d => d.VerifiedRunId.HasValue)
+            .GroupBy(d => d.VerifiedRunId!.Value))
+        {
+            string runId = group.Key.ToString();
+            if (!TryDatabase(db =>
+            {
+                if (db.GetApplicationReceipts(task.Id, runId) is not { Found: true, ProtectedReceipts: null })
+                {
+                    return true;
+                }
+                var digests = new Dictionary<Guid, string>();
+                foreach (var destination in group)
+                {
+                    var receipt = plan.Receipts.Find(r => r.DestinationId == destination.DestinationId);
+                    if (receipt?.ManifestSha256 is { Length: 64 } digest && digest.All(char.IsAsciiHexDigit))
+                    {
+                        digests.Add(destination.DestinationId, digest);
+                    }
+                }
+                if (digests.Count > 0)
+                {
+                    string protectedReceipts = new ApplicationRunReceipts(Guid.Parse(task.Id), group.Key, digests).Protect();
+                    db.ImportApplicationReceipts(task.Id, runId, protectedReceipts);
+                }
+                return true;
+            }))
+            {
+                // Do not replace the only remaining independent receipt if its history row cannot be updated.
+                throw new ApplicationPlanException("storage", LinuxStrings.AppReceiptImportFailed);
+            }
+        }
+    }
+
+    private string? FinishApplicationRun(TaskDefinition task, BackupResult result, string runId)
     {
         lock (_applicationLock)
         {
@@ -466,6 +567,7 @@ internal sealed partial class AgentService
             var now = DateTimeOffset.UtcNow;
             var id = Guid.Parse(runId);
             var targets = plan.Status.Destinations;
+            var manifests = new Dictionary<Guid, string>();
             for (int i = 0; i < targets.Count; i++)
             {
                 var previous = targets[i];
@@ -488,8 +590,11 @@ internal sealed partial class AgentService
                 plan.Receipts.RemoveAll(r => r.DestinationId == previous.DestinationId);
                 plan.Receipts.Add(new(previous.DestinationId, name, digest));
                 targets[i] = targets[i] with { State = "verified", VerifiedAt = now, VerifiedRunId = id };
+                manifests.Add(previous.DestinationId, digest);
             }
             ApplicationVault.Write(task, plan);
+            return manifests.Count != 0 && ApplicationPolicy.IsLogical(task.Application)
+                ? new ApplicationRunReceipts(Guid.Parse(task.Id), id, manifests).Protect() : null;
         }
     }
 }

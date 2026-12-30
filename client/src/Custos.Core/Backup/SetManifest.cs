@@ -71,6 +71,11 @@ public sealed class SetManifestHeader
 
     public string Status { get; set; } = string.Empty;
 
+    /// <summary>A known read or replacement failure, as distinct from a general warning.
+    /// Omitted by older writers and when the manifest was written before the failure.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool HasMissingSourceData { get; set; }
+
     /// <summary>"ssh" for a set taken from a Linux server (CUSTOS-remote-pull.md 4.4); null for the others.</summary>
     public string? SourceKind { get; set; }
 
@@ -78,6 +83,8 @@ public sealed class SetManifestHeader
     public ManifestRemote? Remote { get; set; }
 
     public List<ManifestSource> Sources { get; set; } = [];
+
+    internal bool HasOrdinaryFileSources => Application is null && SourceKind is null && Remote is null && Sources.Count != 0;
 
     /// <summary>The database dumps of the set (section 6.2), with the users and rights of each server.</summary>
     public List<ManifestDatabase> Databases { get; set; } = [];
@@ -191,7 +198,8 @@ public sealed class ManifestDatabase
     public bool IsUsers => Name is null;
 
     // A native export is always staged in full, even before an early 7z manifest.
-    internal bool HasBinaryContent => Ok == true && File is { Length: > 0 } && Sha256 is { Length: 64 } && Bytes is > 0;
+    internal bool HasBinaryContent => Ok == true && string.IsNullOrEmpty(Error) && File is { Length: > 0 }
+        && Sha256 is { Length: 64 } && Bytes is > 0;
 }
 
 /// <summary>One file of the manifest.</summary>
@@ -295,6 +303,10 @@ public static class SetManifest
         writer.WriteString("started_at", UtcTimeConverter.ToText(header.StartedAt));
         writer.WriteString("finished_at", UtcTimeConverter.ToText(header.FinishedAt));
         writer.WriteString("status", header.Status);
+        if (header.HasMissingSourceData)
+        {
+            writer.WriteBoolean("missing_source_data", true);
+        }
         if (header.SourceKind is not null)
         {
             writer.WriteString("source_kind", header.SourceKind);
@@ -769,7 +781,7 @@ public static class SetManifest
                     case "engine": database.Engine = text ?? string.Empty; break;
                     case "name": database.Name = text; break;
                     case "users": users = flag == true; break;
-                    case "file": database.File = text; break;
+                    case "file": database.File = string.IsNullOrEmpty(text) ? null : text; break;
                     case "server": database.Server = text ?? string.Empty; break;
                     case "bytes": database.Bytes = reader.TokenType == JsonTokenType.Number ? reader.GetInt64() : null; break;
                     case "sha256": database.Sha256 = text; break;
@@ -813,6 +825,7 @@ public static class SetManifest
             case "started_at": header.StartedAt = ParseTime(text); break;
             case "finished_at": header.FinishedAt = ParseTime(text); break;
             case "status": header.Status = text ?? string.Empty; break;
+            case "missing_source_data": header.HasMissingSourceData = reader.TokenType == JsonTokenType.True; break;
             case "source_kind": header.SourceKind = text; break;
             case "file_count": header.FileCount = number; break;
             case "set_file_count": header.SetFileCount = number; break;

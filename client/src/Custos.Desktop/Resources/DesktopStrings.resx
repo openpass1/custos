@@ -574,6 +574,12 @@
   <data name="RestoreSetHint" xml:space="preserve">
     <value>{0} files · {1} · {2}</value>
   </data>
+  <data name="RestoreCopyFrom" xml:space="preserve">
+    <value>Backup location — {0}</value>
+  </data>
+  <data name="RestoreTaskUnavailable" xml:space="preserve">
+    <value>The selected task is missing from the current list. Reopen Restore after the list updates or choose a source manually.</value>
+  </data>
   <data name="LinuxCloudAppMissing" xml:space="preserve">
     <value>Enter the client ID of your application for {0}, then continue signing in here.</value>
   </data>
@@ -896,9 +902,6 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="DbFindNothing" xml:space="preserve">
     <value>No servers found. Choose the database engine and tools folder manually.</value>
-  </data>
-  <data name="RestoreDumpsNote" xml:space="preserve">
-    <value>Select a folder to restore database files under db with README.txt. Import the files using the database tools. Without a folder, CUSTOS skips the databases.</value>
   </data>
   <data name="DbToolsFound" xml:space="preserve">
     <value>Tools found, server status unknown</value>
@@ -1505,5 +1508,581 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="ApplicationFailed" xml:space="preserve">
     <value>The service could not verify the plan. Check the profile and template, then try again.</value>
+  </data>
+  <data name="TemplateAuthor" xml:space="preserve">
+    <value>Create a backup template</value>
+  </data>
+  <data name="TemplateChoose" xml:space="preserve">
+    <value>1 of 4 · Choose what to share</value>
+  </data>
+  <data name="TemplateIntro" xml:space="preserve">
+    <value>Create a signed set of backup rules. The recipient chooses their own files, databases and destinations. Your task stays unchanged.</value>
+  </data>
+  <data name="TemplateTitle" xml:space="preserve">
+    <value>Public title</value>
+  </data>
+  <data name="TemplateTitleHint" xml:space="preserve">
+    <value>Use up to 96 letters, digits, spaces or these symbols - _ . , ( ) +. Leave out personal and machine names.</value>
+  </data>
+  <data name="TemplateBasis" xml:space="preserve">
+    <value>Start with</value>
+  </data>
+  <data name="TemplateBlank" xml:space="preserve">
+    <value>Start from scratch</value>
+  </data>
+  <data name="TemplateSelectionHint" xml:space="preserve">
+    <value>Select the parts to reuse. Local paths and servers below help you identify them. Changing the selection resets the next step.</value>
+  </data>
+  <data name="TemplateCopyFilters" xml:space="preserve">
+    <value>Use the task’s file masks and exclusions</value>
+  </data>
+  <data name="TemplateLocal" xml:space="preserve">
+    <value>What stays on this computer</value>
+  </data>
+  <data name="TemplatePrivate" xml:space="preserve">
+    <value>CUSTOS leaves out task names and IDs, paths, server addresses, accounts, passwords, scripts and commands. The recipient sets up database selection and exclusions, volume snapshots, destinations and schedules. You keep the private key.</value>
+  </data>
+  <data name="TemplateNext" xml:space="preserve">
+    <value>Continue</value>
+  </data>
+  <data name="TemplateEdit" xml:space="preserve">
+    <value>2 of 4 · Inputs and filters</value>
+  </data>
+  <data name="TemplateSlots" xml:space="preserve">
+    <value>Name up to {0} inputs so the recipient can match each one. Start each unique name with a lowercase Latin letter. Use a–z, digits, - and _ only, up to 32 characters.</value>
+  </data>
+  <data name="TemplateFileSlot" xml:space="preserve">
+    <value>File input</value>
+  </data>
+  <data name="TemplateDbSlot" xml:space="preserve">
+    <value>Database input</value>
+  </data>
+  <data name="TemplateSubfolders" xml:space="preserve">
+    <value>Subfolders</value>
+  </data>
+  <data name="TemplateAddSource" xml:space="preserve">
+    <value>Add folder or file</value>
+  </data>
+  <data name="TemplateAddDatabase" xml:space="preserve">
+    <value>Add database</value>
+  </data>
+  <data name="TemplateQuiesce" xml:space="preserve">
+    <value>For a consistent copy, manually pause writes to files and databases for the entire backup. CUSTOS cannot do this automatically.</value>
+  </data>
+  <data name="TemplateDirect" xml:space="preserve">
+    <value>Masks and attribute filters apply to folder contents. A file selected directly is copied regardless of these filters.</value>
+  </data>
+  <data name="TemplateMasks" xml:space="preserve">
+    <value>Enter one mask per line. Use * or ? and / for relative paths such as cache/old. Leave “Only files” empty to allow all file names.</value>
+  </data>
+  <data name="TemplatePreview" xml:space="preserve">
+    <value>Review template</value>
+  </data>
+  <data name="TemplateReview" xml:space="preserve">
+    <value>3 of 4 · Review the description and choose your key</value>
+  </data>
+  <data name="TemplateIdentity" xml:space="preserve">
+    <value>Template {0} · Revision {1} · CUSTOS {2} or later</value>
+  </data>
+  <data name="TemplateTree" xml:space="preserve">
+    <value>Folder with subfolders</value>
+  </data>
+  <data name="TemplateFlat" xml:space="preserve">
+    <value>Folder without subfolders</value>
+  </data>
+  <data name="TemplateRestore" xml:space="preserve">
+    <value>Restore order</value>
+  </data>
+  <data name="TemplateFiles" xml:space="preserve">
+    <value>Files</value>
+  </data>
+  <data name="TemplateVerify" xml:space="preserve">
+    <value>Verify restored data</value>
+  </data>
+  <data name="TemplatePublic" xml:space="preserve">
+    <value>Anyone with the package can read the description, including the title, input names and masks. Check for sensitive information. The package also contains your public key and signature.</value>
+  </data>
+  <data name="TemplateJson" xml:space="preserve">
+    <value>Exact JSON to sign (UTF-8)</value>
+  </data>
+  <data name="TemplateKeyHeading" xml:space="preserve">
+    <value>Author’s signing key</value>
+  </data>
+  <data name="TemplateProtect" xml:space="preserve">
+    <value>Keep your .custos-key in a private local folder, separate from the template and outside shared or synced folders. Never send anyone the key or its password. Open only your own key.</value>
+  </data>
+  <data name="TemplateKey" xml:space="preserve">
+    <value>Signing key</value>
+  </data>
+  <data name="TemplateNew" xml:space="preserve">
+    <value>Create a new key</value>
+  </data>
+  <data name="TemplateExisting" xml:space="preserve">
+    <value>Use an existing key</value>
+  </data>
+  <data name="TemplatePassword" xml:space="preserve">
+    <value>Key password</value>
+  </data>
+  <data name="TemplatePasswordHint" xml:space="preserve">
+    <value>Use at least {0} characters, including a non-space character. The password stays in this window. CUSTOS cannot recover it.</value>
+  </data>
+  <data name="TemplateCreateKey" xml:space="preserve">
+    <value>Save new key…</value>
+  </data>
+  <data name="TemplateOpenKey" xml:space="preserve">
+    <value>Open my key…</value>
+  </data>
+  <data name="TemplateConfirm" xml:space="preserve">
+    <value>4 of 4 · Confirm the key and description</value>
+  </data>
+  <data name="TemplateKeyCreated" xml:space="preserve">
+    <value>New private key saved</value>
+  </data>
+  <data name="TemplateKeyOpened" xml:space="preserve">
+    <value>Signing key opened</value>
+  </data>
+  <data name="TemplateCopy" xml:space="preserve">
+    <value>Copy fingerprint</value>
+  </data>
+  <data name="TemplateCopied" xml:space="preserve">
+    <value>Fingerprint copied</value>
+  </data>
+  <data name="TemplateCopyFailed" xml:space="preserve">
+    <value>Select the fingerprint above and copy it manually.</value>
+  </data>
+  <data name="TemplateIndependent" xml:space="preserve">
+    <value>Share the full fingerprint through a separate trusted channel so the recipient can verify your key.</value>
+  </data>
+  <data name="TemplateConsent" xml:space="preserve">
+    <value>I reviewed this description and agree to sign it with this key</value>
+  </data>
+  <data name="TemplateSign" xml:space="preserve">
+    <value>Sign and save…</value>
+  </data>
+  <data name="TemplatePackage" xml:space="preserve">
+    <value>Signed CUSTOS template</value>
+  </data>
+  <data name="TemplateDone" xml:space="preserve">
+    <value>Template ready to share</value>
+  </data>
+  <data name="TemplateSaved" xml:space="preserve">
+    <value>Signed template saved</value>
+  </data>
+  <data name="TemplateSend" xml:space="preserve">
+    <value>Share only the .custos-template file. Keep the .custos-key file and password private.</value>
+  </data>
+  <data name="TemplateAccess" xml:space="preserve">
+    <value>Reconnect as a local administrator and reopen the wizard. If the connection dropped while saving, check whether the file was created.</value>
+  </data>
+  <data name="TemplateUnsupported" xml:space="preserve">
+    <value>This task has no portable inputs or needs separate authorization. Choose “Start from scratch” or a task with local files, network folders or supported databases.</value>
+  </data>
+  <data name="TemplateSelection" xml:space="preserve">
+    <value>Select at least one folder, file or database.</value>
+  </data>
+  <data name="TemplateUnique" xml:space="preserve">
+    <value>Give each input a different name.</value>
+  </data>
+  <data name="TemplateInvalidMasks" xml:space="preserve">
+    <value>Use up to {0} relative masks, at most 256 characters each. Check for duplicates and local paths. For a task with incompatible filters, turn off filter copying and enter the rules manually.</value>
+  </data>
+  <data name="TemplateInvalid" xml:space="preserve">
+    <value>Check the public title and input names. Remove machine identifiers and IP addresses. A template can have at most {0} inputs.</value>
+  </data>
+  <data name="TemplateLarge" xml:space="preserve">
+    <value>The description exceeds 64 KiB. Shorten the filters.</value>
+  </data>
+  <data name="TemplateInvalidKey" xml:space="preserve">
+    <value>Check the key password and select your own local .custos-key file.</value>
+  </data>
+  <data name="TemplateKeyChanged" xml:space="preserve">
+    <value>The key changed before signing. Open your key again and verify the fingerprint.</value>
+  </data>
+  <data name="TemplateExists" xml:space="preserve">
+    <value>This name is taken. Choose a new name. Existing files are never replaced.</value>
+  </data>
+  <data name="TemplateWriteFailed" xml:space="preserve">
+    <value>Choose a new file in a local folder where you can write.</value>
+  </data>
+  <data name="TemplateFailed" xml:space="preserve">
+    <value>Could not complete this step. Check the details and local files.</value>
+  </data>
+  <data name="TemplateOpen" xml:space="preserve">
+    <value>Open a backup template…</value>
+  </data>
+  <data name="TemplateCreated" xml:space="preserve">
+    <value>Disabled task created. Test a restore after the first backup.</value>
+  </data>
+  <data name="TemplateOpenHeading" xml:space="preserve">
+    <value>1 of 5 · Open a signed template</value>
+  </data>
+  <data name="TemplateChooseFile" xml:space="preserve">
+    <value>Choose file…</value>
+  </data>
+  <data name="TemplateOffline" xml:space="preserve">
+    <value>Choose a .custos-template file. CUSTOS can verify the signature and show the rules offline. It won’t open the sources, change settings or run a backup.</value>
+  </data>
+  <data name="TemplatePublisher" xml:space="preserve">
+    <value>Publisher key fingerprint (SHA-256)</value>
+  </data>
+  <data name="TemplateDigest" xml:space="preserve">
+    <value>Description hash (SHA-256)</value>
+  </data>
+  <data name="TemplateTrustHint" xml:space="preserve">
+    <value>Get the full 64-character fingerprint from the publisher through a separate trusted channel. Enter that value to continue. Do not copy the fingerprint from the template.</value>
+  </data>
+  <data name="TemplateExpectedPublisher" xml:space="preserve">
+    <value>Fingerprint received separately</value>
+  </data>
+  <data name="TemplateReviewReceived" xml:space="preserve">
+    <value>2 of 5 · Review the rules and publisher</value>
+  </data>
+  <data name="TemplateConfigure" xml:space="preserve">
+    <value>Set up on this computer</value>
+  </data>
+  <data name="TemplateSignatureOk" xml:space="preserve">
+    <value>Signature verified. Confirm the publisher separately.</value>
+  </data>
+  <data name="TemplateReadOnly" xml:space="preserve">
+    <value>To set up a task, connect to the service as a local administrator and reopen the template.</value>
+  </data>
+  <data name="TemplateRecipientAccess" xml:space="preserve">
+    <value>Your administrator session ended. Reconnect and reopen the template.</value>
+  </data>
+  <data name="TemplateUnknownSave" xml:space="preserve">
+    <value>Could not confirm that the task was saved. Check the task list before trying again.</value>
+  </data>
+  <data name="TemplateUnsupportedVersion" xml:space="preserve">
+    <value>This template needs a compatible version of CUSTOS. Check your installation.</value>
+  </data>
+  <data name="TemplateCapability" xml:space="preserve">
+    <value>This installation does not support all the features required by this template.</value>
+  </data>
+  <data name="TemplateUntrusted" xml:space="preserve">
+    <value>The fingerprints do not match. Confirm the full SHA-256 fingerprint with the publisher through a separate trusted channel.</value>
+  </data>
+  <data name="TemplateBadPackage" xml:space="preserve">
+    <value>Could not open the signed template. Check the file, format and signature. The size limit is 96 KiB.</value>
+  </data>
+  <data name="TemplatePickFailed" xml:space="preserve">
+    <value>Could not open the picker. Enter the full path manually.</value>
+  </data>
+  <data name="TemplateInputs" xml:space="preserve">
+    <value>3 of 5 · Match the inputs to your data</value>
+  </data>
+  <data name="TemplateTaskName" xml:space="preserve">
+    <value>Task name on this computer</value>
+  </data>
+  <data name="TemplateBindingHelp" xml:space="preserve">
+    <value>Choose your own sources for the named inputs. The signed selection rules stay fixed. Use full paths without variables. Only folder inputs accept network shares.</value>
+  </data>
+  <data name="TemplateBindingProblem" xml:space="preserve">
+    <value>Check the task name and all required inputs.</value>
+  </data>
+  <data name="TemplateSourceProblem" xml:space="preserve">
+    <value>Choose a full local path without variables. For a folder you can also use a network share.</value>
+  </data>
+  <data name="TemplateDatabaseProblem" xml:space="preserve">
+    <value>Check the database type, connection, account and selected names.</value>
+  </data>
+  <data name="TemplateDatabaseList" xml:space="preserve">
+    <value>Enter the exact database or schema names, one per line.</value>
+  </data>
+  <data name="TemplateDatabaseNames" xml:space="preserve">
+    <value>Enter at least one name. Remove duplicates, control characters, * and ?.</value>
+  </data>
+  <data name="TemplateDatabasePath" xml:space="preserve">
+    <value>Choose a full local path without variables or network shares.</value>
+  </data>
+  <data name="TemplateDatabaseAccount" xml:space="preserve">
+    <value>Select a saved database account suitable for this connection.</value>
+  </data>
+  <data name="TemplateDatabaseHost" xml:space="preserve">
+    <value>Enter the database server address without a login, password or connection string.</value>
+  </data>
+  <data name="TemplateDatabaseCreate" xml:space="preserve">
+    <value>Adding an account saves it in CUSTOS immediately, even if you cancel this wizard. Existing accounts stay unchanged.</value>
+  </data>
+  <data name="TemplateDatabaseLocal" xml:space="preserve">
+    <value>Use local socket authentication on Linux</value>
+  </data>
+  <data name="TemplateDatabaseLoopback" xml:space="preserve">
+    <value>For a local socket use localhost, 127.0.0.1 or ::1. MySQL and MariaDB also require port 3306.</value>
+  </data>
+  <data name="TemplateTargets" xml:space="preserve">
+    <value>4 of 5 · Choose destinations and schedule</value>
+  </data>
+  <data name="TemplateTargetProblem" xml:space="preserve">
+    <value>Check the destination details, account and server fingerprint.</value>
+  </data>
+  <data name="TemplateCloudZip" xml:space="preserve">
+    <value>This cloud drive requires ZIP. All destinations will receive ZIP archives.</value>
+  </data>
+  <data name="TemplateScheduleProblem" xml:space="preserve">
+    <value>Check the schedule. Mixed file and database backups require manual starts without catch-up.</value>
+  </data>
+  <data name="TemplateManual" xml:space="preserve">
+    <value>This task must start manually. Pause writes to files and databases for the entire backup. CUSTOS cannot pause them for you.</value>
+  </data>
+  <data name="TemplatePauseConsent" xml:space="preserve">
+    <value>I will pause writes to files and databases during each backup</value>
+  </data>
+  <data name="TemplateRoles" xml:space="preserve">
+    <value>CUSTOS also copies server-wide users and roles to _users.sql. This file may include privileges and password hashes beyond the selected databases.</value>
+  </data>
+  <data name="TemplateRolesConsent" xml:space="preserve">
+    <value>I authorize copying server-wide users and roles</value>
+  </data>
+  <data name="TemplateServiceCheck" xml:space="preserve">
+    <value>Service check</value>
+  </data>
+  <data name="TemplateCheckHelp" xml:space="preserve">
+    <value>The service reads source metadata and database catalogs. It may create folders and write and delete test files in each destination. Choose storage that permits deletion. WORM, S3 Object Lock and unknown S3 lock status block writes and task creation. Remote file name limits are checked during backup. Each check can take up to 5 minutes.</value>
+  </data>
+  <data name="TemplateCheckConsent" xml:space="preserve">
+    <value>I authorize checking these sources, databases and destinations, including test writes and deletion</value>
+  </data>
+  <data name="TemplateCheck" xml:space="preserve">
+    <value>Check and preview</value>
+  </data>
+  <data name="TemplateReviewPlan" xml:space="preserve">
+    <value>5 of 5 · Review the service’s plan</value>
+  </data>
+  <data name="TemplatePlan" xml:space="preserve">
+    <value>Service report</value>
+  </data>
+  <data name="TemplateIncompletePlan" xml:space="preserve">
+    <value>The service could not approve this plan. Go back, check the inputs and try again.</value>
+  </data>
+  <data name="TemplateDisabled" xml:space="preserve">
+    <value>This plan is valid for 10 minutes. The service will repeat the check before saving. If the selection changes, review a new plan. The new task will stay disabled. No backup will run now.</value>
+  </data>
+  <data name="TemplateApplyConsent" xml:space="preserve">
+    <value>I reviewed the plan and authorize another check and creation of a disabled task</value>
+  </data>
+  <data name="TemplateApply" xml:space="preserve">
+    <value>Save disabled</value>
+  </data>
+  <data name="TemplateChanged" xml:space="preserve">
+    <value>The configuration changed. Choose your sources, accounts and destinations again, then request a new plan.</value>
+  </data>
+  <data name="TemplateAccountPending" xml:space="preserve">
+    <value>Waiting for updated account details from the service. Try again in a moment.</value>
+  </data>
+  <data name="TemplateDestinationHelp" xml:space="preserve">
+    <value>Enter a path without variables. The service will check this destination after you approve the checks in the wizard. Choose storage without write protection or retention locks.</value>
+  </data>
+  <data name="TemplateDefaults" xml:space="preserve">
+    <value>CUSTOS checks each full backup. Encryption, automatic deletion, volume snapshots and copying file permissions are off. Protect the destination and check free space regularly.</value>
+  </data>
+  <data name="TemplatePlainConnection" xml:space="preserve">
+    <value>This connection has no transport encryption. Others on the network may see data or login details. Use SFTP, FTPS or HTTPS if available.</value>
+  </data>
+  <data name="TemplateSftpKey" xml:space="preserve">
+    <value>Enter the SFTP host key fingerprint from a trusted source. Use the OpenSSH format with SHA256: followed by 43 characters.</value>
+  </data>
+  <data name="TemplateTlsKey" xml:space="preserve">
+    <value>For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 hexadecimal digits, optionally separated by colons. Otherwise leave this blank.</value>
+  </data>
+  <data name="TemplateNewRevision" xml:space="preserve">
+    <value>New revision from a file…</value>
+  </data>
+  <data name="TemplateRevisionSource" xml:space="preserve">
+    <value>1 of 4 · Check the original template</value>
+  </data>
+  <data name="TemplateRevisionHelp" xml:space="preserve">
+    <value>Start with your latest signed file. If the inputs stay compatible, the ID stays the same and the revision number increases by one. Save the result to a new file. If you have lost the signing key, go back and create a new template with a different ID.</value>
+  </data>
+  <data name="TemplateRevisionSlots" xml:space="preserve">
+    <value>Keep the same input names, types and database engines to update installed tasks. A different set of inputs needs a separate template.</value>
+  </data>
+  <data name="TemplateRevisionOld" xml:space="preserve">
+    <value>Previously signed rules</value>
+  </data>
+  <data name="TemplateRevisionNew" xml:space="preserve">
+    <value>New rules to sign</value>
+  </data>
+  <data name="TemplateRevisionKey" xml:space="preserve">
+    <value>Open the original signing key with this fingerprint</value>
+  </data>
+  <data name="TemplateWrongPublisher" xml:space="preserve">
+    <value>This key does not match the template publisher. Open the key that signed the original file.</value>
+  </data>
+  <data name="TemplateRevisionLimit" xml:space="preserve">
+    <value>This template has reached its last possible revision. Create a new template with a different ID.</value>
+  </data>
+  <data name="TemplateRevisionError" xml:space="preserve">
+    <value>The template ID, revision or minimum client version changed unexpectedly. Reopen the original file and review the new rules.</value>
+  </data>
+  <data name="TemplateInstalled" xml:space="preserve">
+    <value>This revision is already installed</value>
+  </data>
+  <data name="TemplateLegacy" xml:space="preserve">
+    <value>No verified installation history</value>
+  </data>
+  <data name="TemplateIncompatible" xml:space="preserve">
+    <value>The inputs or local settings are incompatible</value>
+  </data>
+  <data name="TemplateChangeStopped" xml:space="preserve">
+    <value>The existing task was left unchanged. Check the original template and the task’s input types. A new task needs its own template ID and storage locations.</value>
+  </data>
+  <data name="TemplateUpdate" xml:space="preserve">
+    <value>Review a new revision</value>
+  </data>
+  <data name="TemplateRollback" xml:space="preserve">
+    <value>This revision is installed. Review a rollback</value>
+  </data>
+  <data name="TemplateChangeRevisions" xml:space="preserve">
+    <value>Revision {0} → {1} · Highest accepted revision {2}</value>
+  </data>
+  <data name="TemplateRollbackHelp" xml:space="preserve">
+    <value>Only the previous saved rules can be restored. This affects future backups. Existing copies stay intact. After rollback you will need a revision newer than {0} for the next update.</value>
+  </data>
+  <data name="TemplateUpdateHelp" xml:space="preserve">
+    <value>The task keeps its local name, paths, accounts, destinations and schedule. Review any change in scope before allowing the service to test access.</value>
+  </data>
+  <data name="TemplateEdited" xml:space="preserve">
+    <value>The task was edited here after installation. Review the current bindings and the fields below.</value>
+  </data>
+  <data name="TemplateChangeOriginal" xml:space="preserve">
+    <value>Previous rules</value>
+  </data>
+  <data name="TemplateChangeCurrent" xml:space="preserve">
+    <value>Current local rules</value>
+  </data>
+  <data name="TemplateChangeProposed" xml:space="preserve">
+    <value>Proposed rules</value>
+  </data>
+  <data name="TemplateChangeUnchanged" xml:space="preserve">
+    <value>Selection rules have not changed.</value>
+  </data>
+  <data name="TemplateChangeKeep" xml:space="preserve">
+    <value>The proposed change leaves this field alone. Your local value will be preserved.</value>
+  </data>
+  <data name="TemplateChangeRecursive" xml:space="preserve">
+    <value>Include subfolders for {0}</value>
+  </data>
+  <data name="TemplateChangeConflict" xml:space="preserve">
+    <value>Both the local and proposed values changed. Choose which to keep.</value>
+  </data>
+  <data name="TemplateConflict" xml:space="preserve">
+    <value>For all conflicting fields</value>
+  </data>
+  <data name="TemplateConflictDecide" xml:space="preserve">
+    <value>Choose how to resolve conflicts</value>
+  </data>
+  <data name="TemplateConflictLocal" xml:space="preserve">
+    <value>Keep local values</value>
+  </data>
+  <data name="TemplateConflictIncoming" xml:space="preserve">
+    <value>Use proposed values</value>
+  </data>
+  <data name="TemplateChangeConsent" xml:space="preserve">
+    <value>I reviewed the rule changes and approve the resulting scope, including any additional files</value>
+  </data>
+  <data name="TemplateRollbackPlan" xml:space="preserve">
+    <value>Review the plan for reverting the rules</value>
+  </data>
+  <data name="TemplateUpdatePlan" xml:space="preserve">
+    <value>Review the update plan</value>
+  </data>
+  <data name="TemplateSaveChangeConsent" xml:space="preserve">
+    <value>I approve another check and changes to this task. It will be disabled until I enable it.</value>
+  </data>
+  <data name="TemplateChangeSaved" xml:space="preserve">
+    <value>Rules saved. The task is disabled. Check it before enabling it.</value>
+  </data>
+  <data name="TemplateChangeResult" xml:space="preserve">
+    <value>Resulting selection rules</value>
+  </data>
+  <data name="TemplateRevisionStructure" xml:space="preserve">
+    <value>The inputs changed. Existing tasks cannot accept this revision. Restore the original input names, types and database engines or save these rules with a new template ID.</value>
+  </data>
+  <data name="TemplateRevisionFork" xml:space="preserve">
+    <value>Create a separate template with a new ID from these rules</value>
+  </data>
+  <data name="TemplateChangeDisables" xml:space="preserve">
+    <value>This task is enabled now. Saving the reviewed plan will disable it.</value>
+  </data>
+  <data name="TemplateRollbackConsent" xml:space="preserve">
+    <value>I approve another check and a return to the rules of revision {0}, with the local choices shown here. The task will be disabled.</value>
+  </data>
+  <data name="TemplateRollbackApply" xml:space="preserve">
+    <value>Revert rules and disable task</value>
+  </data>
+  <data name="TemplateChangeDeadline" xml:space="preserve">
+    <value>This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backups will stay intact.</value>
+  </data>
+  <data name="RecoveryReceipt" xml:space="preserve">
+    <value>CUSTOS recovery receipt</value>
+  </data>
+  <data name="RecoveryHelp" xml:space="preserve">
+    <value>Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A receipt kept with the backup can be replaced along with it.</value>
+  </data>
+  <data name="RecoveryTrial" xml:space="preserve">
+    <value>Trial restore with the service receipt</value>
+  </data>
+  <data name="RecoveryTrialConsent" xml:space="preserve">
+    <value>I trust the receipt from the service history and have reviewed the instructions and warnings.</value>
+  </data>
+  <data name="RecoveryExport" xml:space="preserve">
+    <value>Export receipt for this restore point…</value>
+  </data>
+  <data name="RecoveryExported" xml:space="preserve">
+    <value>Receipt saved. Keep it separate from the backup and protect it from changes.</value>
+  </data>
+  <data name="RecoveryOpen" xml:space="preserve">
+    <value>Open a trusted receipt…</value>
+  </data>
+  <data name="RecoveryLoaded" xml:space="preserve">
+    <value>Receipt for {0} · sets in chain {1} · last manifest SHA-256 {2}</value>
+  </data>
+  <data name="RecoveryReopen" xml:space="preserve">
+    <value>Select the restore point and open its receipt again. Protected restore stays locked until you review the instructions.</value>
+  </data>
+  <data name="RecoveryRemove" xml:space="preserve">
+    <value>Remove receipt and return to ordinary restore</value>
+  </data>
+  <data name="RecoveryPlan" xml:space="preserve">
+    <value>Recovery instructions</value>
+  </data>
+  <data name="RecoveryPreview" xml:space="preserve">
+    <value>Preview instructions without writing files</value>
+  </data>
+  <data name="RecoveryLimits" xml:space="preserve">
+    <value>Choose an existing empty local folder without links. On Linux it must be owned by root with mode 0700 and all parent directories protected from writes by other users. CUSTOS checks file contents during restore. A failure may leave partial results. Review the log before using the files.</value>
+  </data>
+  <data name="RecoverySave" xml:space="preserve">
+    <value>Save instructions as text…</value>
+  </data>
+  <data name="RecoverySaved" xml:space="preserve">
+    <value>Instructions saved. Keep local paths and database names private.</value>
+  </data>
+  <data name="RecoveryKeepEmpty" xml:space="preserve">
+    <value>Save the file elsewhere to keep the restore folder empty.</value>
+  </data>
+  <data name="RecoveryConsent" xml:space="preserve">
+    <value>I trust the source of this separate receipt and have reviewed the instructions and warnings.</value>
+  </data>
+  <data name="RecoveryStart" xml:space="preserve">
+    <value>Restore with receipt</value>
+  </data>
+  <data name="RecoveryAccess" xml:space="preserve">
+    <value>Reconnect as a local administrator and reopen Restore. If you already requested a restore, check its status before trying again.</value>
+  </data>
+  <data name="RecoveryFileError" xml:space="preserve">
+    <value>Choose a new local file in an accessible folder without links. Use .custos-receipt for receipts and .txt for instructions. Existing files are kept.</value>
+  </data>
+  <data name="RecoveryInvalidPlan" xml:space="preserve">
+    <value>The service returned invalid or oversized instructions. Do not start recovery. Request a new preview.</value>
+  </data>
+  <data name="RecoveryTooLarge" xml:space="preserve">
+    <value>The selection and receipt exceed the service request size limit. Check the paths and the receipt.</value>
+  </data>
+  <data name="RecoveryFailed" xml:space="preserve">
+    <value>The operation failed. Check the restore point and local file permissions.</value>
+  </data>
+  <data name="RecoveryUnknownStart" xml:space="preserve">
+    <value>The service did not confirm the start. Check the restore status and destination folder before retrying.</value>
   </data>
 </root>

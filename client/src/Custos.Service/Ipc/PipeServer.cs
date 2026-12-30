@@ -45,10 +45,17 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
         ApplicationWizardRequest.Method,
         ApplicationPresetRequest.Method,
         ProfileRequest.Method,
+        PipeProtocol.Methods.RestoreApplication,
+        PipeProtocol.Methods.RestoreApplicationList,
 #endif
         PipeProtocol.Methods.HelperWorkspace,
         PipeProtocol.Methods.RestoreList,
         PipeProtocol.Methods.RestoreStart,
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        PipeProtocol.Methods.RecoveryExport,
+        PipeProtocol.Methods.RecoveryPreview,
+        PipeProtocol.Methods.RecoveryStart,
+#endif
         PipeProtocol.Methods.RestoreStatus,
         PipeProtocol.Methods.RestoreStop,
 
@@ -71,6 +78,12 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
         // The passwords stored here leave the service only this way, encrypted with a password of the person's choice.
         PipeProtocol.Methods.TasksExport,
+        PipeProtocol.Methods.TaskPreview,
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        PipeProtocol.Methods.TemplateStatus,
+        PipeProtocol.Methods.TemplatePreview,
+        PipeProtocol.Methods.TemplateApply,
+#endif
 
         // A new version of the program runs as SYSTEM.
         PipeProtocol.Methods.ProgramCheck,
@@ -395,6 +408,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             await agent.Ready.WaitAsync(connection.Closing).ConfigureAwait(false);
             bool forbidden = !identity.IsAdmin && (AdminOnlyMethods.Contains(method) || (AdminMethods.Contains(method) && !agent.AllUsersMayEdit));
             bool protectedMethod = !forbidden && NeedsPassword(method);
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+            long session = connection.Password.Session;
+#endif
             string? passwordHash = protectedMethod || method == PipeProtocol.Methods.PasswordState ? agent.ProgramPasswordHash : null;
             if (forbidden)
             {
@@ -414,13 +430,18 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                     : method is AnalysisRequest.Method or ApplicationRequest.Method or ApplicationWizardRequest.Method or ApplicationPresetRequest.Method
                         or ProfileRequest.Method or AgentService.ServiceSettingsMethod ? Messages.NotAllowed
 #endif
-                    : method == PipeProtocol.Methods.HelperWorkspace ? Messages.NotAllowed
+                    : method is PipeProtocol.Methods.HelperWorkspace or PipeProtocol.Methods.TaskPreview
+                        or PipeProtocol.Methods.TemplateStatus or PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply
+                        ? Messages.NotAllowed
                     : AdminOnlyMethods.Contains(method) ? Messages.RestoreNotAllowed
                     : Messages.NotAllowed;
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.Forbidden, refusal);
             }
             else if (protectedMethod && !connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow))
             {
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+                connection.Templates.Invalidate();
+#endif
                 response = PipeMessage.Failure(requestId, PipeProtocol.Errors.PasswordRequired, Messages.PasswordRequired);
             }
             else if (method == PipeProtocol.Methods.PasswordSet)
@@ -435,6 +456,17 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             {
                 response = method switch
                 {
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+                    PipeProtocol.Methods.RecoveryExport or PipeProtocol.Methods.RecoveryPreview or PipeProtocol.Methods.RecoveryStart =>
+                        agent.HandleRecovery(identity.User, requestId, request,
+                            () => !connection.Closing.IsCancellationRequested && agent.ProgramPasswordHash == passwordHash
+                                && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow, session),
+                            connection.Closing),
+                    PipeProtocol.Methods.TemplateStatus or PipeProtocol.Methods.TemplatePreview or PipeProtocol.Methods.TemplateApply =>
+                        connection.Templates.Handle(agent, info.Version, identity.User, requestId, request,
+                            () => agent.ProgramPasswordHash == passwordHash && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow, session),
+                            connection.Closing),
+#endif
 #if CUSTOS_LINUX
                     AgentService.ServiceSettingsMethod => Ok(requestId, agent.ChangeServiceSettings(
                         request.GetData(Custos.Core.Json.ConfigJsonContext.Default.JsonElement), identity.User)),
@@ -518,7 +550,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.RunLog =>
                 PipeMessage.Success(id, agent.ReadRunLog(request.GetData(json.RunLogRequest), identity.IsAdmin), json.RunLogResult),
             PipeProtocol.Methods.TaskTest =>
-                Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId)),
+                Ok(id, agent.QueueTaskTest(request.GetData(json.TaskRequest).TaskId, identity.IsAdmin)),
+            PipeProtocol.Methods.TaskPreview =>
+                PipeMessage.Success(id, agent.ReadTaskPreview(request.GetData(json.TaskPreviewRequest)), json.TaskPreviewResult),
             PipeProtocol.Methods.TaskRun =>
                 Ok(id, agent.RunTask(request.GetData(json.TaskRequest), user, identity.IsAdmin)),
             PipeProtocol.Methods.RunAll =>
@@ -568,6 +602,12 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.ListRestoreSets(request.GetData(json.RestoreListRequest)), json.RestoreListResult),
             PipeProtocol.Methods.RestoreStart =>
                 PipeMessage.Success(id, agent.StartRestore(request.GetData(json.RestoreStartRequest), user), json.RestoreStartResult),
+#if CUSTOS_LINUX
+            PipeProtocol.Methods.RestoreApplicationList =>
+                PipeMessage.Success(id, agent.ListApplicationSets(request.GetData(json.RestoreListRequest)), json.RestoreListResult),
+            PipeProtocol.Methods.RestoreApplication =>
+                PipeMessage.Success(id, agent.StartApplicationRestore(request.GetData(json.RestoreStartRequest), user), json.RestoreStartResult),
+#endif
             PipeProtocol.Methods.RestoreStatus =>
                 PipeMessage.Success(id, agent.GetRestoreStatus(), json.RestoreStatusResult),
             PipeProtocol.Methods.RestoreStop =>
@@ -584,7 +624,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             PipeProtocol.Methods.CloudAppsSave =>
                 Ok(id, agent.SaveCloudApps(request.GetData(json.CloudAppsSaveRequest), user)),
             PipeProtocol.Methods.ServerReset =>
-                Ok(id, agent.ResetServer(user)),
+                Ok(id, agent.ResetServer(user, request.GetData(json.ServerResetRequest).ExpectedBindingStamp)),
             _ => PipeMessage.Failure(id, PipeProtocol.Errors.UnknownMethod, $"Unknown method '{request.Method}'."),
         };
     }
@@ -592,6 +632,9 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     private static OkResult Lock(Connection connection)
     {
         connection.Password.Close();
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        connection.Templates.Invalidate();
+#endif
         return OkResult.Instance;
     }
 
@@ -634,7 +677,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
     private PipeMessage ServerConnect(long id, ServerConnectRequest request, string user) =>
         Ok(id, agent.ConnectServer(request.ServerUrl, request.Code, user, request.WorkspaceRoots, request.WorkspaceHelper,
             request.WorkspaceDatabase, request.WorkspaceApplications, request.ApplicationRoots, request.WorkspaceCloud,
-            request.WorkspaceSftpTasks, request.ExpectedWorkspaceChangeStamp));
+            request.WorkspaceSftpTasks, request.ExpectedWorkspaceChangeStamp, request.ExpectedBindingStamp));
 
     private static PipeMessage Ok(long id, OkResult result) => PipeMessage.Success(id, result, IpcJsonContext.Default.OkResult);
 
@@ -661,6 +704,10 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
 
         /// <summary>Cancelled when the connection is being closed or the service stops.</summary>
         public CancellationToken Closing { get; }
+
+#if !CUSTOS_MAC && !CUSTOS_LEGACY
+        public AgentService.TemplateSession Templates { get; } = new();
+#endif
 
         /// <summary>Who is connected; null until the interface has said hello.</summary>
         public ClientIdentity? Identity

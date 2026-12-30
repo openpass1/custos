@@ -62,7 +62,7 @@ internal sealed class TaskCard : UserControl
     }
 
     /// <summary>Shows a task with its state; null shows "select a task".</summary>
-    public void ShowTask(TaskDefinition? task, AgentSnapshot? snapshot, RunProgressEvent? progress, bool canEdit = false)
+    public void ShowTask(TaskDefinition? task, AgentSnapshot? snapshot, RunProgressEvent? progress, bool canEdit = false, bool isAdmin = false)
     {
         _taskId = task?.Id;
         _scroll.Visible = task is not null;
@@ -83,7 +83,7 @@ internal sealed class TaskCard : UserControl
         _name.Text = task.Name;
         _subtitle.Text = Strings.Format(Strings.CardSubtitle, Words.BackupType(task.BackupType), task.Enabled ? Strings.CardEnabled : Strings.CardDisabled);
         ShowProgress(current, progress);
-        PathCheck.ShowResult(task, state?.SourceVolume?.PathCheck, canEdit);
+        PathCheck.ShowResult(task, state?.SourceVolume?.PathCheck, canEdit, isAdmin);
 
         _details.SuspendLayout();
         _detailCount = 0;

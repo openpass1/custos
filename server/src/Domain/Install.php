@@ -145,7 +145,7 @@ final class Install
         try {
             $zip = ZipReader::open($file);
         } catch (\RuntimeException $e) {
-            Log::error("Install: {$package['file_name']}: {$e->getMessage()}");
+            Log::error('Install package: ' . Log::diagnostic($e));
             return null;
         }
         $name = self::archiveName($arch);

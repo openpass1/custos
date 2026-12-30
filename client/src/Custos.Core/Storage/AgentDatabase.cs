@@ -13,10 +13,15 @@ namespace Custos.Core.Storage;
 /// waiting for the monitoring server (A.5) and when each stored set was last verified (A.8).
 /// Every call opens its own connection, so the database may be used from several threads.
 /// </summary>
-public sealed class AgentDatabase : IFileStateStore
+public sealed partial class AgentDatabase : IFileStateStore
 {
     // v8 fixed the collation on macOS only. v9 adds the checked run id and the source mount baseline.
-    private const int SchemaVersion = 9;
+    // v10 keeps protected application receipts for the lifetime of the individual run.
+    // v11 binds new application runs to the approving revision and plan, including unfinished runs.
+    // v12 compares file contents even when the size and last-write time stayed the same.
+    // v13 records accepted schedule slots until cancellation or a durable run start.
+    // v14 keeps per-destination manifest receipts with the local run, outside reports and history projections.
+    private const int SchemaVersion = 14;
 
     /// <summary>Most reports kept for the monitoring server; the oldest go first (A.11).</summary>
     public const int MaxReports = 10_000;
@@ -47,7 +52,8 @@ public sealed class AgentDatabase : IFileStateStore
         using var command = Command(connection, """
             SELECT full_run_id, full_set_name, full_at, runs_since_full, runs_since_verify, stored_checked_at,
                    compression_ratio, last_run_id, source_mounts,
-                   EXISTS (SELECT 1 FROM file_state WHERE task_id = $task AND base = 0 AND path >= $first AND path < $after)
+                   EXISTS (SELECT 1 FROM file_state WHERE task_id = $task AND base = 0 AND path >= $first AND path < $after),
+                   shared_write
             FROM task_state WHERE task_id = $task
             """);
         command.Parameters.AddWithValue("$first", TaskBackupState.SnapshotNamespace);
@@ -71,20 +77,30 @@ public sealed class AgentDatabase : IFileStateStore
             reader.IsDBNull(8) ? null : reader.GetString(8))
         {
             HasSnapshotHistory = reader.GetBoolean(9),
+            SharedWritePending = !reader.IsDBNull(10),
         };
+    }
+
+    public void MarkSharedWrite(string taskId)
+    {
+        // One durable flag per task, regardless of the number of files. The last successful run stays intact.
+        using var connection = Open();
+        using var command = Command(connection, "UPDATE task_state SET shared_write = last_run_id WHERE task_id = $task");
+        command.Parameters.AddWithValue("$task", taskId);
+        command.ExecuteNonQuery();
     }
 
     public Dictionary<string, FileStamp> LoadFileState(string taskId, bool baseFull)
     {
         var files = new Dictionary<string, FileStamp>(PathNames.Comparer);
         using var connection = Open();
-        using var command = Command(connection, "SELECT path, size, mtime FROM file_state WHERE task_id = $task AND base = $base");
+        using var command = Command(connection, "SELECT path, size, mtime, sha256 FROM file_state WHERE task_id = $task AND base = $base");
         command.Parameters.AddWithValue("$task", taskId);
         command.Parameters.AddWithValue("$base", baseFull ? 1 : 0);
         using var reader = command.ExecuteReader();
         while (reader.Read())
         {
-            files[reader.GetString(0)] = new FileStamp(reader.GetInt64(1), reader.GetInt64(2));
+            files[reader.GetString(0)] = new FileStamp(reader.GetInt64(1), reader.GetInt64(2), reader.IsDBNull(3) ? null : reader.GetString(3));
         }
 
         return files;
@@ -106,13 +122,17 @@ public sealed class AgentDatabase : IFileStateStore
             delete.ExecuteNonQuery();
         }
 
-        using (var insert = Command(connection, "INSERT OR REPLACE INTO file_state (task_id, base, path, size, mtime) VALUES ($task, $base, $path, $size, $mtime)", transaction))
+        using (var insert = Command(connection, """
+            INSERT OR REPLACE INTO file_state (task_id, base, path, size, mtime, sha256)
+            VALUES ($task, $base, $path, $size, $mtime, $sha256)
+            """, transaction))
         {
             var task = insert.Parameters.AddWithValue("$task", taskId);
             var baseFlag = insert.Parameters.Add("$base", SqliteType.Integer);
             var path = insert.Parameters.Add("$path", SqliteType.Text);
             var size = insert.Parameters.Add("$size", SqliteType.Integer);
             var mtime = insert.Parameters.Add("$mtime", SqliteType.Integer);
+            var sha256 = insert.Parameters.Add("$sha256", SqliteType.Text);
             insert.Prepare();
             foreach (int flag in full ? [0, 1] : new[] { 0 })
             {
@@ -122,6 +142,7 @@ public sealed class AgentDatabase : IFileStateStore
                     path.Value = file.Key;
                     size.Value = file.Value.Size;
                     mtime.Value = file.Value.ModifiedTicks;
+                    sha256.Value = (object?)file.Value.Sha256 ?? DBNull.Value;
                     insert.ExecuteNonQuery();
                 }
             }
@@ -152,7 +173,7 @@ public sealed class AgentDatabase : IFileStateStore
             state.ExecuteNonQuery();
         }
 
-        using (var mounts = Command(connection, "UPDATE task_state SET source_mounts = $mounts WHERE task_id = $task", transaction))
+        using (var mounts = Command(connection, "UPDATE task_state SET source_mounts = $mounts, shared_write = NULL WHERE task_id = $task", transaction))
         {
             mounts.Parameters.AddWithValue("$task", taskId);
             mounts.Parameters.AddWithValue("$mounts", (object?)run.SourceMounts ?? DBNull.Value);
@@ -167,7 +188,8 @@ public sealed class AgentDatabase : IFileStateStore
     {
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        foreach (string sql in new[] { "DELETE FROM file_state WHERE task_id = $task", "DELETE FROM task_state WHERE task_id = $task", "DELETE FROM set_checks WHERE task_id = $task" })
+        foreach (string sql in new[] { "DELETE FROM file_state WHERE task_id = $task", "DELETE FROM task_state WHERE task_id = $task",
+            "DELETE FROM set_checks WHERE task_id = $task", "DELETE FROM scheduled_runs WHERE task_id = $task" })
         {
             using var command = Command(connection, sql, transaction);
             command.Parameters.AddWithValue("$task", taskId);
@@ -214,17 +236,26 @@ public sealed class AgentDatabase : IFileStateStore
 
     // ---- History -----------------------------------------------------------------------------------------------
 
-    public void SaveRun(RunRecord run)
+    public void SaveRun(RunRecord run, string? protectedApplicationReceipts = null, TaskDefinition? applicationTask = null,
+        IReadOnlyList<RecoveryReceipt>? recoveryReceipts = null)
     {
         ArgumentNullException.ThrowIfNull(run);
         using var connection = Open();
+        SaveRun(connection, null, run, protectedApplicationReceipts, applicationTask, recoveryReceipts);
+    }
+
+    private static void SaveRun(SqliteConnection connection, SqliteTransaction? transaction, RunRecord run,
+        string? protectedApplicationReceipts, TaskDefinition? applicationTask, IReadOnlyList<RecoveryReceipt>? recoveryReceipts = null)
+    {
         using var command = Command(connection, """
             INSERT OR REPLACE INTO runs (run_id, task_id, task_name, backup_type, trigger, scheduled_for, requested_by,
                 started_at, finished_at, status, source_files, source_bytes, files_processed, bytes_written, errors,
-                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes)
+                warnings, error_message, set_name, destinations, databases, remote, verify, source_volume_bytes, application_receipts,
+                application_binding, recovery_receipts)
             VALUES ($run, $task, $name, $type, $trigger, $scheduled, $by, $started, $finished, $status, $sfiles, $sbytes,
-                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume)
-            """);
+                $files, $bytes, $errors, $warnings, $message, $set, $destinations, $databases, $remote, $verify, $sourceVolume, $receipts,
+                $binding, $recovery)
+            """, transaction);
         var p = command.Parameters;
         p.AddWithValue("$run", run.RunId);
         p.AddWithValue("$task", run.TaskId);
@@ -249,6 +280,87 @@ public sealed class AgentDatabase : IFileStateStore
         p.AddWithValue("$remote", run.Remote is null ? DBNull.Value : JsonSerializer.Serialize(run.Remote, StorageJsonContext.Default.RemoteResult));
         p.AddWithValue("$verify", run.Verify is null ? DBNull.Value : JsonSerializer.Serialize(run.Verify, StorageJsonContext.Default.RunVerify));
         p.AddWithValue("$sourceVolume", (object?)run.SourceVolumeBytes ?? DBNull.Value);
+        p.AddWithValue("$receipts", (object?)protectedApplicationReceipts ?? DBNull.Value);
+        p.AddWithValue("$binding", applicationTask?.Id == run.TaskId && ApplicationBinding(applicationTask) is { } binding
+            ? binding : DBNull.Value);
+        p.AddWithValue("$recovery", protectedApplicationReceipts is null && applicationTask?.Application is null
+            && RecoveryColumn(run, recoveryReceipts) is { } receipts ? receipts : DBNull.Value);
+        command.ExecuteNonQuery();
+    }
+
+    private static string? ApplicationBinding(TaskDefinition task) =>
+        task.Revision > 0 && task.Application is { } app && ApplicationPolicy.IsPlanId(app.PlanId)
+            ? string.Create(CultureInfo.InvariantCulture, $"{task.Revision}:{app.PlanId}") : null;
+
+    /// <summary>Read only the newest row for each requested task, using runs_by_task. A replacement plan
+    /// can keep the task ID. Do not attribute an older or unbound run to the current plan.</summary>
+    public Dictionary<string, ApplicationAttempt> GetLastApplicationAttempts(IReadOnlyList<TaskDefinition> tasks)
+    {
+        ArgumentNullException.ThrowIfNull(tasks);
+        var attempts = new Dictionary<string, ApplicationAttempt>(StringComparer.OrdinalIgnoreCase);
+        if (tasks.Count == 0)
+        {
+            return attempts;
+        }
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT application_binding, run_id, started_at, status, finished_at IS NULL
+            FROM runs WHERE task_id = $task ORDER BY started_at DESC, rowid DESC LIMIT 1
+            """);
+        var parameter = command.Parameters.Add("$task", SqliteType.Text);
+        foreach (var task in tasks)
+        {
+            if (ApplicationBinding(task) is not { } binding)
+            {
+                continue;
+            }
+            parameter.Value = task.Id;
+            using var reader = command.ExecuteReader();
+            if (!reader.Read() || reader.IsDBNull(0) || reader.GetString(0) != binding
+                || reader.IsDBNull(1) || !Guid.TryParseExact(reader.GetString(1), "D", out var runId)
+                || !DateTimeOffset.TryParseExact(reader.GetString(2), UtcTimeConverter.Format, CultureInfo.InvariantCulture,
+                    DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var startedAt)
+                || reader.IsDBNull(3) != reader.GetBoolean(4))
+            {
+                continue;
+            }
+            var attempt = new ApplicationAttempt(runId, startedAt, reader.IsDBNull(3) ? ApplicationAttempt.Running : reader.GetString(3));
+            if (attempt.IsValid())
+            {
+                attempts[task.Id] = attempt;
+            }
+        }
+        return attempts;
+    }
+
+    // Never include these bytes in RunRecord, the general history, or reports to the panel.
+    // A completed run from an older agent has a row but no receipt column value.
+    public (bool Found, string? ProtectedReceipts) GetApplicationReceipts(string taskId, string runId)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            SELECT application_receipts FROM runs
+            WHERE task_id = $task AND run_id = $run AND finished_at IS NOT NULL
+              AND (application_receipts IS NULL OR
+                   (typeof(application_receipts) = 'text' AND length(CAST(application_receipts AS BLOB)) <= 16384))
+            """);
+        command.Parameters.AddWithValue("$task", taskId);
+        command.Parameters.AddWithValue("$run", runId);
+        using var reader = command.ExecuteReader();
+        return reader.Read() ? (true, reader.IsDBNull(0) ? null : reader.GetString(0)) : default;
+    }
+
+    /// <summary>Backfill a pre-upgrade history row without recreating expired runs or replacing existing receipts.</summary>
+    public void ImportApplicationReceipts(string taskId, string runId, string protectedReceipts)
+    {
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE runs SET application_receipts = $receipts
+            WHERE task_id = $task AND run_id = $run AND finished_at IS NOT NULL AND application_receipts IS NULL
+            """);
+        command.Parameters.AddWithValue("$task", taskId);
+        command.Parameters.AddWithValue("$run", runId);
+        command.Parameters.AddWithValue("$receipts", protectedReceipts);
         command.ExecuteNonQuery();
     }
 
@@ -262,7 +374,7 @@ public sealed class AgentDatabase : IFileStateStore
         string where = " WHERE task_id = $task"
             + (before is null ? string.Empty : " AND started_at < $before")
             + (problemsOnly ? " AND status IN ('warning', 'error', 'aborted')" : string.Empty);
-        using var command = Command(connection, RunColumns + where + " ORDER BY started_at DESC LIMIT $limit");
+        using var command = Command(connection, RunColumns + where + " ORDER BY started_at DESC, rowid DESC LIMIT $limit");
         command.Parameters.AddWithValue("$task", taskId);
         command.Parameters.AddWithValue("$limit", limit);
         if (before is { } time)
@@ -447,7 +559,7 @@ public sealed class AgentDatabase : IFileStateStore
         using var connection = Open();
         using var command = Command(connection, RunColumns + $"""
              WHERE rowid IN (
-                SELECT (SELECT r2.rowid FROM runs r2 WHERE r2.task_id = r1.task_id AND {condition} ORDER BY r2.started_at DESC LIMIT 1)
+                SELECT (SELECT r2.rowid FROM runs r2 WHERE r2.task_id = r1.task_id AND {condition} ORDER BY r2.started_at DESC, r2.rowid DESC LIMIT 1)
                 FROM (SELECT DISTINCT task_id FROM runs) r1)
             """);
         return ReadRuns(command).ToDictionary(r => r.TaskId, StringComparer.OrdinalIgnoreCase);
@@ -599,6 +711,15 @@ public sealed class AgentDatabase : IFileStateStore
                 last_run_id TEXT
             );
 
+            CREATE TABLE IF NOT EXISTS scheduled_runs (
+                seq INTEGER PRIMARY KEY,
+                task_id TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                trigger TEXT NOT NULL CHECK (trigger IN ('schedule', 'catch_up')),
+                scheduled_for TEXT NOT NULL,
+                queued_ticks INTEGER NOT NULL,
+                task_binding TEXT NOT NULL
+            );
+
             CREATE TABLE IF NOT EXISTS runs (
                 run_id TEXT PRIMARY KEY,
                 task_id TEXT NOT NULL,
@@ -649,9 +770,14 @@ public sealed class AgentDatabase : IFileStateStore
             create.ExecuteNonQuery();
         }
 
-        // Early databases may not yet have these tables. A preview database can already have either column.
+        // Early databases may not yet have these tables. A preview database can already have some columns.
         AddColumnIfMissing("set_checks", "run_id");
         AddColumnIfMissing("task_state", "source_mounts");
+        AddColumnIfMissing("runs", "application_receipts");
+        AddColumnIfMissing("runs", "application_binding");
+        AddColumnIfMissing("runs", "recovery_receipts");
+        AddColumnIfMissing("file_state", "sha256");
+        AddColumnIfMissing("task_state", "shared_write");
 
         void AddColumnIfMissing(string table, string column)
         {

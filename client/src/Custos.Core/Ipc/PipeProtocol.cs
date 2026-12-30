@@ -56,6 +56,18 @@ public static class PipeProtocol
         /// <summary>Queue a test of the saved task using its filters and destinations.</summary>
         public const string TaskTest = "tasks.test";
 
+        /// <summary>Administrators. Read the bounded, in-memory selection of a local task test.</summary>
+        public const string TaskPreview = "tasks.preview";
+
+        /// <summary>Administrators. Compare a verified template with its installation without probing storage.</summary>
+        public const string TemplateStatus = "templates.status";
+
+        /// <summary>Administrators. Check a portable template with this computer's own bindings.</summary>
+        public const string TemplatePreview = "templates.preview";
+
+        /// <summary>Administrators. Commit the reviewed installation, update or rollback with the task disabled.</summary>
+        public const string TemplateApply = "templates.apply";
+
         /// <summary>Queue every enabled task: <see cref="EmptyRequest"/> → <see cref="OkResult"/>.</summary>
         public const string RunAll = "tasks.run_all";
 
@@ -135,11 +147,26 @@ public static class PipeProtocol
         /// <see cref="PasswordRequest"/> (null = remove) → <see cref="OkResult"/>.</summary>
         public const string PasswordSet = "password.set";
 
+        /// <summary>Local administrators. Export recorded evidence for one destination.</summary>
+        public const string RecoveryExport = "restore.receipt";
+
+        /// <summary>Local administrators. Plan file and database recovery without writing the output.</summary>
+        public const string RecoveryPreview = "restore.preview";
+
+        /// <summary>Local administrators. Recover using an independently retained manifest chain.</summary>
+        public const string RecoveryStart = "restore.checked";
+
         /// <summary>Administrators only, always. Sets to restore: <see cref="RestoreListRequest"/> → <see cref="RestoreListResult"/>.</summary>
         public const string RestoreList = "restore.list";
 
         /// <summary>Administrators only, always. <see cref="RestoreStartRequest"/> → <see cref="RestoreStartResult"/>.</summary>
         public const string RestoreStart = "restore.start";
+
+        /// <summary>Linux administrators only. Scan local folders with a confined regular-file reader.</summary>
+        public const string RestoreApplicationList = "restore.application.list";
+
+        /// <summary>Linux administrators only. A separate method prevents older agents from ignoring the receipt.</summary>
+        public const string RestoreApplication = "restore.application";
 
         /// <summary>Administrators only, always. <see cref="EmptyRequest"/> → <see cref="RestoreStatusResult"/>.</summary>
         public const string RestoreStatus = "restore.status";

@@ -1,5 +1,23 @@
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [string]$PreviousInstaller)
 $ErrorActionPreference = 'Stop'
+if (!$IsWindows -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or !$env:RUNNER_TEMP) {
+    throw 'This installation test requires a clean GitHub-hosted CI runner.'
+}
+function Get-SetupVersion([string]$path) {
+    if (!(Test-Path -LiteralPath $path -PathType Leaf) -or
+        (Split-Path $path -Leaf) -cnotmatch '^CUSTOS-Monitor-Setup-([0-9]+\.[0-9]+\.[0-9]+(?:\.[0-9]+)?)-x64\.exe$') {
+        throw 'Expected an original CUSTOS Control Panel x64 Setup filename'
+    }
+    return [version]$Matches[1]
+}
+if ($PreviousInstaller) {
+    # CI verifies the previous artifact's provenance and SHA-256 before invoking this script.
+    $previousVersion = Get-SetupVersion $PreviousInstaller
+    $currentVersion = Get-SetupVersion $Installer
+    if ($previousVersion -lt [version]'2.0.1' -or $previousVersion -ge $currentVersion) {
+        throw 'The previous Setup must be at least 2.0.1 and strictly older than the current Setup'
+    }
+}
 $app = "$env:ProgramFiles\CUSTOS Monitor"
 $php = "$app\php\php.exe"
 $monitorIcon = "$app\monitor.ico"
@@ -10,12 +28,19 @@ $legacyMenuLink = Join-Path $programs 'CUSTOS Monitor\CUSTOS Monitor.lnk'
 $monitorUninstallKey = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{6FA92506-0EC8-4BBE-BC28-8BAB28D5AD19}_is1'
 $env:PHPRC = "$app\php\php.ini"
 $env:OPENSSL_CONF = "$app\php\extras\ssl\openssl.cnf"
-function Install($file, $extra = '') {
+function Install($file, $extra = '', [switch]$ExpectBusyDatabasePort) {
     $setupLog = Join-Path $env:RUNNER_TEMP ("custos-setup-{0}.log" -f [guid]::NewGuid())
     $arguments = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="{0}" {1}' -f $setupLog, $extra
     $result = Start-Process $file -ArgumentList $arguments -Wait -PassThru
     if (!(Test-Path -LiteralPath $setupLog -PathType Leaf)) {
         throw "Setup did not write its log: $file (exit code $($result.ExitCode))"
+    }
+    if ($ExpectBusyDatabasePort) {
+        if ($result.ExitCode -eq 0 -or
+            (Get-Content -LiteralPath "$app\monitor-setup.log" -Raw) -notmatch '^Install failed at line \d+: Port 33317 is in use\s*$') {
+            throw "Setup did not report the expected database port conflict (exit code $($result.ExitCode))"
+        }
+        return
     }
     # Inno can continue and exit successfully after an exception when message boxes are suppressed.
     $exception = Select-String -LiteralPath $setupLog -Pattern 'Exception message:' -SimpleMatch -Context 1,3
@@ -39,7 +64,7 @@ function Wait-Health {
     }
     throw 'CUSTOS Control Panel did not report healthy database and scheduled maintenance'
 }
-function Check-MonitorIcons($url) {
+function Check-MonitorIcons($url, $setup = $Installer) {
     $hash = (Get-FileHash -LiteralPath $monitorIcon).Hash
     if ($hash -ne (Get-FileHash -LiteralPath "$PSScriptRoot\monitor.ico").Hash -or
         $hash -eq (Get-FileHash -LiteralPath "$PSScriptRoot\..\..\client\src\Custos.Gui\Resources\custos.ico").Hash) {
@@ -57,6 +82,10 @@ function Check-MonitorIcons($url) {
         throw 'Control Panel URL shortcut has an incorrect address or icon'
     }
     $entry = Get-ItemProperty -LiteralPath $monitorUninstallKey
+    $version = Check version
+    if ((Split-Path $setup -Leaf) -cne "CUSTOS-Monitor-Setup-$version-x64.exe" -or $entry.DisplayVersion -cne $version) {
+        throw 'Setup filename, installed App version and uninstall entry must agree'
+    }
     if ($entry.DisplayName -ne 'CUSTOS Control Panel' -or $entry.DisplayIcon -ne $monitorIcon) {
         throw 'Control Panel uninstall entry has an incorrect name or icon'
     }
@@ -66,8 +95,85 @@ function Check-MonitorIconsRemoved {
         if (Test-Path -LiteralPath $path) { throw "Uninstall left Control Panel icon or shortcut state at $path" }
     }
 }
-if (!$env:RUNNER_TEMP -or (Test-Path $app) -or (Get-Service CustosService -ErrorAction SilentlyContinue)) {
-    throw 'This installation test requires a clean CI runner.'
+function Assert-MonitorStopped {
+    if ((Get-Service CustosMonitorWeb,CustosMonitorDB | Where-Object Status -ne 'Stopped') -or
+        (Get-ScheduledTask -TaskName 'CUSTOS Monitor maintenance').State -ne 'Disabled') {
+        throw 'Cold recovery requires both Control Panel services stopped and maintenance disabled'
+    }
+}
+function Get-MonitorState {
+    $files = @{}
+    foreach ($file in 'settings.json','root.txt','keys\server.key','keys\server.pub','installed') {
+        $files[$file] = (Get-FileHash -LiteralPath "$app\data\$file").Hash
+    }
+    return @{ Files=$files; Connection=(Check connection); Records=(Check recovery-state) }
+}
+function Assert-MonitorState($before) {
+    $after = Get-MonitorState
+    foreach ($file in $before.Files.Keys) {
+        if ($after.Files[$file] -ne $before.Files[$file]) { throw "Setup changed $file" }
+    }
+    if ($after.Connection -cne $before.Connection -or $after.Records -cne $before.Records) {
+        throw 'Setup changed the connection, agent identity, task or backup history'
+    }
+}
+function Test-MonitorRecovery([string]$url, [bool]$lan) {
+    Write-Host "Testing offline recovery before database migrations for $url"
+    $before = Get-MonitorState
+    $data = "$app\data"
+    $snapshot = "$app\data-before-upgrade"
+    $log = "$app\monitor-setup.log"
+    if (Test-Path $log) { throw 'Unexpected installation error before the recovery test' }
+
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$app\manage.ps1" -Action Stop
+    if ($LASTEXITCODE -ne 0) { throw 'Could not stop the Control Panel for a cold copy' }
+    Assert-MonitorStopped
+    # Keep secrets under the original protected ACL. Both renames stay on the same volume.
+    New-Item -ItemType Directory -Path $snapshot | Out-Null
+    Set-Acl -LiteralPath $snapshot -AclObject (Get-Acl -LiteralPath $data)
+    $argsCopy = '"{0}" "{1}" /E /COPY:DATS /DCOPY:DAT /XJ /R:2 /W:1 /NFL /NDL /NJH /NJS' -f $data, $snapshot
+    $copy = Start-Process robocopy.exe -ArgumentList $argsCopy -Wait -PassThru -NoNewWindow
+    if ($copy.ExitCode -ne 1) { throw "Cold copy was incomplete (robocopy exit code $($copy.ExitCode))" }
+
+    # Force the shipped Setup to fail in manage.ps1 before provisioning or applying migrations.
+    $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 33317)
+    try {
+        $listener.Start()
+        Install $Installer -ExpectBusyDatabasePort
+    } finally { $listener.Stop() }
+    Assert-MonitorStopped
+    Rename-Item -LiteralPath $log -NewName ("monitor-expected-failure-{0}.log" -f [guid]::NewGuid())
+    Rename-Item -LiteralPath $data -NewName ("data-interrupted-{0}" -f [guid]::NewGuid())
+    Rename-Item -LiteralPath $snapshot -NewName 'data'
+    Install $Installer
+    Wait-Health
+    Check runtime
+    Check-MonitorIcons $url
+    Assert-MonitorState $before
+    if ((Get-ScheduledTask -TaskName 'CUSTOS Monitor maintenance').State -eq 'Disabled') {
+        throw 'Recovery did not re-enable maintenance'
+    }
+    $webAddress = if ($lan) { '0.0.0.0' } else { '127.0.0.1' }
+    if ((Get-NetTCPConnection -LocalPort 8088 -State Listen).LocalAddress -ne $webAddress -or
+        (Get-NetTCPConnection -LocalPort 33317 -State Listen).LocalAddress -ne '127.0.0.1') {
+        throw 'Recovery changed the web or database listener'
+    }
+    $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue
+    if ($lan) {
+        if (!$rule -or $rule.Enabled -ne 'True' -or $rule.Direction -ne 'Inbound' -or $rule.Action -ne 'Allow' -or
+            [string]$rule.Profile -notmatch '^(Domain,\s*Private|Private,\s*Domain)$' -or
+            ($rule | Get-NetFirewallAddressFilter).RemoteAddress -ne 'LocalSubnet' -or
+            ($rule | Get-NetFirewallPortFilter).LocalPort -ne '8088' -or
+            (Invoke-RestMethod "$url/api/health" -NoProxy -TimeoutSec 5).status -ne 'ok') {
+            throw 'LAN recovery changed the firewall scope or broke the network address'
+        }
+    } elseif ($rule) { throw 'Recovery exposed a loopback installation to the network' }
+}
+if ((Test-Path $app) -or (Test-Path $monitorUninstallKey) -or
+    (Get-Service CustosService,CustosMonitorWeb,CustosMonitorDB -ErrorAction SilentlyContinue) -or
+    (Get-ScheduledTask -TaskName 'CUSTOS Monitor maintenance' -ErrorAction SilentlyContinue) -or
+    (Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue)) {
+    throw 'Refusing to run the installation test on an existing installation.'
 }
 try {
     $client = "$env:TEMP\CUSTOS-Setup-1.6.0.exe"
@@ -84,6 +190,10 @@ try {
     $base = 'http://127.0.0.1:8088'
     Check-MonitorIcons $base
     $login = Invoke-WebRequest "$base/login" -SessionVariable browser
+    $warning = $login.Content.IndexOf('id="login-http-warning"')
+    if ($warning -lt 0 -or $warning -ge $login.Content.IndexOf('type="password"')) {
+        throw 'The packaged HTTP login page must warn before the password field'
+    }
     $pattern = 'name="_csrf" value="([a-f0-9]{64})"'
     $token = [regex]::Match($login.Content, $pattern).Groups[1].Value
     if (!$token) { throw 'Missing login form token' }
@@ -178,6 +288,9 @@ try {
     Check runtime
     Check-MonitorIcons $base
     if ((Check connection) -ne $connection -or (Check agent) -ne '1') { throw 'Upgrade lost server identity or agent registration' }
+    Test-MonitorRecovery $base $false
+    if ((Check agent) -ne '1') { throw 'Recovery lost the Windows client registration' }
+    $null = Check check-client-download
     $uninstall = (Get-ChildItem "$app\unins*.exe" | Select-Object -First 1).FullName
     Install $uninstall
     Check-MonitorIconsRemoved
@@ -187,25 +300,33 @@ try {
     if (!(Test-Path "$app\data\keys\server.key")) { throw 'Uninstall removed the Control Panel key' }
 
     # Exercise the other first-install choice on the same disposable runner.
-    Move-Item "$app\data" "$env:RUNNER_TEMP\monitor-local-data"
+    # Keep the protected ACLs on the same volume and isolate generated files from the LAN install.
+    Rename-Item -LiteralPath $app -NewName ("CUSTOS Monitor-local-{0}" -f [guid]::NewGuid())
+    $lanInstaller = if ($PreviousInstaller) { $PreviousInstaller } else { $Installer }
+    Write-Host "Testing LAN installation of $(Split-Path $lanInstaller -Leaf) and upgrade to $(Split-Path $Installer -Leaf)"
     $env:CUSTOS_ADMIN_PASSWORD = $env:SMOKE_ADMIN_PASSWORD
-    Install $Installer '/TASKS=lan'
+    Install $lanInstaller '/TASKS=lan'
     $env:CUSTOS_ADMIN_PASSWORD = $null
     Wait-Health
     $address = "http://" + $env:COMPUTERNAME + ":8088"
-    Check-MonitorIcons $address
+    Check-MonitorIcons $address $lanInstaller
     if (!(Check connection).StartsWith("$address#")) { throw 'Incorrect LAN connection string' }
     $health = Invoke-RestMethod "$address/api/health" -NoProxy
     $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate'
     if ($health.status -ne 'ok' -or $rule.Enabled -ne 'True' -or $rule.DisplayName -ne 'CUSTOS Control Panel' -or
         (Get-NetTCPConnection -LocalPort 33317 -State Listen).LocalAddress -ne '127.0.0.1') { throw 'Incorrect LAN listeners or firewall rule' }
+    $null = Check analytics-fixture
+    $lanBeforeUpgrade = Get-MonitorState
     Set-NetFirewallRule -Name 'CustosMonitorPrivate' -NewDisplayName 'CUSTOS Monitor'
     Install $Installer
     Wait-Health
+    Check runtime
     Check-MonitorIcons $address
+    Assert-MonitorState $lanBeforeUpgrade
     if ((Get-NetFirewallRule -Name 'CustosMonitorPrivate').DisplayName -ne 'CUSTOS Control Panel') {
         throw 'Upgrade did not rename the LAN firewall rule'
     }
+    Test-MonitorRecovery $address $true
     Install $uninstall
     Check-MonitorIconsRemoved
     if (Get-NetFirewallRule -Name 'CustosMonitorPrivate' -ErrorAction SilentlyContinue) { throw 'Uninstall left the firewall rule' }

@@ -39,7 +39,7 @@ enum GitHubCheck: string
             }
         }
         $settings->set($this->value . '_checked_at', Time::db($now));
-        $settings->set($this->value . '_check_error', $error);
+        $settings->set($this->value . '_check_error', self::diagnostic($error));
         $settings->set($this->value . '_check_retry', (string) $step);
     }
 
@@ -51,6 +51,23 @@ enum GitHubCheck: string
             return 'cURL ' . $response[3] . ': ' . $error;
         }
         return $error !== '' ? $error : ($status === 200 ? 'invalid response' : "HTTP $status");
+    }
+
+    /** A stored or legacy transport error may include a URL with credentials. Keep only the status and category. */
+    public static function diagnostic(string $error): string
+    {
+        if ($error === '' || preg_match('/^(?:(?:Git refs|server-v\d+\.\d+\.\d+): )?(?:HTTP [0-9]{3}|invalid response)$/D', $error)) {
+            return $error;
+        }
+        if (preg_match('/^((?:(?:Git refs|server-v\d+\.\d+\.\d+): )?cURL (\d{1,3}):)/', $error, $match)) {
+            return $match[1] . ' ' . (curl_strerror((int) $match[2]) ?? 'cURL error');
+        }
+        return match (self::problem($error)) {
+            'dns' => 'Could not resolve host',
+            'timeout' => 'Operation timed out',
+            'connection' => 'Failed to connect',
+            default => 'HTTP request failed',
+        };
     }
 
     /** Also recognize diagnostics saved by older installations, including partial tag lookups. */

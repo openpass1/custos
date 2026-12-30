@@ -12,9 +12,18 @@ first=yes
 /usr/sbin/chown root:wheel "$daemon" "$agent"
 /bin/chmod 644 "$daemon" "$agent"
 
-/bin/launchctl enable "system/$label" 2> /dev/null
-/bin/launchctl bootstrap system "$daemon" 2> /dev/null
-/bin/launchctl kickstart "system/$label" 2> /dev/null
+start_service() {
+  /bin/launchctl enable "system/$label" || return 1
+  /bin/launchctl bootstrap system "$daemon" || return 1
+  pid=$(/bin/launchctl kickstart -p "system/$label") || return 1
+  case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+  [ "$pid" -gt 1 ] && /bin/kill -0 "$pid" && /bin/launchctl print "system/$label" >/dev/null
+}
+
+if ! start_service; then
+  echo "CUSTOS: launchd did not confirm the service start. Check the installation log." >&2
+  exit 1
+fi
 
 user=$(/usr/bin/stat -f %Su /dev/console 2> /dev/null)
 if [ -n "$user" ] && [ "$user" != root ] && [ "$user" != loginwindow ] && [ "$user" != _mbsetupuser ]; then

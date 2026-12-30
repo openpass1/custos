@@ -83,6 +83,21 @@ public sealed class ProgramPasswordTests : IDisposable
     }
 
     [Fact]
+    public void Unlocking_again_does_not_authorize_an_operation_from_a_closed_session()
+    {
+        var gate = new PasswordGate();
+        string hash = ProgramPassword.Hash("first");
+        gate.Open(hash, Now);
+        long session = gate.Session;
+        gate.Renew(hash, Now.AddMinutes(2));
+        Assert.True(gate.IsOpen(hash, Now.AddMinutes(31), session));
+        gate.Close();
+        gate.Open(hash, Now.AddMinutes(32));
+        Assert.False(gate.IsOpen(hash, Now.AddMinutes(33), session));
+        Assert.True(gate.IsOpen(hash, Now.AddMinutes(33), gate.Session));
+    }
+
+    [Fact]
     public void A_completed_command_cannot_grant_access_after_a_lock_expiry_or_password_change()
     {
         var gate = new PasswordGate();

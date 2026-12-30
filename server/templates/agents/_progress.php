@@ -7,7 +7,7 @@ $paused = $agent['state'] === 'paused' || $agent['paused_at'] !== null;
 $percent = $progress === null ? null : min(100, (float) $progress['percent']);
 ?>
 <?php // The machine and the task, what it does now, the bar with the percentage, speed and time left, the current file. ?>
-<div class="progress-item<?= $paused ? ' paused' : '' ?>" data-key="r<?= e($agent['id']) ?>">
+<div class="progress-item<?= $paused ? ' paused' : '' ?>" data-key="r<?= e($agent['id']) ?>" data-progress-task="<?= e($task['id'] ?? '') ?>">
     <span class="lead lead-info"><?= icon($paused ? 'pause' : 'refresh') ?></span>
     <div class="progress-body">
         <div class="progress-title">

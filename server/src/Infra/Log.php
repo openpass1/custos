@@ -31,6 +31,22 @@ final class Log
         self::write('error', $message);
     }
 
+    /** Messages, previous exceptions and trace arguments may contain credentials, SQL or a complete request URL. */
+    public static function diagnostic(\Throwable $error): string
+    {
+        if ($error instanceof ServerKeyError) {
+            return $error->getMessage();
+        }
+        $type = get_debug_type($error);
+        if ($error instanceof \PDOException && preg_match('/^[0-9A-Z]{5}$/D', (string) $error->getCode())) {
+            $type .= ' SQLSTATE[' . $error->getCode() . ']';
+            if ($error->getCode() === '42000') {
+                $type .= ' (syntax error or access rule violation)';
+            }
+        }
+        return $type . ' at ' . basename($error->getFile()) . ':' . $error->getLine();
+    }
+
     private static function write(string $level, string $message): void
     {
         $line = gmdate('Y-m-d\TH:i:s\Z') . ' ' . strtoupper($level) . ' ' . str_replace(["\r", "\n"], ['', "\n    "], $message) . "\n";

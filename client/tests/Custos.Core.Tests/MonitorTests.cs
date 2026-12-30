@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Custos.Core.Agent;
 using Custos.Core.Backup;
+using Custos.Core.Cloud;
 using Custos.Core.Ipc;
 using Custos.Core.Json;
 using Custos.Core.Model;
@@ -378,6 +379,64 @@ public sealed class OutboxTests : IDisposable
     }
 }
 
+public sealed class InventorySetTests
+{
+    [Fact]
+    public void Inventory_distinguishes_omissions_from_verified_bytes_and_unknown_dump_results()
+    {
+        var checkedAt = DateTimeOffset.UtcNow;
+        var dump = new ManifestDatabase { Engine = DbEngines.MySql, File = "db/PRIVATE.sql", Ok = false };
+        var header = new SetManifestHeader
+        {
+            SetName = "copy", Status = RunStatuses.Success, BackupType = BackupTypes.Full,
+            StartedAt = checkedAt.AddMinutes(-1), Databases = [dump],
+        };
+        var set = new StoredSet("PRIVATE", header) { Storage = SetStorage.Archive, Bytes = 123 };
+        var failed = InventorySet.FromSet(set, checkedAt, true);
+        dump.Ok = null;
+        var provisional = InventorySet.FromSet(set, checkedAt, true);
+        dump.Error = "PRIVATE";
+        Assert.True(InventorySet.FromSet(set, null, null).Incomplete);
+        dump.Error = null;
+        dump.Ok = true;
+        var complete = InventorySet.FromSet(set, checkedAt, true);
+        dump.File = null;
+        Assert.True(InventorySet.FromSet(set, checkedAt, true).Incomplete);
+
+        var inventory = new InventoryBody
+        {
+            Destinations = [new InventoryDestination
+            {
+                TaskId = "task", DestinationId = "dest", Kind = DestinationKinds.Local, Sets = [failed, provisional, complete],
+            }],
+        };
+        string json = JsonSerializer.Serialize(inventory, MonitorJsonContext.Default.InventoryBody);
+        Assert.DoesNotContain("PRIVATE", json, StringComparison.Ordinal);
+        var sets = JsonNode.Parse(json)!["destinations"]![0]!["sets"]!.AsArray();
+        Assert.True(sets[0]!["incomplete"]!.GetValue<bool>());
+        Assert.True(sets[0]!["verify_ok"]!.GetValue<bool>());
+        Assert.False(sets[1]!.AsObject().ContainsKey("incomplete"));
+        Assert.False(sets[2]!["incomplete"]!.GetValue<bool>());
+        Assert.Equal(123, sets[2]!["bytes"]!.GetValue<long>());
+    }
+
+    [Theory]
+    [InlineData(RunStatuses.Error, true, true)]
+    [InlineData(RunStatuses.Aborted, null, true)]
+    [InlineData(RunStatuses.Success, true, false)]
+    [InlineData(RunStatuses.Success, null, null)]
+    [InlineData(RunStatuses.Success, false, null)]
+    [InlineData(RunStatuses.Warning, true, null)]
+    [InlineData("", true, null)]
+    public void Only_a_verified_successful_set_confirms_completeness(string status, bool? verified, bool? expected)
+    {
+        var set = new StoredSet("dir", new SetManifestHeader { Status = status });
+        var result = InventorySet.FromSet(set, verified.HasValue ? DateTimeOffset.UtcNow : null, verified);
+        Assert.Equal(verified, result.VerifyOk);
+        Assert.Equal(expected, result.Incomplete);
+    }
+}
+
 public sealed class RunReportsTests : IDisposable
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 12, 9, 0, 0, TimeSpan.Zero);
@@ -590,6 +649,139 @@ public sealed class ServerConfigTests : IDisposable
         Assert.Equal("v2", saved.Name);
         Assert.Equal(3, saved.Revision);
         Assert.Equal("server:site", saved.UpdatedBy);
+    }
+
+    [Fact]
+    public void Template_delivery_checks_the_local_revision_before_saving_accounts_or_recreating_a_deleted_task()
+    {
+        var json = TaskJson("Vault", "server:alice");
+        var credential = new ServerCredential(CredentialId, CredentialKinds.Windows, "backup", "OFFICE", "initial");
+        Assert.True(Assert.Throws<ConfigException>(() =>
+            _store.UpsertFromServer(json, 1, [credential], Now, requireBaseRevision: true)).IsConflict);
+        Assert.Empty(_store.GetTasks());
+        _store.UpsertFromServer(json, 0, [credential], Now, requireBaseRevision: true);
+        var local = _store.GetTask(TaskId)!;
+        local.Comment = "keep this edit";
+        _store.SaveTask(local, 1, "local:admin", Now);
+        var replacement = new ServerCredential(CredentialId, CredentialKinds.Windows, "backup", "OFFICE", "next");
+        foreach (int stale in new[] { 0, 1, 3 })
+        {
+            Assert.True(Assert.Throws<ConfigException>(() =>
+                _store.UpsertFromServer(json, stale, [replacement], Now, requireBaseRevision: true)).IsConflict);
+            Assert.Equal("initial", _store.GetPassword(CredentialId));
+            Assert.Equal("keep this edit", _store.GetTask(TaskId)!.Comment);
+        }
+        var other = new ServerCredential(CredentialId, CredentialKinds.Windows, "other", "OFFICE", "conflict");
+        Assert.True(Assert.Throws<ConfigException>(() =>
+            _store.UpsertFromServer(json, 2, [other], Now, requireBaseRevision: true)).IsConflict);
+        Assert.Equal("initial", _store.GetPassword(CredentialId));
+        var result = _store.UpsertFromServer(json, 2, [replacement], Now, requireBaseRevision: true);
+        Assert.Equal(3, result.Saved.Revision);
+        Assert.Null(result.Overwritten);
+        Assert.Equal("next", _store.GetPassword(CredentialId));
+    }
+
+    [Fact]
+    public void Template_delivery_pins_the_exact_A6_cloud_label_before_writing_other_accounts()
+    {
+        const string user = "Cafe\u0301 Иван +测试@example.org";
+        const string digest = "6ed082b3694366afd64fc65fcf6a962b71078dc75e40ff6c4cde612cf612f40c";
+        var drive = _store.SaveCloudAccount(null, CredentialKinds.GDrive, user, "first-token", "lab");
+        var account = new ServerCredential(CredentialId, CredentialKinds.Windows, "operator", "OFFICE", "initial");
+        var task = new TaskDefinition
+        {
+            Id = TaskId, Name = "Files", Enabled = false,
+            Destinations =
+            [
+                new TaskDestination { Kind = drive.Kind, CredentialId = drive.Id, Path = "first" },
+                new TaskDestination { Kind = drive.Kind, CredentialId = drive.Id, Path = "second" },
+                new TaskDestination { Kind = DestinationKinds.Unc, CredentialId = account.Id, Path = @"\\nas\files" },
+            ],
+        };
+        var json = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        var bindings = JsonSerializer.SerializeToElement(new JsonObject { [drive.Id] = digest }, TestJson.Default.JsonNode);
+        var initial = _store.UpsertFromServer(json, 0, [account], Now, requireBaseRevision: true, cloudBindings: bindings);
+        Assert.Equal(1, initial.Saved.Revision);
+        _store.UpdateCloudToken(drive.Id, "refreshed-token");
+        var updated = _store.UpsertFromServer(json, 1, [], Now, requireBaseRevision: true, cloudBindings: bindings);
+        Assert.Equal(2, updated.Saved.Revision);
+        Assert.Null(updated.Saved.ExtensionData);
+        foreach (string text in new[] { File.ReadAllText(_temp.Combine("config", ConfigStore.TasksFileName)),
+                     Encoding.UTF8.GetString(_store.BuildSnapshot(new LinkState())) })
+        {
+            Assert.DoesNotContain("cloud_bindings", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(digest, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("refreshed-token", text, StringComparison.Ordinal);
+        }
+
+        var reconnected = _store.SaveCloudAccount(drive.Id, drive.Kind, "another@example.org", "new-token", "lab");
+        Assert.Equal(drive.Id, reconnected.Id);
+        long before = _store.ConfigRevision;
+        var replacement = account with { Secret = "replacement" };
+        var conflict = Assert.Throws<ConfigException>(() =>
+            _store.UpsertFromServer(json, 2, [replacement], Now, requireBaseRevision: true, cloudBindings: bindings));
+        Assert.True(conflict.IsConflict);
+        Assert.Equal(ServerTaskRevision.Conflict, conflict.Message);
+        Assert.Equal(before, _store.ConfigRevision);
+        Assert.Equal("initial", _store.GetPassword(account.Id));
+        Assert.Equal("new-token", _store.GetPassword(drive.Id));
+        Assert.Equal(2, _store.GetTask(task.Id)!.Revision);
+
+        // A deployment issued by an older Panel has no account digest.
+        Assert.Equal(3, _store.UpsertFromServer(json, 2, [], Now, requireBaseRevision: true).Saved.Revision);
+    }
+
+    [Fact]
+    public void Cloud_bindings_require_a_complete_unique_set_of_known_accounts_and_providers()
+    {
+        const string digest = "906c3bf7546e06532daedb048004a8ad382ad51f36bc6f1eadde28f347c82f0a";
+        var first = _store.SaveCloudAccount(null, CredentialKinds.Dropbox, "Cloud@Example.ORG", "first-token", "lab");
+        var second = _store.SaveCloudAccount(null, CredentialKinds.YaDisk, first.User, "second-token", "lab");
+        var disconnected = new Credential { Id = CredentialId, Kind = first.Kind, User = first.User };
+        _store.Import([], [(disconnected, null)], "local:admin", Now, keepIds: true);
+        var task = new TaskDefinition
+        {
+            Id = TaskId, Name = "Two clouds", Enabled = false,
+            Destinations =
+            [
+                new TaskDestination { Kind = first.Kind, CredentialId = first.Id },
+                new TaskDestination { Kind = second.Kind, CredentialId = second.Id },
+            ],
+        };
+        long before = _store.ConfigRevision;
+        JsonElement Definition() => JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        static string Pair(string id, string hash = digest) => "\"" + id + "\":\"" + hash + "\"";
+        string Map(string head) => "{" + head + "," + Pair(second.Id) + "}";
+        string valid = Map(Pair(first.Id));
+        void Reject(string map, bool strict = true)
+        {
+            using var bindings = JsonDocument.Parse(map);
+            Assert.True(Assert.Throws<ConfigException>(() =>
+                _store.UpsertFromServer(Definition(), 0, [], Now, strict, bindings.RootElement)).IsConflict);
+            Assert.Equal(before, _store.ConfigRevision);
+            Assert.Empty(_store.GetTasks());
+        }
+        foreach (string invalid in new[] { "null", "[]", "{}", "true", "{\"bad\":1}", "{" + Pair(first.Id) + "}",
+                     Map(Pair(first.Id) + "," + Pair(first.Id)), Map(Pair(first.Id.ToUpperInvariant()) + "," + Pair(first.Id)),
+                     Map(Pair(first.Id) + "," + Pair(CredentialId)), Map(Pair(first.Id, digest.ToUpperInvariant())),
+                     Map(Pair(first.Id, digest[..63])), Map(Pair(first.Id, new string('0', 64))), Map("\"" + first.Id + "\":null") })
+        {
+            Reject(invalid);
+        }
+        Reject(valid, strict: false);
+        task.Destinations[0].Kind = second.Kind;
+        Reject(valid);
+        task.Destinations[0].Kind = first.Kind;
+        task.Destinations[0].CredentialId = null;
+        Reject(valid);
+        task.Destinations[0].CredentialId = CredentialId;
+        Reject(Map(Pair(CredentialId)));
+        string unknown = Guid.NewGuid().ToString();
+        task.Destinations[0].CredentialId = unknown;
+        Reject(Map(Pair(unknown)));
+        task.Destinations[0].CredentialId = first.Id;
+        using var accepted = JsonDocument.Parse(valid);
+        Assert.Equal(1, _store.UpsertFromServer(Definition(), 0, [], Now, true, accepted.RootElement).Saved.Revision);
     }
 
     [Fact]
@@ -894,6 +1086,27 @@ public sealed class ServerLinkTests : IDisposable
     }
 
     [Fact]
+    public void A_blocked_import_cannot_leave_cloud_app_settings_behind_without_importing_the_task()
+    {
+        string directory = _temp.Combine("blocked-import");
+        var config = new ConfigStore(directory, new XorProtector());
+        config.Load();
+        config.SaveCloudApps(new CloudAppsFile { Dropbox = new CloudApp { ClientId = "local" } });
+        string path = Path.Combine(directory, ConfigStore.CloudAppsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        config.BlockCredentialChanges("identity unavailable");
+
+        var apps = new CloudAppsFile { Gdrive = new CloudApp { ClientId = "from-file" } };
+        var task = new TaskDefinition { Name = "Files", Enabled = false };
+        var error = Assert.Throws<ConfigException>(() => config.Import([task], [], "local", DateTimeOffset.UtcNow, keepIds: true, cloudApps: apps));
+        Assert.Equal("identity unavailable", error.Message);
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Null(config.GetCloudApps().Gdrive);
+        Assert.Empty(config.GetTasks());
+    }
+
+    [Fact]
     public void A_blocked_identity_cannot_write_or_delete_an_account_before_an_existing_secret_is_read()
     {
         string directory = _temp.Combine("partial");
@@ -947,6 +1160,50 @@ public sealed class ServerLinkTests : IDisposable
         Assert.Equal(next, config.GetSettings().ServerUrl);
         Assert.Null(store.Get().AgentId);
         Assert.Equal("new-code", store.GetCode());
+        Assert.Equal(0, _database.CountReports());
+    }
+
+    [Theory]
+    [InlineData(LinkStore.FileName, false)]
+    [InlineData(ConfigStore.SettingsFileName, false)]
+    [InlineData(ConfigStore.TasksFileName, true)]
+    public void An_interrupted_reset_keeps_reports_and_never_orphans_a_usable_registration(string blocked, bool addressWritten)
+    {
+        string directory = _temp.Combine("reset");
+        var protector = new XorProtector();
+        var config = new ConfigStore(directory, protector);
+        config.Load();
+        var store = new LinkStore(directory, protector);
+        Assert.True(store.Load());
+        using var link = new ServerLink(store, _database, _host, _client, _time);
+        link.Connect(config, FakeMonitorServer.Url, _server.Code);
+        store.Update(s => s.AgentId = "original");
+        link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        // LinkStore uses random temporary names. Block its final rename instead.
+        bool blockRename = blocked == LinkStore.FileName;
+        string temporary = Path.Combine(directory, blockRename ? blocked : blocked + ".tmp");
+        if (blockRename)
+        {
+            File.Move(temporary, temporary + ".saved");
+        }
+        Directory.CreateDirectory(temporary);
+        var error = Record.Exception(() => link.TryReset(config, null));
+        Assert.True(error is IOException or UnauthorizedAccessException, error?.ToString());
+        Directory.Delete(temporary);
+        if (blockRename)
+        {
+            File.Move(temporary + ".saved", temporary);
+        }
+
+        config.Load();
+        Assert.True(store.Load(expectBinding: !addressWritten));
+        Assert.Equal(addressWritten ? null : FakeMonitorServer.Url, config.GetSettings().ServerUrl);
+        Assert.Equal(addressWritten ? null : "original", store.Get().AgentId);
+        Assert.Equal(addressWritten ? null : _server.Code, store.GetCode());
+        Assert.Equal(1, _database.CountReports());
+        Assert.True(link.TryReset(config, null));
+        Assert.Null(config.GetSettings().ServerUrl);
+        Assert.Null(store.GetCode());
         Assert.Equal(0, _database.CountReports());
     }
 
@@ -1516,6 +1773,11 @@ public sealed class ServerLinkTests : IDisposable
         Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first] }));
         Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { State = "/private/path" }] }));
         Assert.False(ApplicationChecks.Matches(task, status with { Destinations = [first, second with { DestinationId = Guid.NewGuid() }] }));
+        var attempt = new ApplicationAttempt(Guid.NewGuid(), _time.Now, RunStatuses.Aborted);
+        Assert.True(ApplicationChecks.Matches(task, status with { LastAttempt = attempt }));
+        Assert.False(ApplicationChecks.Matches(task, status with { LastAttempt = attempt with { RunId = Guid.Empty } }));
+        Assert.False(ApplicationChecks.Matches(task, status with { LastAttempt = attempt with { StartedAt = default } }));
+        Assert.False(ApplicationChecks.Matches(task, status with { LastAttempt = attempt with { Status = "/private/path" } }));
         Assert.False(ApplicationChecks.Allows(status with { Reason = "approval" }, CommandKinds.ApplicationAnalyze,
             status.TaskId, status.TaskRevision, status.PlanId));
     }
@@ -1542,7 +1804,11 @@ public sealed class ServerLinkTests : IDisposable
         var attempt = Guid.NewGuid();
         var verified = Guid.NewGuid();
         var destination = new ApplicationDestination(Guid.NewGuid(), "incomplete", _time.Now, attempt, _time.Now.AddDays(-1), verified);
-        _host.ApplicationChecks = [new(task, 7, new string('C', 64), true, "blocked", "database", _time.Now, [destination])];
+        var interrupted = Guid.NewGuid();
+        _host.ApplicationChecks = [new(task, 7, new string('C', 64), true, "blocked", "database", _time.Now, [destination])
+        {
+            LastAttempt = new(interrupted, _time.Now, RunStatuses.Aborted),
+        }];
         _link.Connect(_server.Code, newServer: true);
         await _link.StepAsync(Token);
         var registration = Assert.Single(_server.To("agent/register")).Json;
@@ -1564,6 +1830,11 @@ public sealed class ServerLinkTests : IDisposable
         Assert.Equal(7, report["task_revision"]!.GetValue<int>());
         Assert.Equal("blocked", report["readiness"]!.GetValue<string>());
         Assert.Equal("database", report["reason"]!.GetValue<string>());
+        var latest = report["last_attempt"]!.AsObject();
+        Assert.Equal(3, latest.Count);
+        Assert.Equal(interrupted.ToString(), latest["run_id"]!.GetValue<string>());
+        Assert.Equal("2026-11-12T09:00:00Z", latest["started_at"]!.GetValue<string>());
+        Assert.Equal("aborted", latest["status"]!.GetValue<string>());
         var item = Assert.Single(report["destinations"]!.AsArray())!;
         Assert.Equal("incomplete", item["state"]!.GetValue<string>());
         Assert.Equal(attempt.ToString(), item["run_id"]!.GetValue<string>());
@@ -1638,6 +1909,224 @@ public sealed class ServerLinkTests : IDisposable
         await _link.StepAsync(Token);
         Assert.Equal(_host.Workspace.Revision, _server.To("agent/heartbeat").Last().Json["workspace"]!["revision"]!.GetValue<string>());
         Assert.Single(_server.To("agent/config"));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_previous_contact_time_only_survives_a_reconnect_to_the_same_panel(bool reset)
+    {
+        await Approved();
+        var contact = _link.Describe().LastContact;
+        Assert.NotNull(contact);
+        _link.Connect(_server.Code, newServer: false);
+        Assert.Equal(contact, _link.Describe().LastContact);
+        if (reset)
+        {
+            _link.Reset();
+        }
+        else
+        {
+            _host.ServerUrl = "https://next.example.test";
+            _link.Connect(_server.Code, newServer: true);
+        }
+        Assert.Null(_link.Describe().LastContact);
+    }
+
+    [Fact]
+    public async Task A_log_and_its_result_only_go_to_the_panel_that_requested_them()
+    {
+        await Approved();
+        var old = new MonitorCommand
+        {
+            Id = Guid.NewGuid().ToString(), Kind = CommandKinds.LogFetch, ApplicationBinding = _link.ApplicationBinding,
+        };
+        var runId = Guid.NewGuid();
+        string path = $"agent/runs/{runId:D}/log";
+        byte[] body = """{"log_gz_b64":"AAAA"}"""u8.ToArray();
+        Assert.Equal(CommandStatuses.Done, (await _link.SendLogAsync(old, runId, body, Token)).Status);
+        Assert.True(Assert.Single(_server.To(path)).SignatureValid);
+        _host.ServerUrl = "https://next.example.test";
+        _link.Connect(_server.Code, newServer: true);
+        await _link.StepAsync(Token);
+        Assert.NotEqual(old.ApplicationBinding, _link.ApplicationBinding);
+        var result = await _link.SendLogAsync(old, runId, body, Token);
+        Assert.Equal(CommandStatuses.Rejected, result.Status);
+        Assert.Single(_server.To(path));
+        _link.Finish(old, result);
+        Assert.Empty(_database.GetReports(10));
+    }
+
+    [Fact]
+    public async Task A_changed_workspace_blocks_the_log_but_keeps_the_refusal_on_the_same_panel()
+    {
+        await Approved();
+        var command = new MonitorCommand
+        {
+            Id = Guid.NewGuid().ToString(), Kind = CommandKinds.LogFetch, ApplicationBinding = _link.ApplicationBinding,
+        };
+        _store.Update(s => s.Workspace = new WorkspaceGrant("changed", FakeMonitorServer.Url, "0123456789ABCDEF",
+            false, [new WorkspaceAnchor("/srv/backup", new string('b', 64))]));
+        var result = await _link.SendLogAsync(command, Guid.NewGuid(), "{}"u8.ToArray(), Token);
+        Assert.Equal(CommandStatuses.Rejected, result.Status);
+        Assert.Null(result.Message);
+        Assert.Empty(_server.Reports());
+        _link.Finish(command, result);
+        var reply = Assert.Single(_database.GetReports(10));
+        Assert.Equal($"agent/commands/{command.Id}/result", reply.Path);
+        Assert.Equal(CommandStatuses.Rejected, JsonNode.Parse(reply.Body)!["status"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task Reconnecting_while_preparing_a_snapshot_stops_delivery_even_at_the_same_url()
+    {
+        await Approved();
+        _link.ConfigChanged();
+        _time.Advance(TimeSpan.FromSeconds(11));
+        _host.Snapshot = _ =>
+        {
+            _link.Connect(_server.Code, newServer: false);
+            return "{}"u8.ToArray();
+        };
+        await _link.StepAsync(Token);
+        Assert.Equal(1, _host.Snapshots);
+        Assert.Empty(_server.To("agent/config"));
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        _host.Snapshot = null;
+        await _link.StepAsync(Token);
+        Assert.Single(_server.To("agent/config"));
+    }
+
+    [Fact]
+    public async Task An_unsigned_progress_response_cannot_mark_the_next_panel_offline()
+    {
+        await Approved();
+        _host.CurrentProgress = new() { RunId = "r", Phase = "copy" };
+        _server.Reply = request =>
+        {
+            if (request.Path != "agent/runs/progress")
+            {
+                return null;
+            }
+            _host.ServerUrl = "https://next.example.test";
+            _link.Connect(_server.Code, newServer: true);
+            return new FakeMonitorServer.Answer(503, "unavailable", Signed: false);
+        };
+        await _link.StepAsync(Token);
+        Assert.Single(_server.To("agent/runs/progress"));
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        Assert.Null(_store.Get().LastInventoryAt);
+        await _link.StepAsync(Token);
+        Assert.Equal(ServerLinkStates.Approved, State);
+    }
+
+    [Theory]
+    [InlineData(RunReports.StartPath, 404)]
+    [InlineData("agent/config", 404)]
+    [InlineData("agent/config", 403)]
+    [InlineData("agent/heartbeat", 404)]
+    public async Task A_late_signed_refusal_cannot_change_the_new_panels_grant_or_status(string path, int status)
+    {
+        _host.LinuxProfileLab = true;
+        await Approved();
+        string previous = _store.Get().AgentId!;
+        var grant = new WorkspaceGrant(Guid.NewGuid().ToString("N"), "https://next.example.test",
+            MonitorCrypto.NormalizeFingerprint(MonitorCrypto.Fingerprint(_server.ServerKey)), true,
+            [new WorkspaceAnchor("/srv/backup", new string('b', 64))]);
+        if (path == RunReports.StartPath)
+        {
+            _link.Enqueue(path, "{}"u8.ToArray());
+        }
+        else
+        {
+            _server.WantConfig = path == "agent/config";
+            _time.Advance(TimeSpan.FromSeconds(61));
+        }
+        _server.Reply = request =>
+        {
+            if (request.Path != path)
+            {
+                return null;
+            }
+            // The old panel received the request, but the administrator switched before its signed reply.
+            _host.ServerUrl = grant.Url;
+            _link.Connect(_server.Code, newServer: true, workspace: grant);
+            return FakeMonitorServer.Error(status, status == 404 ? "unknown_agent" : "disabled");
+        };
+
+        await _link.StepAsync(Token);
+        Assert.Equal(previous, Assert.Single(_server.To(path)).AgentId);
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        var saved = _store.Get();
+        Assert.Null(saved.Status);
+        Assert.Equal(grant.Nonce, saved.Workspace!.Nonce);
+        Assert.Equal(grant.Roots, saved.Workspace.Roots);
+        Assert.True(saved.Workspace.Helper);
+
+        await _link.StepAsync(Token);
+        Assert.NotEqual(previous, _store.Get().AgentId);
+        Assert.Equal(_server.AgentId, _store.Get().AgentId);
+        Assert.Equal(ServerLinkStates.Approved, State);
+        Assert.Equal(grant.Roots, _store.Get().Workspace!.Roots);
+    }
+
+    [Theory]
+    [InlineData(413)]
+    [InlineData(429)]
+    [InlineData(200)]
+    public async Task Switching_during_a_report_ends_the_batch_without_retrying_or_delaying_the_next_panel(int status)
+    {
+        await Approved();
+        _link.Enqueue("agent/runs/finish", """{"run_id":"old","log_gz_b64":"AAAA"}"""u8.ToArray());
+        _link.Enqueue(RunReports.StartPath, "{}"u8.ToArray());
+        _server.Reply = request =>
+        {
+            if (request.Path != "agent/runs/finish")
+            {
+                return null;
+            }
+            _host.ServerUrl = "https://next.example.test";
+            _link.Connect(_server.Code, newServer: true);
+            _link.Enqueue(RunReports.StartPath, """{"run_id":"new"}"""u8.ToArray());
+            return status switch
+            {
+                413 => FakeMonitorServer.Error(413, "too_large"),
+                429 => FakeMonitorServer.Error(429, "rate_limited", retryAfter: 120),
+                _ => null,
+            };
+        };
+
+        await _link.StepAsync(Token);
+        Assert.Single(_server.Reports());
+        Assert.Equal("""{"run_id":"new"}""", Encoding.UTF8.GetString(Assert.Single(_database.GetReports(10)).Body));
+        Assert.Equal(ServerLinkStates.Connecting, State);
+        await _link.StepAsync(Token);
+        Assert.Equal(ServerLinkStates.Approved, State);
+    }
+
+    [Fact]
+    public async Task An_old_config_acknowledgement_cannot_consume_the_new_panels_notes_or_inventory()
+    {
+        await Approved();
+        _store.NoteChanged(new TaskChangeNote { TaskId = "t1", Revision = 1 });
+        _link.ConfigChanged();
+        _time.Advance(TimeSpan.FromSeconds(11));
+        _server.Reply = request =>
+        {
+            if (request.Path == "agent/config")
+            {
+                _host.ServerUrl = "https://next.example.test";
+                _link.Connect(_server.Code, newServer: true);
+                _store.NoteChanged(new TaskChangeNote { TaskId = "t1", Revision = 1 });
+            }
+            return null;
+        };
+
+        await _link.StepAsync(Token);
+        Assert.Single(_server.To("agent/config"));
+        Assert.Equal("t1", Assert.Single(_store.Get().Changed).TaskId);
+        Assert.Null(_store.Get().LastInventoryAt);
+        Assert.Equal(1, _host.InventoryRequests);
     }
 
     [Fact]

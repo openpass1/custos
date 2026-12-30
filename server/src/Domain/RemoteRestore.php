@@ -92,6 +92,9 @@ final class RemoteRestore
                     'parts' => $item->int('parts', min: 1),
                     'bytes' => $item->int('bytes'),
                 ];
+                if ($item->has('incomplete') && $item->bool('incomplete')) {
+                    $set['incomplete'] = true;
+                }
                 if ($item->has('destination_number')) {
                     $number = $item->int('destination_number', min: 1);
                     if ($number > 4) {
@@ -119,6 +122,12 @@ final class RemoteRestore
             throw new InvalidInput('restore.job.job_id does not match the command');
         }
         $result = ['job_id' => $id, 'state' => $job->enum('state', self::STATES)];
+        if ($job->has('incomplete') && $job->bool('incomplete')) {
+            $result['incomplete'] = true;
+            if ($result['state'] === 'success') {
+                $result['state'] = 'warning';
+            }
+        }
         foreach (['files_done', 'files_total', 'bytes_done', 'bytes_total', 'files_restored', 'files_skipped', 'files_failed', 'warnings'] as $key) {
             $value = $job->int($key, true);
             if ($value !== null) {

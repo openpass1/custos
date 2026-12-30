@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Reports;
+use Custos\Domain\RunDay;
 use Custos\Domain\ServiceSettings;
 use Custos\Domain\StorageLocation;
 use Custos\Http\Response;
@@ -29,37 +30,85 @@ final class RunsController extends Controller
 
     public function index(): Response
     {
-        [$filter, $where, $params] = $this->filter();
+        [$filter, $where, $params, $from, $to] = $this->filter();
         $sqlWhere = $where === [] ? '' : 'WHERE ' . implode(' AND ', $where);
         $db = $this->app->db();
         $sums = $db->one("SELECT COUNT(*) AS n, COALESCE(SUM(r.bytes_written), 0) AS written FROM runs r $sqlWhere", $params);
         $total = (int) $sums['n'];
         $page = $this->page();
         $runs = $db->all(
-            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name
+            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name, a.running, a.last_heartbeat_at
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
              $sqlWhere
-             ORDER BY r.started_at DESC, r.id
-             LIMIT ? OFFSET ?",
+             ORDER BY " . Reports::LATEST_SQL . " LIMIT ? OFFSET ?",
             [...$params, self::PER_PAGE, ($page - 1) * self::PER_PAGE]
         );
+        $day = null;
+        if ($from !== null && $to !== null && $filter['from'] === $filter['to'] && $filter['hours'] === '') {
+            $day = new RunDay($db, $from, $to, $filter, (int) $this->query('slots_page'), self::PER_PAGE);
+        }
         $task = $filter['agent'] !== '' && $filter['task'] !== ''
             ? $this->app->tasks()->find(strtolower($filter['agent']), strtolower($filter['task']))
             : null;
+        [$scope, $groups] = RunDay::machineScope($filter);
+        $groupName = match ($filter['fleet_group']) {
+            '' => null,
+            'none' => $this->t('groups.none'),
+            default => $this->app->groups()->find((int) $filter['fleet_group'])['name'] ?? '#' . $filter['fleet_group'],
+        };
         return $this->render('runs/index', [
             'section' => 'runs',
-            'runs' => $runs,
+            'runs' => $this->withStatus($runs),
+            'day' => $day,
+            'zone' => $this->app->config->timezone(),
             'filter' => $filter,
             'task' => $task,
-            'agents' => $db->all('SELECT id, hostname, display_name FROM agents ORDER BY COALESCE(display_name, hostname)'),
+            'groupName' => $groupName,
+            'agents' => $db->all('SELECT id, hostname, display_name FROM agents a'
+                . ($scope === '' ? '' : ' WHERE ' . $scope) . ' ORDER BY COALESCE(display_name, hostname)', $groups),
             'page' => $page,
             'pages' => max(1, (int) ceil($total / self::PER_PAGE)),
             'total' => $total,
             'written' => (int) $sums['written'],
             'live' => self::REFRESH_S,
         ], $this->t('runs.title'));
+    }
+
+    /** A.4 can explain an unfinished A.5 start. Keep its missing report visible and never infer an abort from silence. */
+    private function withStatus(array $runs): array
+    {
+        $now = time();
+        $unfinished = [];
+        foreach ($runs as $i => $run) {
+            $status = $this->app->monitor()->runStatus($run, $run, $now);
+            $runs[$i]['display_status'] = $status;
+            if ($status === 'no_finish') {
+                $unfinished[$run['id']] = $i;
+            }
+        }
+        if ($unfinished === []) {
+            return $runs;
+        }
+        $ids = implode(',', array_fill(0, count($unfinished), '?'));
+        // Fetch only this task's check. A full heartbeat can contain up to 128 tasks, each with 32 destinations.
+        foreach ($this->app->db()->all(
+            "SELECT r.id AS run_id, t.agent_id, t.id, t.revision, t.data, a.status, a.edition, a.application_version,
+                    JSON_EXTRACT(a.application_checks, CONCAT('$.\"', t.id, '\"')) AS task_check
+             FROM runs r JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id AND t.revision = r.task_revision
+             JOIN agents a ON a.id = r.agent_id
+             WHERE r.id IN ($ids) AND r.status = 'running' AND t.deleted = 0 AND a.application_version = 1
+                AND a.application_checks IS NOT NULL",
+            array_keys($unfinished)
+        ) as $row) {
+            $agent = ['id' => $row['agent_id'], 'application_checks' => [$row['id'] => json_decode((string) $row['task_check'], true)]] + $row;
+            $attempt = ApplicationTasks::check($agent, $row)['last_attempt'] ?? null;
+            if (($attempt['status'] ?? null) === 'aborted' && ($attempt['run_id'] ?? null) === $row['run_id']) {
+                $runs[$unfinished[$row['run_id']]]['interrupted'] = true;
+            }
+        }
+        return $runs;
     }
 
     /**
@@ -71,13 +120,12 @@ final class RunsController extends Controller
         [$filter, $where, $params] = $this->filter();
         $sqlWhere = $where === [] ? '' : 'WHERE ' . implode(' AND ', $where);
         $rows = $this->app->db()->all(
-            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name
+            "SELECT r.*, t.name AS task_name, a.hostname, a.display_name, a.running, a.last_heartbeat_at
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
              $sqlWhere
-             ORDER BY r.started_at DESC, r.id
-             LIMIT " . self::EXPORT_MAX,
+             ORDER BY " . Reports::LATEST_SQL . " LIMIT " . self::EXPORT_MAX,
             $params
         );
         // anomaly_text() and the other helpers speak through the current view.
@@ -89,6 +137,7 @@ final class RunsController extends Controller
         self::csvLine($out, array_map(fn($c) => $this->t('csv.' . $c), $columns));
         $local = fn(?string $utc) => $utc === null ? '' : (new \DateTimeImmutable($utc, new \DateTimeZone('UTC')))
             ->setTimezone(new \DateTimeZone($this->app->config->timezone()))->format('Y-m-d H:i:s');
+        $now = time();
         foreach ($rows as $r) {
             self::csvLine($out, [
                 self::csvText(Agents::name($r)),
@@ -96,7 +145,7 @@ final class RunsController extends Controller
                 $local($r['started_at']),
                 $local($r['finished_at']),
                 (string) ($r['duration_s'] ?? ''),
-                self::csvText($this->t('status.' . $r['status'])),
+                self::csvText($this->t('status.' . $this->app->monitor()->runStatus($r, $r, $now))),
                 $r['backup_type'] === null ? '' : self::csvText($this->t('backup.' . $r['backup_type'])),
                 $r['trigger_type'] === null ? '' : self::csvText($this->t('trigger.' . $r['trigger_type'])),
                 $local($r['scheduled_for']),
@@ -139,7 +188,7 @@ final class RunsController extends Controller
     /**
      * Filters of the run history from the query string.
      *
-     * @return array{0: array<string, string>, 1: list<string>, 2: list<mixed>} the filter, SQL conditions, parameters
+     * @return array{array<string, string>, list<string>, list<mixed>, ?string, ?string} filter, conditions, parameters, UTC bounds
      */
     private function filter(): array
     {
@@ -150,9 +199,15 @@ final class RunsController extends Controller
             'from' => $this->query('from'),
             'to' => $this->query('to'),
             'hours' => $this->query('hours'),
+            'fleet' => $this->query('fleet') === '1' ? '1' : '',
         ];
+        $group = $filter['fleet'] === '1' ? $this->query('fleet_group') : '';
+        $filter['fleet_group'] = $group === '' || $group === 'none' || ctype_digit($group) ? $group : '0';
         $where = [];
-        $params = [];
+        [$scope, $params] = RunDay::machineScope($filter);
+        if ($scope !== '') {
+            $where[] = "EXISTS (SELECT 1 FROM agents a WHERE a.id = r.agent_id AND $scope)";
+        }
         if ($filter['agent'] !== '') {
             $where[] = 'r.agent_id = ?';
             $params[] = strtolower($filter['agent']);
@@ -161,7 +216,15 @@ final class RunsController extends Controller
             $where[] = 'r.task_id = ?';
             $params[] = strtolower($filter['task']);
         }
-        if (in_array($filter['status'], [...Reports::FINAL_STATUSES, 'running'], true)) {
+        if (in_array($filter['status'], ['running', 'no_finish'], true)) {
+            // The totals query has no agent join. Use the same heartbeat and run identity as Monitor::runStatus.
+            $negate = $filter['status'] === 'no_finish' ? 'NOT ' : '';
+            $where[] = "r.status = 'running' AND $negate EXISTS (
+                SELECT 1 FROM agents live WHERE live.id = r.agent_id AND live.last_heartbeat_at >= ?
+                    AND JSON_UNQUOTE(JSON_EXTRACT(live.running, '$.task_id')) = r.task_id
+                    AND JSON_UNQUOTE(JSON_EXTRACT(live.running, '$.run_id')) = r.id)";
+            $params[] = Time::db(time() - $this->app->monitor()->freshSeconds());
+        } elseif (in_array($filter['status'], Reports::FINAL_STATUSES, true)) {
             $where[] = 'r.status = ?';
             $params[] = $filter['status'];
         }
@@ -183,7 +246,7 @@ final class RunsController extends Controller
         } else {
             $filter['hours'] = '';
         }
-        return [$filter, $where, $params];
+        return [$filter, $where, $params, $from, $to];
     }
 
     public function show(string $id): Response
@@ -194,11 +257,22 @@ final class RunsController extends Controller
         }
         $db = $this->app->db();
         $definition = json_decode((string) $run['task_data'], true) ?? [];
+        [$run] = $this->withStatus([$run]);
+        $destinations = $db->all('SELECT * FROM run_destinations WHERE run_id = ? ORDER BY set_name', [$run['id']]);
+        // Legacy agents can omit the result of a destination. Compare only to this run's known revision.
+        if ($run['finished_at'] !== null && !$run['private_log']) {
+            $reported = array_column($destinations, 'destination_id');
+            foreach (array_column($definition['destinations'] ?? [], 'id') as $destination) {
+                if (is_string($destination) && !in_array(strtolower($destination), $reported, true)) {
+                    $destinations[] = ['destination_id' => strtolower($destination), 'status' => null, 'bytes' => null];
+                }
+            }
+        }
         $log = $db->one('SELECT LENGTH(log_gz) AS size, source, received_at FROM run_logs WHERE run_id = ?', [$run['id']]);
         return $this->render('runs/show', [
             'section' => 'runs',
             'run' => $run,
-            'destinations' => $db->all('SELECT * FROM run_destinations WHERE run_id = ? ORDER BY set_name', [$run['id']]),
+            'destinations' => $destinations,
             'destinationInfo' => $this->destinationInfo($definition),
             'localRestore' => $run['current_task'] && ApplicationTasks::hasLocalRestoreGuide($definition),
             'log' => $log,
@@ -277,7 +351,8 @@ final class RunsController extends Controller
             'SELECT r.*, t.name AS task_name,
                     (r.task_revision = t.revision AND t.deleted = 0) AS current_task,
                     CASE WHEN r.task_revision = t.revision THEN t.data ELSE v.data END AS task_data,
-                    a.hostname, a.display_name, a.edition, a.settings, a.workspace_managed, a.workspace, a.status AS agent_status
+                    a.hostname, a.display_name, a.edition, a.settings, a.workspace_managed, a.workspace, a.status AS agent_status,
+                    a.running, a.last_heartbeat_at
              FROM runs r
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id

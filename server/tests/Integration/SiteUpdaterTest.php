@@ -7,6 +7,7 @@ namespace Custos\Tests\Integration;
 use Custos\App;
 use Custos\Infra\Config;
 use Custos\Infra\Db;
+use Custos\Infra\UpdateError;
 use Custos\Infra\Updater;
 use Custos\Tests\TestEnv;
 use Custos\Tests\ZipWriter;
@@ -134,6 +135,116 @@ final class SiteUpdaterTest extends TestCase
         $this->assertSame(0, $code, $output);
     }
 
+    public function testRollbackChecksTheWholeBackupBeforeChangingFilesOrData(): void
+    {
+        $new = self::newer(8);
+        $db = $this->app->db();
+        $package = $this->package($new, [
+            'migrations/900_copy.sql' => "CREATE TABLE after_update (id INT PRIMARY KEY) ENGINE=InnoDB;\n"
+                . "INSERT INTO after_update VALUES (7);\nALTER TABLE settings ADD COLUMN after_update INT NULL;\n",
+        ]);
+        $updater = $this->updater();
+        self::assertTrue($updater->installFile($package, 'test'), $this->explain());
+        $backup = "$this->var/update/backup";
+        $file = "$backup/database.sql.gz";
+        $bytes = file_get_contents($file);
+        $meta = $updater->backupInfo();
+        $state = Updater::readState($this->var);
+        self::assertSame($state['journal']['dump'], $meta['dump']);
+        self::assertSame(hash('sha256', $bytes), $meta['dump']['sha256']);
+        $current = file_get_contents("$this->root/src/App.php");
+        $previous = file_get_contents("$backup/src/App.php");
+        $missingHash = $meta;
+        unset($missingHash['dump']['sha256']);
+        $wrongTables = $meta;
+        $wrongTables['dump']['tables_before'] = ['settings', 'schema_migrations'];
+        $wrongFiles = $meta;
+        $wrongFiles['dump']['tables'] = ['settings'];
+        $mismatched = $meta;
+        $mismatched['dump']['sha256'] = str_repeat('0', 64);
+        foreach ([
+            'truncated copy' => [$meta, substr($bytes, 0, -8)],
+            'valid gzip with a different digest' => [$mismatched, $bytes],
+            'missing digest on a new copy' => [$missingHash, $bytes],
+            'other original table list' => [$wrongTables, $bytes],
+            'missing recorded table' => [$wrongFiles, $bytes],
+            'missing file' => [$meta, null],
+        ] as $case => [$metadata, $copy]) {
+            file_put_contents("$backup/backup.json", json_encode($metadata, JSON_THROW_ON_ERROR));
+            if ($copy === null) {
+                unlink($file);
+            } else {
+                file_put_contents($file, $copy);
+            }
+            try {
+                $updater->rollback('test');
+                self::fail("Accepted $case");
+            } catch (UpdateError $e) {
+                self::assertSame('site.error.rollback', $e->key, $case);
+            }
+            self::assertSame($state, Updater::readState($this->var), $case);
+            self::assertSame($current, file_get_contents("$this->root/src/App.php"), $case);
+            self::assertSame($previous, file_get_contents("$backup/src/App.php"), $case);
+            self::assertFileDoesNotExist(Updater::maintenanceFile($this->var), $case);
+            self::assertSame(7, $db->value('SELECT id FROM after_update'), $case);
+            self::assertSame(['after_update'], $db->column("SHOW COLUMNS FROM settings LIKE 'after_update'"), $case);
+        }
+        file_put_contents($file, $bytes);
+        self::assertTrue($updater->rollback('test'));
+        self::assertSame(App::VERSION, $this->version());
+        self::assertSame([], $db->column("SHOW TABLES LIKE 'after_update'"));
+    }
+
+    public function testBackupMetadataWriteFailureRollsBackTheMigration(): void
+    {
+        $package = $this->package(self::newer(10), [
+            'migrations/900_publish.sql' => "CREATE TABLE after_publish (id INT PRIMARY KEY) ENGINE=InnoDB;\n",
+        ]);
+        $updater = $this->updater(function (string $key): void {
+            if ($key === 'site.step.selftest') {
+                // Force the atomic backup.json rename to fail, even when the suite runs as root.
+                mkdir("$this->var/update/backup.new/backup.json");
+            }
+        });
+        self::assertFalse($updater->installFile($package, 'test'));
+        self::assertTrue(Updater::readState($this->var)['rolled_back']);
+        self::assertSame(App::VERSION, $this->version());
+        self::assertSame([], $this->app->db()->column("SHOW TABLES LIKE 'after_publish'"));
+        self::assertFileDoesNotExist(Updater::maintenanceFile($this->var));
+        self::assertNull($updater->backupInfo());
+    }
+
+    public function testFailedSelfTestAndBrokenBackupKeepBothFileTreesAndMaintenance(): void
+    {
+        $new = self::newer(9);
+        $package = $this->package($new, [
+            'migrations/900_partial.sql' => "CREATE TABLE partially_migrated (id INT PRIMARY KEY) ENGINE=InnoDB;\n"
+                . "INSERT INTO partially_migrated VALUES (7);\n",
+            'templates/broken.php' => "<?php if (true) { ?>\n<p>never closed\n",
+        ]);
+        $file = "$this->var/update/backup.new/database.sql.gz";
+        $updater = $this->updater(static function (string $key) use ($file): void {
+            if ($key === 'site.step.selftest') {
+                file_put_contents($file, substr(file_get_contents($file), 0, -5));
+            }
+        });
+        self::assertFalse($updater->installFile($package, 'test'));
+        $state = Updater::readState($this->var);
+        self::assertSame('site.error.selftest', $state['error']['key']);
+        self::assertSame('site.error.rollback', $state['rollback_error']['key']);
+        self::assertFalse($updater->recover(), 'the next cron pass cannot clear maintenance');
+        self::assertFileExists(Updater::maintenanceFile($this->var));
+        self::assertFileExists($file);
+        self::assertFileExists("$this->var/update/backup.new/src/App.php");
+        self::assertSame($new, $this->version());
+        self::assertSame(7, $this->app->db()->value('SELECT id FROM partially_migrated'));
+        self::assertSame(0, $this->app->db()->value("SELECT COUNT(*) FROM notices WHERE kind = 'site.update_failed'"));
+        [$code, $output] = $this->php(['bin/update.php', '--rollback', '--yes']);
+        self::assertSame(1, $code);
+        self::assertStringContainsString('Recovery is incomplete', $output);
+        self::assertFileExists(Updater::maintenanceFile($this->var));
+    }
+
     public function testNewVersionThatDoesNotStartIsTakenBack(): void
     {
         $package = $this->package(self::newer(3), ['templates/broken.php' => "<?php if (true) { ?>\n<p>never closed\n"]);
@@ -201,6 +312,37 @@ final class SiteUpdaterTest extends TestCase
         $this->assertSame([], $db->column("SHOW TABLES LIKE 'update_interrupted'"));
         $this->assertFileDoesNotExist(Updater::maintenanceFile($this->var));
         $this->assertNull($updater->pending());
+    }
+
+    public function testInterruptedManualRollbackAndMissingJournalKeepMaintenance(): void
+    {
+        $updater = $this->updater();
+        $dir = "$this->var/update";
+        $state = Updater::newState('rollback', 'test', ['status' => 'running', 'journal' => ['maintenance' => true]]);
+        Updater::writeState($this->var, $state);
+        file_put_contents(Updater::maintenanceFile($this->var), '{}');
+        foreach (['backup', 'rolled-back'] as $name) {
+            mkdir("$dir/$name");
+            file_put_contents("$dir/$name/entry", $name);
+        }
+        self::assertFalse($updater->recover());
+        $state = Updater::readState($this->var);
+        self::assertSame('failed', $state['status']);
+        self::assertSame('site.error.rollback', $state['rollback_error']['key']);
+        self::assertArrayNotHasKey('rolled_back', $state);
+        foreach (['backup', 'rolled-back'] as $name) {
+            self::assertSame($name, file_get_contents("$dir/$name/entry"));
+        }
+        foreach (['{', '{}', null] as $journal) {
+            if ($journal === null) {
+                unlink("$dir/state.json");
+            } else {
+                file_put_contents("$dir/state.json", $journal);
+            }
+            self::assertFalse($updater->recover());
+            self::assertFileExists(Updater::maintenanceFile($this->var));
+            self::assertSame('interrupted', $updater->pending());
+        }
     }
 
     public function testChecksStopBeforeAnythingChanges(): void

@@ -230,21 +230,40 @@ final class StorageAnalytics
     public function protection(): array
     {
         // An unchanged incremental run can report success with zero bytes and no new set.
+        $failedDump = Reports::DUMP_FAILED_SQL;
+        $incomplete = Storage::incompleteSql();
+        $locations = [];
+        foreach ($this->tasks as $task) {
+            foreach ($task['destinations'] as $id => $dest) {
+                $locations[$task['key'] . '/' . $task['revision'] . '/' . $id] = $dest['inventory_key'];
+            }
+        }
         $rows = $this->db->all("SELECT h.*,v.data FROM (
                 SELECT r.agent_id,r.task_id,d.destination_id,r.task_revision,MAX(r.finished_at) AS success_at
                 FROM run_destinations d JOIN runs r ON r.id=d.run_id JOIN tasks t ON t.agent_id=r.agent_id AND t.id=r.task_id
                 JOIN agents a ON a.id=r.agent_id WHERE a.status='approved' AND t.deleted=0 AND d.status='success'
+                  AND NOT $failedDump AND NOT $incomplete
                   AND (d.set_name IS NOT NULL OR d.bytes IS NULL OR d.bytes > 0)
                 GROUP BY r.agent_id,r.task_id,d.destination_id,r.task_revision
-            ) h LEFT JOIN task_versions v ON v.agent_id=h.agent_id AND v.task_id=h.task_id AND v.revision=h.task_revision");
+            ) h LEFT JOIN task_versions v ON v.agent_id=h.agent_id AND v.task_id=h.task_id AND v.revision=h.task_revision",
+            [json_encode($locations, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)]);
         // A destination ID can survive an edit that moves it to another NAS. Use the definition Monitor knew
         // when it received the inventory so the previous NAS cannot supply a healthy check for the new path.
+        // Rank within a location, keeping one set's creation and verification dates together. Combining
+        // locations before checking their keys can attach the old NAS's successful check to the new one.
+        $sets = Storage::setsWithResultsSql();
         $verified = $this->db->all("SELECT i.*, v.revision AS task_revision,v.data FROM (
-                SELECT agent_id,task_id,destination_id,MAX(updated_at) AS inventory_at,MAX(location_key) AS location_key,
-                    MAX(CASE WHEN verify_ok=1 THEN verified_at END) AS verified_at,
-                    MAX(CASE WHEN verify_ok=1 AND verified_at IS NOT NULL THEN set_time END) AS verified_copy_at,
-                    SUM(CASE WHEN verify_ok=0 THEN 1 ELSE 0 END) AS bad
-                FROM storage_sets GROUP BY agent_id,task_id,destination_id
+                SELECT agent_id,task_id,destination_id,location_key,MAX(updated_at) AS inventory_at,
+                    MAX(CASE WHEN rn=1 AND verify_ok=1 AND NOT write_failed THEN verified_at END) AS verified_at,
+                    MAX(CASE WHEN rn=1 AND verify_ok=1 AND NOT write_failed AND verified_at IS NOT NULL THEN set_time END) AS verified_copy_at,
+                    MAX(CASE WHEN rn=1 AND verify_ok=1 AND NOT write_failed AND verified_at IS NOT NULL THEN incomplete IS NULL END) AS unknown_composition,
+                    SUM(verify_ok=0) AS bad, SUM(write_failed) AS failed_writes
+                FROM (
+                    SELECT s.*, ROW_NUMBER() OVER (PARTITION BY agent_id,task_id,destination_id,location_key
+                        ORDER BY (verify_ok=1 AND NOT write_failed AND verified_at IS NOT NULL) DESC,
+                            set_time DESC,verified_at DESC,id DESC) AS rn
+                    FROM ($sets) s
+                ) ranked GROUP BY agent_id,task_id,destination_id,location_key
             ) i LEFT JOIN task_versions v ON v.agent_id=i.agent_id AND v.task_id=i.task_id AND v.revision=(
                 SELECT MAX(version_at.revision) FROM task_versions version_at
                 WHERE version_at.agent_id=i.agent_id AND version_at.task_id=i.task_id AND version_at.received_at<=i.inventory_at)");
@@ -258,6 +277,16 @@ final class StorageAnalytics
         foreach ($verified as $row) {
             $id = $this->currentDestination($row);
             if ($id !== null) {
+                // A legacy group matched by task revision can coexist with the exact key. Keep its warnings,
+                // but take verification dates only from the directly identified location.
+                if (isset($checks[$id])) {
+                    $other = $checks[$id];
+                    if ($row['location_key'] === null) {
+                        [$row, $other] = [$other, $row];
+                    }
+                    $row['bad'] += $other['bad'];
+                    $row['failed_writes'] += $other['failed_writes'];
+                }
                 $checks[$id] = $row;
             }
         }
@@ -266,12 +295,14 @@ final class StorageAnalytics
             foreach ($task['destinations'] ?: [null] as $id => $dest) {
                 $key = $task['key'] . '/' . $id;
                 // A missing chain member can be reported by inventory even without scheduled checks.
-                if (!$task['verification'] && empty($checks[$key]['bad'])) {
+                if (!$task['verification'] && empty($checks[$key]['bad']) && empty($checks[$key]['failed_writes'])) {
                     continue;
                 }
                 $result[$task['key']][] = ['task' => $task['key'], 'dest' => $dest, 'success' => $success[$key] ?? null,
                     'verified_copy' => $checks[$key]['verified_copy_at'] ?? null, 'verified' => $checks[$key]['verified_at'] ?? null,
-                    'bad' => isset($checks[$key]) ? (int) $checks[$key]['bad'] : null];
+                    'bad' => isset($checks[$key]['bad']) ? (int) $checks[$key]['bad'] : null,
+                    'failed_writes' => (int) ($checks[$key]['failed_writes'] ?? 0),
+                    'unknown_composition' => !empty($checks[$key]['unknown_composition'])];
             }
         }
         return $result;

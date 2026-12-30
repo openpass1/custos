@@ -28,6 +28,7 @@ use Custos\App;
 use Custos\Cli;
 use Custos\Http\Request;
 use Custos\Infra\Lang;
+use Custos\Infra\Log;
 use Custos\Infra\Migrator;
 use Custos\Infra\UpdateError;
 use Custos\Infra\Updater;
@@ -73,6 +74,9 @@ $message = static fn(UpdateError $e): string => $lang->get($e->key, $e->params);
 if ($updater->pending() === 'interrupted') {
     Cli::warn('The previous update was interrupted: putting the old version back.');
     $updater->recover();
+    if ($updater->pending() === 'interrupted') {
+        Cli::fail('Recovery is incomplete. Check the update journal and backup before continuing.');
+    }
 }
 
 if (isset($options['rollback'])) {
@@ -236,7 +240,7 @@ function selfTest(App $app, ?string $expect): int
             $problems[] = "the login page answers {$response->status}";
         }
     } catch (Throwable $e) {
-        $problems[] = $e->getMessage();
+        $problems[] = Log::diagnostic($e);
     }
     if ($problems !== []) {
         fwrite(STDERR, "[error] Self-test of version " . App::VERSION . " failed:\n  " . implode("\n  ", $problems) . "\n");

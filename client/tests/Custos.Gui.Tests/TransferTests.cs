@@ -20,12 +20,15 @@ public sealed class TransferTests
         form.Show();
         Sta.Pump();
 
-        // Every task is ticked; the office task uses one account with a password. The accounts no task uses go too
-        // unless unticked: four servers and three cloud drives.
+        // The office task uses one account. Four servers and three cloud drives need explicit consent.
         Assert.Equal(3, form.TaskList.Items.Count);
         Assert.All(form.TaskList.Items.Cast<ListViewItem>(), i => Assert.True(i.Checked));
         Assert.True(form.AllAccounts.Visible);
-        Assert.True(form.AllAccounts.Checked);
+        Assert.False(form.AllAccounts.Checked);
+        Assert.Equal(Strings.Format(Strings.ExportSecretsCount, 1, 0, 0), form.CountsText);
+        Assert.Contains(Sta.Find<Label>(form), l => l.Text.Contains(Strings.TransferWarning, StringComparison.Ordinal));
+        form.AllAccounts.Checked = true;
+        Sta.Pump();
         Assert.Equal(Strings.Format(Strings.ExportSecretsCount, 5, 0, 3), form.CountsText);
         form.AllAccounts.Checked = false;
         Sta.Pump();
@@ -36,6 +39,7 @@ public sealed class TransferTests
         form.IncludeSecrets.Checked = true;
         Sta.Pump();
         Assert.True(form.PasswordBox.Enabled);
+        Assert.Contains(Sta.Find<Label>(form), l => l.Text.Contains(Strings.TransferWarning, StringComparison.Ordinal));
         Assert.Equal(Messages.Format(Messages.ExportPasswordTooShort, TaskExport.MinPasswordLength), form.Problem());
         form.PasswordBox.Text = ExportPassword;
         form.RepeatBox.Text = ExportPassword + "!";
@@ -116,6 +120,44 @@ public sealed class TransferTests
         }
     });
 
+    [Theory]
+    [InlineData("en-US")]
+    [InlineData("ru-RU")]
+    public void A_conflicting_login_requires_selection_and_a_local_password_even_after_unlock(string culture) => Sta.Run(culture, () =>
+    {
+        string path = WriteFile(withPassword: true);
+        try
+        {
+            var incoming = TaskExport.Read(File.ReadAllBytes(path)).Credentials.Single(c => c.User == "copy-user");
+            var local = new Credential { Id = incoming.Id, Kind = incoming.Kind, User = "local-user" };
+            using var monitor = Samples.Monitor();
+            var snapshot = Samples.Snapshot(2);
+            snapshot.Credentials.Add(local);
+            monitor.SimulateSnapshot(snapshot);
+            using var form = new TaskImportForm(monitor);
+            form.Show();
+            Sta.Pump();
+            form.ReadFile(path);
+            form.OpenSecrets(ExportPassword);
+            var row = form.TaskList.Items[1];
+            row.Selected = true;
+            Sta.Pump();
+
+            Assert.True(form.SecretsOpen);
+            Assert.False(row.Checked);
+            Assert.Contains(Strings.Format(Strings.TransferLocalAccount, incoming.DisplayName, local.DisplayName), form.RemarksText, StringComparison.Ordinal);
+            Assert.Equal(0, form.AccountCount);
+            row.Checked = true;
+            Sta.Pump();
+            Assert.Equal(1, form.AccountCount);
+            Assert.Contains(Sta.Find<Label>(form), l => l.Text == local.DisplayName);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    });
+
     [Fact]
     public void Accounts_without_tasks_are_offered_with_the_tasks() => Sta.Run("en-US", () =>
     {
@@ -131,7 +173,26 @@ public sealed class TransferTests
             Sta.Pump();
 
             Assert.True(form.SpareAccounts.Visible);
-            Assert.True(form.SpareAccounts.Checked);
+            Assert.False(form.SpareAccounts.Checked);
+            Assert.False(form.KeepEnabled.Checked);
+            Assert.False(form.CanImport);
+            Assert.DoesNotContain("private-argument", form.RemarksText, StringComparison.Ordinal);
+            form.Details.Checked = true;
+            Sta.Pump();
+            Assert.Contains("private-argument", form.RemarksText, StringComparison.Ordinal);
+            form.Trust.Checked = true;
+            Assert.True(form.CanImport);
+            form.SpareAccounts.Checked = true;
+            form.TaskList.Items[0].Checked = true;
+            form.KeepEnabled.Checked = true;
+            form.ReadFile(path);
+            Sta.Pump();
+            Assert.False(form.CanImport);
+            Assert.False(form.Trust.Checked);
+            Assert.False(form.TaskList.Items[0].Checked);
+            Assert.False(form.Details.Checked);
+            Assert.False(form.KeepEnabled.Checked);
+            Assert.False(form.SpareAccounts.Checked);
             Assert.Contains("ftp-user", form.SpareAccounts.Text, StringComparison.Ordinal);
         }
         finally
@@ -269,8 +330,10 @@ public sealed class TransferTests
         serverTask.Sources[0].CredentialId = key.Id;
 
         var waiting = new Credential { Id = "bbbbbbbb-0000-4000-8000-000000000003", Kind = CredentialKinds.Ftp, User = "ftp-user", HasSecret = true };
+        var office = Samples.Office();
+        office.Events.Pre.Add(new TaskEvent { Command = "test-program", Args = "private-argument" });
         var file = TaskExport.Create(
-            [Samples.Office(), shareTask, serverTask],
+            [office, shareTask, serverTask],
             spare ? [Samples.Account(), share, key, waiting] : [Samples.Account(), share, key],
             id => "secret-of-" + id,
             null,

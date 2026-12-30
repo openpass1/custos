@@ -6,7 +6,7 @@ namespace Custos.Core.Backup;
 
 /// <summary>
 /// Mirror (section 6.1): the destination folder is kept the same as the sources. A file is copied when the mirror
-/// lacks it or holds another version (size, or time more than 2 seconds apart, as FAT keeps it). Files deleted in the
+/// lacks it or holds another version (size, time more than 2 seconds apart as on FAT, or different contents). Files deleted in the
 /// sources are deleted from the mirror; a safe mirror moves them, and the versions it replaces, to
 /// <c>_custos_deleted\yyyy-MM-dd HH-mm\</c> and keeps them for <see cref="RetentionOptions.SafeMirrorDays"/> days.
 /// </summary>
@@ -34,19 +34,87 @@ public sealed partial class BackupEngine
     private static bool SameFile(MirrorEntry held, long size, DateTime modifiedUtc) =>
         held.Size == size && (held.ModifiedUtc - modifiedUtc).Duration() <= TimeTolerance;
 
+    // Reuse a digest only for the matching destination and committed run. This avoids downloading the
+    // entire mirror on every pass. A pre-existing file, e.g. from Cobian, has no such proof.
+    private bool MatchesHeld(RunContext run, Target target, string stored, ScannedFile file, string sha256, byte[] buffer)
+    {
+        string physical = target.Physical(stored);
+        if (target.Store.KeepsTimes && !run.State.SharedWritePending && !target.SharedNeedsFull
+            && target.SharedManifest is { } last && last.RunId == run.State.LastRunId
+            && run.LastState.TryGetValue(file.OriginalPath, out var stamp) && stamp.Sha256 is not null
+            && target.Previous.TryGetValue(stored, out var previous) && previous.Sha256 == stamp.Sha256
+            && (previous.PhysicalPath ?? stored) == physical && SameFile(target.Existing[physical], previous.Size, previous.ModifiedUtc))
+        {
+            return previous.Sha256 == sha256;
+        }
+
+        try
+        {
+            string path = target.CombineNative(target.Root, physical);
+            if (target.Store is LocalStore local && !local.Session.Run(() =>
+                (File.GetAttributes(path) & FileAttributes.ReparsePoint) == 0 && _platform.IsRegularSourceFile(path)))
+            {
+                return false;
+            }
+            using var input = target.Store.OpenRead(path);
+            return CompareDigest(run, input, buffer) == sha256;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // An unreadable destination cannot be assumed identical. Let the usual replacement policy decide.
+            return false;
+        }
+    }
+
     /// <summary>A mirror inside a source (or a source inside the mirror) would copy into itself.</summary>
     /// <exception cref="BackupException">They overlap.</exception>
-    private static void CheckMirrorRoot(TaskDefinition task, string root)
+    private static void CheckMirrorRoot(IBackupPlatform platform, TaskDefinition task, string root)
     {
-        string mirror = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
-        foreach (var source in task.Sources.Where(s => s.Kind != SourceKinds.File && Path.IsPathFullyQualified(s.Path)))
+        string mirror = NormalizeLocalPath(root);
+        string? resolved = IsNetworkPath(root) ? null : ResolveMirrorPath(platform, mirror);
+        foreach (var source in task.Sources.Where(s => Path.IsPathFullyQualified(s.Path)))
         {
-            string folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source.Path));
-            if (IsSameOrBelow(mirror, folder) || IsSameOrBelow(folder, mirror))
+            if (Overlap(mirror, NormalizeLocalPath(source.Path))
+                || (resolved is not null && !IsNetworkPath(source.Path) && Overlap(resolved, ResolveMirrorPath(platform, source.Path))))
             {
                 throw new BackupException(Messages.Format(Messages.MirrorOverlapsSource, root, source.Path));
             }
         }
+
+        static bool Overlap(string left, string right) => IsSameOrBelow(left, right) || IsSameOrBelow(right, left);
+    }
+
+    // A new mirror may be below a symlink into the source. Resolve the existing part of either path
+    // before comparing them. UNC access belongs to the credentialed session and is compared lexically.
+    private static string ResolveMirrorPath(IBackupPlatform platform, string path)
+    {
+        path = CanonicalLocalPath(platform, path);
+        if (OperatingSystem.IsWindows())
+        {
+            string root = Path.GetPathRoot(path)!;
+            string current = root;
+            foreach (string part in path[root.Length..].Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
+            {
+                current = Path.Combine(current, part);
+                if (!IsNetworkPath(current) && (Directory.Exists(current) || File.Exists(current))
+                    && (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    FileSystemInfo? target = Directory.Exists(current)
+                        ? Directory.ResolveLinkTarget(current, returnFinalTarget: true)
+                        : File.ResolveLinkTarget(current, returnFinalTarget: true);
+                    current = target?.FullName ?? current;
+                }
+            }
+            return NormalizeLocalPath(current);
+        }
+
+        string parent = path;
+        while (!Directory.Exists(parent) && !File.Exists(parent) && Path.GetDirectoryName(parent) is { Length: > 0 } next)
+        {
+            parent = next;
+        }
+        string resolved = UnixFileVolume.RealPath(parent);
+        return parent == path ? resolved : NormalizeLocalPath(Path.Combine(resolved, Path.GetRelativePath(parent, path)));
     }
 
     private static bool IsSameOrBelow(string path, string folder) =>
@@ -212,11 +280,6 @@ public sealed partial class BackupEngine
                 }
             }
 
-            string top = path.Split(Path.DirectorySeparatorChar, 2)[0];
-            if (top.Equals(MirrorBinName, StringComparison.OrdinalIgnoreCase) || path.EndsWith(TempSuffix, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new IOException(Messages.Format(Messages.CopyPathCollision, path));
-            }
             if (FilePathMap.Problem(limits, target.Root, path, folder: true) is { } reason)
             {
                 throw new IOException(Messages.Format(Messages.CopyPathProblem, path, reason));
@@ -460,7 +523,8 @@ public sealed partial class BackupEngine
                 }
                 else if (target.Existing.TryGetValue(stored, out var held))
                 {
-                    files.Add(new ManifestFile(stored, held.Size, held.ModifiedUtc, true, CarriedHash(target, stored, held)));
+                    string? retained = target.Needed.Contains(stored) ? CarriedHash(target, stored, held) : file.ComparedSha256;
+                    files.Add(new ManifestFile(stored, held.Size, held.ModifiedUtc, true, retained));
                 }
                 else
                 {

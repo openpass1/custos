@@ -5,6 +5,7 @@
 declare(strict_types=1);
 
 use Custos\Domain\ApplicationTasks;
+use Custos\Domain\Commands;
 use Custos\Http\Web\View;
 
 function e(mixed $value): string
@@ -46,6 +47,44 @@ function application_fields(?array $check): string
 {
     return $check === null ? '' : '<input type="hidden" name="task_revision" value="' . (int) $check['task_revision'] . '">'
         . '<input type="hidden" name="plan_id" value="' . e($check['plan_id']) . '">';
+}
+
+function task_control_fields(string $action, array $task, ?array $check): string
+{
+    if ($action === 'run' && $check !== null) {
+        return application_fields($check);
+    }
+    return in_array('task.' . $action, Commands::REVISION_CONTROLS, true)
+        ? '<input type="hidden" name="base_revision" value="' . (int) $task['revision'] . '">' : '';
+}
+
+/** A known attempt can precede the first finish report. Leave the monitoring category unchanged. */
+function task_status_label(array $task): string
+{
+    if ($task['status'] === 'never' && !empty($task['waiting_for_slot']) && empty($task['application_check']['last_attempt'])
+        && empty($task['unreported']) && empty($task['last_run_id']) && empty($task['queued'])) {
+        return t('schedule.await_first');
+    }
+    return t($task['status'] === 'never' && isset($task['application_check']['last_attempt'])
+        ? 'application.no_report' : 'status.' . $task['status']);
+}
+
+/** The cached result outlives the report. Keep the rendered label when history expires. */
+function last_run_link(array $task, string $labelHtml): string
+{
+    return empty($task['last_run_available']) ? $labelHtml
+        : '<a href="' . e(url('/runs/' . $task['last_run_id'])) . '">' . $labelHtml . '</a>';
+}
+
+/** A heartbeat alone can identify the last attempt. Link to its details even if no run report was received. */
+function application_attempt_link(array $task, array $attempt): string
+{
+    $status = $attempt['status'];
+    $time = e(fmt_time($attempt['started_at']));
+    $label = $task['last_run_id'] === $attempt['run_id'] && $task['last_run_status'] === $status
+        ? last_run_link($task, $time)
+        : '<a href="' . e(url('/agents/' . $task['agent_id'] . '/tasks/' . $task['id'])) . '#application">' . $time . '</a>';
+    return $label . ' ' . badge($status === 'aborted' ? 'warning' : $status, t('status.' . $status));
 }
 
 /** A UTC time from the database shown in the site time zone. */
@@ -334,16 +373,42 @@ function anomaly_text(?string $json): string
     return implode(', ', $parts);
 }
 
+/** Keep ordinary file paths intact. A legacy host or path may instead hold a URI with a secret. */
+function summary_location(string $value, bool $host = false): string
+{
+    $uri = trim($value);
+    if (strpbrk($uri, '@/?#') === false) {
+        return $value;
+    }
+    $absolute = preg_match('~^[a-z][a-z0-9+.-]+://~i', $uri);
+    if (!$absolute && !$host && !preg_match('~^//(?:[^/]*@|.*\?)~s', $uri)) {
+        return $value;
+    }
+    $parts = parse_url($absolute ? $uri : '//' . ltrim($uri, '/'));
+    if ($parts === false) {
+        return '…';
+    }
+    if (!isset($parts['user']) && !isset($parts['query']) && !isset($parts['fragment'])
+        && !preg_match('~/(?:install/linux/|bot\d+:)~i', $parts['path'] ?? '')) {
+        return $value;
+    }
+    if (empty($parts['host'])) {
+        return '…';
+    }
+    $scheme = !$host && isset($parts['scheme']) ? $parts['scheme'] . '://' : '';
+    return $scheme . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '') . '/…';
+}
+
 /** A destination of a task in a few words: a path, "USB «LABEL» \\path", "sftp://host/path", "s3://bucket". */
 function destination_label(array $d): string
 {
     $kind = (string) ($d['kind'] ?? '');
-    $path = (string) ($d['path'] ?? '');
+    $path = summary_location((string) ($d['path'] ?? ''));
     return match ($kind) {
         'local', 'unc' => $path,
         'usb' => trim('USB «' . ($d['usb_label'] ?? '') . '» ' . $path),
-        's3' => 's3://' . ($d['bucket'] ?? '') . ($path !== '' ? '/' . ltrim($path, '/') : ''),
-        default => $kind . '://' . ($d['host'] ?? '') . ($path !== '' ? '/' . ltrim($path, '/') : ''),
+        's3' => 's3://' . summary_location((string) ($d['bucket'] ?? ''), true) . ($path !== '' ? '/' . ltrim($path, '/') : ''),
+        default => $kind . '://' . summary_location((string) ($d['host'] ?? ''), true) . ($path !== '' ? '/' . ltrim($path, '/') : ''),
     };
 }
 
@@ -365,7 +430,7 @@ function task_route(array $task, ?array $applicationCheck = null): string
         };
         return $label . ' · ' . t('application.readiness.' . ($applicationCheck['readiness'] ?? 'unknown'));
     }
-    $sources = array_map(fn($s) => (string) ($s['path'] ?? ''), array_filter((array) ($task['sources'] ?? []), 'is_array'));
+    $sources = array_map(fn($s) => summary_location((string) ($s['path'] ?? '')), array_filter((array) ($task['sources'] ?? []), 'is_array'));
     $destinations = array_map('destination_label', array_filter((array) ($task['destinations'] ?? []), 'is_array'));
     $type = (string) ($task['backup_type'] ?? '');
     $head = t('summary.type.' . $type);
@@ -467,14 +532,14 @@ function db_servers_label(array $task): string
         }
         $engine = is_string($server['engine'] ?? null) ? $server['engine'] : '';
         $name = db_engine_label($engine);
-        $path = is_string($server['database_path'] ?? null) ? $server['database_path'] : '';
+        $path = is_string($server['database_path'] ?? null) ? summary_location($server['database_path']) : '';
         if ($engine === 'sqlite') {
             $parts[] = trim($name . ' ' . $path);
             continue;
         }
         $host = is_string($server['host'] ?? null) ? $server['host'] : '';
         // A host field should never contain a connection URI with embedded credentials.
-        if (str_contains($host, '@') || str_contains($host, '://')) {
+        if (strpbrk($host, '@?#') !== false || str_contains($host, '://')) {
             $host = '…';
         }
         if (isset($server['port'])) {

@@ -258,6 +258,25 @@ public sealed class StrictApplicationTests
         }
     }
 
+    [Fact]
+    public async Task Losing_the_second_volume_after_the_first_rename_only_verifies_the_published_copy()
+    {
+        var lab = new Lab();
+        var plan = lab.Prepare();
+        var first = plan.Task.Destinations[0];
+        var second = plan.Task.Destinations[1];
+        string published = Path.Combine(first.Path, "custos-carbonio-" + Guid.Parse(lab.RunId).ToString("N"));
+        var result = await StrictApplicationRun.DeliverAsync(plan, lab.RunId, lab.Log, _ => { }, lab.Capture,
+            path => path != second.Path || !Directory.Exists(published), Token);
+
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(first.Id, Assert.Single(result.ApplicationManifests).Key);
+        Assert.Equal("verified", StrictSet.Check(published, plan.Task.Id, plan.Task.Application!, result.ApplicationManifests[first.Id], Token));
+        Assert.Empty(Directory.GetFileSystemEntries(second.Path));
+        Assert.Equal(first.Id, Assert.Single(result.Verify.Checks).DestinationId);
+        Assert.True(result.Verify.Checks[0].Ok);
+    }
+
     [Theory]
     [InlineData("cancel")]
     [InlineData("lost")]

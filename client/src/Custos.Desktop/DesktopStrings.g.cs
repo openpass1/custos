@@ -566,6 +566,12 @@ static partial class DesktopStrings
     /// <summary>{0} files · {1} · {2}</summary>
     public static string RestoreSetHint => Get(nameof(RestoreSetHint));
 
+    /// <summary>Backup location — {0}</summary>
+    public static string RestoreCopyFrom => Get(nameof(RestoreCopyFrom));
+
+    /// <summary>The selected task is missing from the current list. Reopen Restore after the list updates or choose a sourc...</summary>
+    public static string RestoreTaskUnavailable => Get(nameof(RestoreTaskUnavailable));
+
     /// <summary>Enter the client ID of your application for {0}, then continue signing in here.</summary>
     public static string LinuxCloudAppMissing => Get(nameof(LinuxCloudAppMissing));
 
@@ -886,9 +892,6 @@ static partial class DesktopStrings
 
     /// <summary>No servers found. Choose the database engine and tools folder manually.</summary>
     public static string DbFindNothing => Get(nameof(DbFindNothing));
-
-    /// <summary>Select a folder to restore database files under db with README.txt. Import the files using the database too...</summary>
-    public static string RestoreDumpsNote => Get(nameof(RestoreDumpsNote));
 
     /// <summary>Tools found, server status unknown</summary>
     public static string DbToolsFound => Get(nameof(DbToolsFound));
@@ -1495,4 +1498,580 @@ static partial class DesktopStrings
 
     /// <summary>The service could not verify the plan. Check the profile and template, then try again.</summary>
     public static string ApplicationFailed => Get(nameof(ApplicationFailed));
+
+    /// <summary>Create a backup template</summary>
+    public static string TemplateAuthor => Get(nameof(TemplateAuthor));
+
+    /// <summary>1 of 4 · Choose what to share</summary>
+    public static string TemplateChoose => Get(nameof(TemplateChoose));
+
+    /// <summary>Create a signed set of backup rules. The recipient chooses their own files, databases and destinations. You...</summary>
+    public static string TemplateIntro => Get(nameof(TemplateIntro));
+
+    /// <summary>Public title</summary>
+    public static string TemplateTitle => Get(nameof(TemplateTitle));
+
+    /// <summary>Use up to 96 letters, digits, spaces or these symbols - _ . , ( ) +. Leave out personal and machine names.</summary>
+    public static string TemplateTitleHint => Get(nameof(TemplateTitleHint));
+
+    /// <summary>Start with</summary>
+    public static string TemplateBasis => Get(nameof(TemplateBasis));
+
+    /// <summary>Start from scratch</summary>
+    public static string TemplateBlank => Get(nameof(TemplateBlank));
+
+    /// <summary>Select the parts to reuse. Local paths and servers below help you identify them. Changing the selection res...</summary>
+    public static string TemplateSelectionHint => Get(nameof(TemplateSelectionHint));
+
+    /// <summary>Use the task’s file masks and exclusions</summary>
+    public static string TemplateCopyFilters => Get(nameof(TemplateCopyFilters));
+
+    /// <summary>What stays on this computer</summary>
+    public static string TemplateLocal => Get(nameof(TemplateLocal));
+
+    /// <summary>CUSTOS leaves out task names and IDs, paths, server addresses, accounts, passwords, scripts and commands. T...</summary>
+    public static string TemplatePrivate => Get(nameof(TemplatePrivate));
+
+    /// <summary>Continue</summary>
+    public static string TemplateNext => Get(nameof(TemplateNext));
+
+    /// <summary>2 of 4 · Inputs and filters</summary>
+    public static string TemplateEdit => Get(nameof(TemplateEdit));
+
+    /// <summary>Name up to {0} inputs so the recipient can match each one. Start each unique name with a lowercase Latin le...</summary>
+    public static string TemplateSlots => Get(nameof(TemplateSlots));
+
+    /// <summary>File input</summary>
+    public static string TemplateFileSlot => Get(nameof(TemplateFileSlot));
+
+    /// <summary>Database input</summary>
+    public static string TemplateDbSlot => Get(nameof(TemplateDbSlot));
+
+    /// <summary>Subfolders</summary>
+    public static string TemplateSubfolders => Get(nameof(TemplateSubfolders));
+
+    /// <summary>Add folder or file</summary>
+    public static string TemplateAddSource => Get(nameof(TemplateAddSource));
+
+    /// <summary>Add database</summary>
+    public static string TemplateAddDatabase => Get(nameof(TemplateAddDatabase));
+
+    /// <summary>For a consistent copy, manually pause writes to files and databases for the entire backup. CUSTOS cannot do...</summary>
+    public static string TemplateQuiesce => Get(nameof(TemplateQuiesce));
+
+    /// <summary>Masks and attribute filters apply to folder contents. A file selected directly is copied regardless of thes...</summary>
+    public static string TemplateDirect => Get(nameof(TemplateDirect));
+
+    /// <summary>Enter one mask per line. Use * or ? and / for relative paths such as cache/old. Leave “Only files” empty to...</summary>
+    public static string TemplateMasks => Get(nameof(TemplateMasks));
+
+    /// <summary>Review template</summary>
+    public static string TemplatePreview => Get(nameof(TemplatePreview));
+
+    /// <summary>3 of 4 · Review the description and choose your key</summary>
+    public static string TemplateReview => Get(nameof(TemplateReview));
+
+    /// <summary>Template {0} · Revision {1} · CUSTOS {2} or later</summary>
+    public static string TemplateIdentity => Get(nameof(TemplateIdentity));
+
+    /// <summary>Folder with subfolders</summary>
+    public static string TemplateTree => Get(nameof(TemplateTree));
+
+    /// <summary>Folder without subfolders</summary>
+    public static string TemplateFlat => Get(nameof(TemplateFlat));
+
+    /// <summary>Restore order</summary>
+    public static string TemplateRestore => Get(nameof(TemplateRestore));
+
+    /// <summary>Files</summary>
+    public static string TemplateFiles => Get(nameof(TemplateFiles));
+
+    /// <summary>Verify restored data</summary>
+    public static string TemplateVerify => Get(nameof(TemplateVerify));
+
+    /// <summary>Anyone with the package can read the description, including the title, input names and masks. Check for sen...</summary>
+    public static string TemplatePublic => Get(nameof(TemplatePublic));
+
+    /// <summary>Exact JSON to sign (UTF-8)</summary>
+    public static string TemplateJson => Get(nameof(TemplateJson));
+
+    /// <summary>Author’s signing key</summary>
+    public static string TemplateKeyHeading => Get(nameof(TemplateKeyHeading));
+
+    /// <summary>Keep your .custos-key in a private local folder, separate from the template and outside shared or synced fo...</summary>
+    public static string TemplateProtect => Get(nameof(TemplateProtect));
+
+    /// <summary>Signing key</summary>
+    public static string TemplateKey => Get(nameof(TemplateKey));
+
+    /// <summary>Create a new key</summary>
+    public static string TemplateNew => Get(nameof(TemplateNew));
+
+    /// <summary>Use an existing key</summary>
+    public static string TemplateExisting => Get(nameof(TemplateExisting));
+
+    /// <summary>Key password</summary>
+    public static string TemplatePassword => Get(nameof(TemplatePassword));
+
+    /// <summary>Use at least {0} characters, including a non-space character. The password stays in this window. CUSTOS can...</summary>
+    public static string TemplatePasswordHint => Get(nameof(TemplatePasswordHint));
+
+    /// <summary>Save new key…</summary>
+    public static string TemplateCreateKey => Get(nameof(TemplateCreateKey));
+
+    /// <summary>Open my key…</summary>
+    public static string TemplateOpenKey => Get(nameof(TemplateOpenKey));
+
+    /// <summary>4 of 4 · Confirm the key and description</summary>
+    public static string TemplateConfirm => Get(nameof(TemplateConfirm));
+
+    /// <summary>New private key saved</summary>
+    public static string TemplateKeyCreated => Get(nameof(TemplateKeyCreated));
+
+    /// <summary>Signing key opened</summary>
+    public static string TemplateKeyOpened => Get(nameof(TemplateKeyOpened));
+
+    /// <summary>Copy fingerprint</summary>
+    public static string TemplateCopy => Get(nameof(TemplateCopy));
+
+    /// <summary>Fingerprint copied</summary>
+    public static string TemplateCopied => Get(nameof(TemplateCopied));
+
+    /// <summary>Select the fingerprint above and copy it manually.</summary>
+    public static string TemplateCopyFailed => Get(nameof(TemplateCopyFailed));
+
+    /// <summary>Share the full fingerprint through a separate trusted channel so the recipient can verify your key.</summary>
+    public static string TemplateIndependent => Get(nameof(TemplateIndependent));
+
+    /// <summary>I reviewed this description and agree to sign it with this key</summary>
+    public static string TemplateConsent => Get(nameof(TemplateConsent));
+
+    /// <summary>Sign and save…</summary>
+    public static string TemplateSign => Get(nameof(TemplateSign));
+
+    /// <summary>Signed CUSTOS template</summary>
+    public static string TemplatePackage => Get(nameof(TemplatePackage));
+
+    /// <summary>Template ready to share</summary>
+    public static string TemplateDone => Get(nameof(TemplateDone));
+
+    /// <summary>Signed template saved</summary>
+    public static string TemplateSaved => Get(nameof(TemplateSaved));
+
+    /// <summary>Share only the .custos-template file. Keep the .custos-key file and password private.</summary>
+    public static string TemplateSend => Get(nameof(TemplateSend));
+
+    /// <summary>Reconnect as a local administrator and reopen the wizard. If the connection dropped while saving, check whe...</summary>
+    public static string TemplateAccess => Get(nameof(TemplateAccess));
+
+    /// <summary>This task has no portable inputs or needs separate authorization. Choose “Start from scratch” or a task wit...</summary>
+    public static string TemplateUnsupported => Get(nameof(TemplateUnsupported));
+
+    /// <summary>Select at least one folder, file or database.</summary>
+    public static string TemplateSelection => Get(nameof(TemplateSelection));
+
+    /// <summary>Give each input a different name.</summary>
+    public static string TemplateUnique => Get(nameof(TemplateUnique));
+
+    /// <summary>Use up to {0} relative masks, at most 256 characters each. Check for duplicates and local paths. For a task...</summary>
+    public static string TemplateInvalidMasks => Get(nameof(TemplateInvalidMasks));
+
+    /// <summary>Check the public title and input names. Remove machine identifiers and IP addresses. A template can have at...</summary>
+    public static string TemplateInvalid => Get(nameof(TemplateInvalid));
+
+    /// <summary>The description exceeds 64 KiB. Shorten the filters.</summary>
+    public static string TemplateLarge => Get(nameof(TemplateLarge));
+
+    /// <summary>Check the key password and select your own local .custos-key file.</summary>
+    public static string TemplateInvalidKey => Get(nameof(TemplateInvalidKey));
+
+    /// <summary>The key changed before signing. Open your key again and verify the fingerprint.</summary>
+    public static string TemplateKeyChanged => Get(nameof(TemplateKeyChanged));
+
+    /// <summary>This name is taken. Choose a new name. Existing files are never replaced.</summary>
+    public static string TemplateExists => Get(nameof(TemplateExists));
+
+    /// <summary>Choose a new file in a local folder where you can write.</summary>
+    public static string TemplateWriteFailed => Get(nameof(TemplateWriteFailed));
+
+    /// <summary>Could not complete this step. Check the details and local files.</summary>
+    public static string TemplateFailed => Get(nameof(TemplateFailed));
+
+    /// <summary>Open a backup template…</summary>
+    public static string TemplateOpen => Get(nameof(TemplateOpen));
+
+    /// <summary>Disabled task created. Test a restore after the first backup.</summary>
+    public static string TemplateCreated => Get(nameof(TemplateCreated));
+
+    /// <summary>1 of 5 · Open a signed template</summary>
+    public static string TemplateOpenHeading => Get(nameof(TemplateOpenHeading));
+
+    /// <summary>Choose file…</summary>
+    public static string TemplateChooseFile => Get(nameof(TemplateChooseFile));
+
+    /// <summary>Choose a .custos-template file. CUSTOS can verify the signature and show the rules offline. It won’t open t...</summary>
+    public static string TemplateOffline => Get(nameof(TemplateOffline));
+
+    /// <summary>Publisher key fingerprint (SHA-256)</summary>
+    public static string TemplatePublisher => Get(nameof(TemplatePublisher));
+
+    /// <summary>Description hash (SHA-256)</summary>
+    public static string TemplateDigest => Get(nameof(TemplateDigest));
+
+    /// <summary>Get the full 64-character fingerprint from the publisher through a separate trusted channel. Enter that val...</summary>
+    public static string TemplateTrustHint => Get(nameof(TemplateTrustHint));
+
+    /// <summary>Fingerprint received separately</summary>
+    public static string TemplateExpectedPublisher => Get(nameof(TemplateExpectedPublisher));
+
+    /// <summary>2 of 5 · Review the rules and publisher</summary>
+    public static string TemplateReviewReceived => Get(nameof(TemplateReviewReceived));
+
+    /// <summary>Set up on this computer</summary>
+    public static string TemplateConfigure => Get(nameof(TemplateConfigure));
+
+    /// <summary>Signature verified. Confirm the publisher separately.</summary>
+    public static string TemplateSignatureOk => Get(nameof(TemplateSignatureOk));
+
+    /// <summary>To set up a task, connect to the service as a local administrator and reopen the template.</summary>
+    public static string TemplateReadOnly => Get(nameof(TemplateReadOnly));
+
+    /// <summary>Your administrator session ended. Reconnect and reopen the template.</summary>
+    public static string TemplateRecipientAccess => Get(nameof(TemplateRecipientAccess));
+
+    /// <summary>Could not confirm that the task was saved. Check the task list before trying again.</summary>
+    public static string TemplateUnknownSave => Get(nameof(TemplateUnknownSave));
+
+    /// <summary>This template needs a compatible version of CUSTOS. Check your installation.</summary>
+    public static string TemplateUnsupportedVersion => Get(nameof(TemplateUnsupportedVersion));
+
+    /// <summary>This installation does not support all the features required by this template.</summary>
+    public static string TemplateCapability => Get(nameof(TemplateCapability));
+
+    /// <summary>The fingerprints do not match. Confirm the full SHA-256 fingerprint with the publisher through a separate t...</summary>
+    public static string TemplateUntrusted => Get(nameof(TemplateUntrusted));
+
+    /// <summary>Could not open the signed template. Check the file, format and signature. The size limit is 96 KiB.</summary>
+    public static string TemplateBadPackage => Get(nameof(TemplateBadPackage));
+
+    /// <summary>Could not open the picker. Enter the full path manually.</summary>
+    public static string TemplatePickFailed => Get(nameof(TemplatePickFailed));
+
+    /// <summary>3 of 5 · Match the inputs to your data</summary>
+    public static string TemplateInputs => Get(nameof(TemplateInputs));
+
+    /// <summary>Task name on this computer</summary>
+    public static string TemplateTaskName => Get(nameof(TemplateTaskName));
+
+    /// <summary>Choose your own sources for the named inputs. The signed selection rules stay fixed. Use full paths without...</summary>
+    public static string TemplateBindingHelp => Get(nameof(TemplateBindingHelp));
+
+    /// <summary>Check the task name and all required inputs.</summary>
+    public static string TemplateBindingProblem => Get(nameof(TemplateBindingProblem));
+
+    /// <summary>Choose a full local path without variables. For a folder you can also use a network share.</summary>
+    public static string TemplateSourceProblem => Get(nameof(TemplateSourceProblem));
+
+    /// <summary>Check the database type, connection, account and selected names.</summary>
+    public static string TemplateDatabaseProblem => Get(nameof(TemplateDatabaseProblem));
+
+    /// <summary>Enter the exact database or schema names, one per line.</summary>
+    public static string TemplateDatabaseList => Get(nameof(TemplateDatabaseList));
+
+    /// <summary>Enter at least one name. Remove duplicates, control characters, * and ?.</summary>
+    public static string TemplateDatabaseNames => Get(nameof(TemplateDatabaseNames));
+
+    /// <summary>Choose a full local path without variables or network shares.</summary>
+    public static string TemplateDatabasePath => Get(nameof(TemplateDatabasePath));
+
+    /// <summary>Select a saved database account suitable for this connection.</summary>
+    public static string TemplateDatabaseAccount => Get(nameof(TemplateDatabaseAccount));
+
+    /// <summary>Enter the database server address without a login, password or connection string.</summary>
+    public static string TemplateDatabaseHost => Get(nameof(TemplateDatabaseHost));
+
+    /// <summary>Adding an account saves it in CUSTOS immediately, even if you cancel this wizard. Existing accounts stay un...</summary>
+    public static string TemplateDatabaseCreate => Get(nameof(TemplateDatabaseCreate));
+
+    /// <summary>Use local socket authentication on Linux</summary>
+    public static string TemplateDatabaseLocal => Get(nameof(TemplateDatabaseLocal));
+
+    /// <summary>For a local socket use localhost, 127.0.0.1 or ::1. MySQL and MariaDB also require port 3306.</summary>
+    public static string TemplateDatabaseLoopback => Get(nameof(TemplateDatabaseLoopback));
+
+    /// <summary>4 of 5 · Choose destinations and schedule</summary>
+    public static string TemplateTargets => Get(nameof(TemplateTargets));
+
+    /// <summary>Check the destination details, account and server fingerprint.</summary>
+    public static string TemplateTargetProblem => Get(nameof(TemplateTargetProblem));
+
+    /// <summary>This cloud drive requires ZIP. All destinations will receive ZIP archives.</summary>
+    public static string TemplateCloudZip => Get(nameof(TemplateCloudZip));
+
+    /// <summary>Check the schedule. Mixed file and database backups require manual starts without catch-up.</summary>
+    public static string TemplateScheduleProblem => Get(nameof(TemplateScheduleProblem));
+
+    /// <summary>This task must start manually. Pause writes to files and databases for the entire backup. CUSTOS cannot pau...</summary>
+    public static string TemplateManual => Get(nameof(TemplateManual));
+
+    /// <summary>I will pause writes to files and databases during each backup</summary>
+    public static string TemplatePauseConsent => Get(nameof(TemplatePauseConsent));
+
+    /// <summary>CUSTOS also copies server-wide users and roles to _users.sql. This file may include privileges and password...</summary>
+    public static string TemplateRoles => Get(nameof(TemplateRoles));
+
+    /// <summary>I authorize copying server-wide users and roles</summary>
+    public static string TemplateRolesConsent => Get(nameof(TemplateRolesConsent));
+
+    /// <summary>Service check</summary>
+    public static string TemplateServiceCheck => Get(nameof(TemplateServiceCheck));
+
+    /// <summary>The service reads source metadata and database catalogs. It may create folders and write and delete test fi...</summary>
+    public static string TemplateCheckHelp => Get(nameof(TemplateCheckHelp));
+
+    /// <summary>I authorize checking these sources, databases and destinations, including test writes and deletion</summary>
+    public static string TemplateCheckConsent => Get(nameof(TemplateCheckConsent));
+
+    /// <summary>Check and preview</summary>
+    public static string TemplateCheck => Get(nameof(TemplateCheck));
+
+    /// <summary>5 of 5 · Review the service’s plan</summary>
+    public static string TemplateReviewPlan => Get(nameof(TemplateReviewPlan));
+
+    /// <summary>Service report</summary>
+    public static string TemplatePlan => Get(nameof(TemplatePlan));
+
+    /// <summary>The service could not approve this plan. Go back, check the inputs and try again.</summary>
+    public static string TemplateIncompletePlan => Get(nameof(TemplateIncompletePlan));
+
+    /// <summary>This plan is valid for 10 minutes. The service will repeat the check before saving. If the selection change...</summary>
+    public static string TemplateDisabled => Get(nameof(TemplateDisabled));
+
+    /// <summary>I reviewed the plan and authorize another check and creation of a disabled task</summary>
+    public static string TemplateApplyConsent => Get(nameof(TemplateApplyConsent));
+
+    /// <summary>Save disabled</summary>
+    public static string TemplateApply => Get(nameof(TemplateApply));
+
+    /// <summary>The configuration changed. Choose your sources, accounts and destinations again, then request a new plan.</summary>
+    public static string TemplateChanged => Get(nameof(TemplateChanged));
+
+    /// <summary>Waiting for updated account details from the service. Try again in a moment.</summary>
+    public static string TemplateAccountPending => Get(nameof(TemplateAccountPending));
+
+    /// <summary>Enter a path without variables. The service will check this destination after you approve the checks in the...</summary>
+    public static string TemplateDestinationHelp => Get(nameof(TemplateDestinationHelp));
+
+    /// <summary>CUSTOS checks each full backup. Encryption, automatic deletion, volume snapshots and copying file permissio...</summary>
+    public static string TemplateDefaults => Get(nameof(TemplateDefaults));
+
+    /// <summary>This connection has no transport encryption. Others on the network may see data or login details. Use SFTP,...</summary>
+    public static string TemplatePlainConnection => Get(nameof(TemplatePlainConnection));
+
+    /// <summary>Enter the SFTP host key fingerprint from a trusted source. Use the OpenSSH format with SHA256: followed by ...</summary>
+    public static string TemplateSftpKey => Get(nameof(TemplateSftpKey));
+
+    /// <summary>For a certificate the system does not trust, enter the SHA-256 fingerprint from a trusted source. Use 64 he...</summary>
+    public static string TemplateTlsKey => Get(nameof(TemplateTlsKey));
+
+    /// <summary>New revision from a file…</summary>
+    public static string TemplateNewRevision => Get(nameof(TemplateNewRevision));
+
+    /// <summary>1 of 4 · Check the original template</summary>
+    public static string TemplateRevisionSource => Get(nameof(TemplateRevisionSource));
+
+    /// <summary>Start with your latest signed file. If the inputs stay compatible, the ID stays the same and the revision n...</summary>
+    public static string TemplateRevisionHelp => Get(nameof(TemplateRevisionHelp));
+
+    /// <summary>Keep the same input names, types and database engines to update installed tasks. A different set of inputs ...</summary>
+    public static string TemplateRevisionSlots => Get(nameof(TemplateRevisionSlots));
+
+    /// <summary>Previously signed rules</summary>
+    public static string TemplateRevisionOld => Get(nameof(TemplateRevisionOld));
+
+    /// <summary>New rules to sign</summary>
+    public static string TemplateRevisionNew => Get(nameof(TemplateRevisionNew));
+
+    /// <summary>Open the original signing key with this fingerprint</summary>
+    public static string TemplateRevisionKey => Get(nameof(TemplateRevisionKey));
+
+    /// <summary>This key does not match the template publisher. Open the key that signed the original file.</summary>
+    public static string TemplateWrongPublisher => Get(nameof(TemplateWrongPublisher));
+
+    /// <summary>This template has reached its last possible revision. Create a new template with a different ID.</summary>
+    public static string TemplateRevisionLimit => Get(nameof(TemplateRevisionLimit));
+
+    /// <summary>The template ID, revision or minimum client version changed unexpectedly. Reopen the original file and revi...</summary>
+    public static string TemplateRevisionError => Get(nameof(TemplateRevisionError));
+
+    /// <summary>This revision is already installed</summary>
+    public static string TemplateInstalled => Get(nameof(TemplateInstalled));
+
+    /// <summary>No verified installation history</summary>
+    public static string TemplateLegacy => Get(nameof(TemplateLegacy));
+
+    /// <summary>The inputs or local settings are incompatible</summary>
+    public static string TemplateIncompatible => Get(nameof(TemplateIncompatible));
+
+    /// <summary>The existing task was left unchanged. Check the original template and the task’s input types. A new task ne...</summary>
+    public static string TemplateChangeStopped => Get(nameof(TemplateChangeStopped));
+
+    /// <summary>Review a new revision</summary>
+    public static string TemplateUpdate => Get(nameof(TemplateUpdate));
+
+    /// <summary>This revision is installed. Review a rollback</summary>
+    public static string TemplateRollback => Get(nameof(TemplateRollback));
+
+    /// <summary>Revision {0} → {1} · Highest accepted revision {2}</summary>
+    public static string TemplateChangeRevisions => Get(nameof(TemplateChangeRevisions));
+
+    /// <summary>Only the previous saved rules can be restored. This affects future backups. Existing copies stay intact. Af...</summary>
+    public static string TemplateRollbackHelp => Get(nameof(TemplateRollbackHelp));
+
+    /// <summary>The task keeps its local name, paths, accounts, destinations and schedule. Review any change in scope befor...</summary>
+    public static string TemplateUpdateHelp => Get(nameof(TemplateUpdateHelp));
+
+    /// <summary>The task was edited here after installation. Review the current bindings and the fields below.</summary>
+    public static string TemplateEdited => Get(nameof(TemplateEdited));
+
+    /// <summary>Previous rules</summary>
+    public static string TemplateChangeOriginal => Get(nameof(TemplateChangeOriginal));
+
+    /// <summary>Current local rules</summary>
+    public static string TemplateChangeCurrent => Get(nameof(TemplateChangeCurrent));
+
+    /// <summary>Proposed rules</summary>
+    public static string TemplateChangeProposed => Get(nameof(TemplateChangeProposed));
+
+    /// <summary>Selection rules have not changed.</summary>
+    public static string TemplateChangeUnchanged => Get(nameof(TemplateChangeUnchanged));
+
+    /// <summary>The proposed change leaves this field alone. Your local value will be preserved.</summary>
+    public static string TemplateChangeKeep => Get(nameof(TemplateChangeKeep));
+
+    /// <summary>Include subfolders for {0}</summary>
+    public static string TemplateChangeRecursive => Get(nameof(TemplateChangeRecursive));
+
+    /// <summary>Both the local and proposed values changed. Choose which to keep.</summary>
+    public static string TemplateChangeConflict => Get(nameof(TemplateChangeConflict));
+
+    /// <summary>For all conflicting fields</summary>
+    public static string TemplateConflict => Get(nameof(TemplateConflict));
+
+    /// <summary>Choose how to resolve conflicts</summary>
+    public static string TemplateConflictDecide => Get(nameof(TemplateConflictDecide));
+
+    /// <summary>Keep local values</summary>
+    public static string TemplateConflictLocal => Get(nameof(TemplateConflictLocal));
+
+    /// <summary>Use proposed values</summary>
+    public static string TemplateConflictIncoming => Get(nameof(TemplateConflictIncoming));
+
+    /// <summary>I reviewed the rule changes and approve the resulting scope, including any additional files</summary>
+    public static string TemplateChangeConsent => Get(nameof(TemplateChangeConsent));
+
+    /// <summary>Review the plan for reverting the rules</summary>
+    public static string TemplateRollbackPlan => Get(nameof(TemplateRollbackPlan));
+
+    /// <summary>Review the update plan</summary>
+    public static string TemplateUpdatePlan => Get(nameof(TemplateUpdatePlan));
+
+    /// <summary>I approve another check and changes to this task. It will be disabled until I enable it.</summary>
+    public static string TemplateSaveChangeConsent => Get(nameof(TemplateSaveChangeConsent));
+
+    /// <summary>Rules saved. The task is disabled. Check it before enabling it.</summary>
+    public static string TemplateChangeSaved => Get(nameof(TemplateChangeSaved));
+
+    /// <summary>Resulting selection rules</summary>
+    public static string TemplateChangeResult => Get(nameof(TemplateChangeResult));
+
+    /// <summary>The inputs changed. Existing tasks cannot accept this revision. Restore the original input names, types and...</summary>
+    public static string TemplateRevisionStructure => Get(nameof(TemplateRevisionStructure));
+
+    /// <summary>Create a separate template with a new ID from these rules</summary>
+    public static string TemplateRevisionFork => Get(nameof(TemplateRevisionFork));
+
+    /// <summary>This task is enabled now. Saving the reviewed plan will disable it.</summary>
+    public static string TemplateChangeDisables => Get(nameof(TemplateChangeDisables));
+
+    /// <summary>I approve another check and a return to the rules of revision {0}, with the local choices shown here. The t...</summary>
+    public static string TemplateRollbackConsent => Get(nameof(TemplateRollbackConsent));
+
+    /// <summary>Revert rules and disable task</summary>
+    public static string TemplateRollbackApply => Get(nameof(TemplateRollbackApply));
+
+    /// <summary>This plan is valid for 10 minutes. The service will check the selection again before saving. Existing backu...</summary>
+    public static string TemplateChangeDeadline => Get(nameof(TemplateChangeDeadline));
+
+    /// <summary>CUSTOS recovery receipt</summary>
+    public static string RecoveryReceipt => Get(nameof(RecoveryReceipt));
+
+    /// <summary>Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A rece...</summary>
+    public static string RecoveryHelp => Get(nameof(RecoveryHelp));
+
+    /// <summary>Trial restore with the service receipt</summary>
+    public static string RecoveryTrial => Get(nameof(RecoveryTrial));
+
+    /// <summary>I trust the receipt from the service history and have reviewed the instructions and warnings.</summary>
+    public static string RecoveryTrialConsent => Get(nameof(RecoveryTrialConsent));
+
+    /// <summary>Export receipt for this restore point…</summary>
+    public static string RecoveryExport => Get(nameof(RecoveryExport));
+
+    /// <summary>Receipt saved. Keep it separate from the backup and protect it from changes.</summary>
+    public static string RecoveryExported => Get(nameof(RecoveryExported));
+
+    /// <summary>Open a trusted receipt…</summary>
+    public static string RecoveryOpen => Get(nameof(RecoveryOpen));
+
+    /// <summary>Receipt for {0} · sets in chain {1} · last manifest SHA-256 {2}</summary>
+    public static string RecoveryLoaded => Get(nameof(RecoveryLoaded));
+
+    /// <summary>Select the restore point and open its receipt again. Protected restore stays locked until you review the in...</summary>
+    public static string RecoveryReopen => Get(nameof(RecoveryReopen));
+
+    /// <summary>Remove receipt and return to ordinary restore</summary>
+    public static string RecoveryRemove => Get(nameof(RecoveryRemove));
+
+    /// <summary>Recovery instructions</summary>
+    public static string RecoveryPlan => Get(nameof(RecoveryPlan));
+
+    /// <summary>Preview instructions without writing files</summary>
+    public static string RecoveryPreview => Get(nameof(RecoveryPreview));
+
+    /// <summary>Choose an existing empty local folder without links. On Linux it must be owned by root with mode 0700 and a...</summary>
+    public static string RecoveryLimits => Get(nameof(RecoveryLimits));
+
+    /// <summary>Save instructions as text…</summary>
+    public static string RecoverySave => Get(nameof(RecoverySave));
+
+    /// <summary>Instructions saved. Keep local paths and database names private.</summary>
+    public static string RecoverySaved => Get(nameof(RecoverySaved));
+
+    /// <summary>Save the file elsewhere to keep the restore folder empty.</summary>
+    public static string RecoveryKeepEmpty => Get(nameof(RecoveryKeepEmpty));
+
+    /// <summary>I trust the source of this separate receipt and have reviewed the instructions and warnings.</summary>
+    public static string RecoveryConsent => Get(nameof(RecoveryConsent));
+
+    /// <summary>Restore with receipt</summary>
+    public static string RecoveryStart => Get(nameof(RecoveryStart));
+
+    /// <summary>Reconnect as a local administrator and reopen Restore. If you already requested a restore, check its status...</summary>
+    public static string RecoveryAccess => Get(nameof(RecoveryAccess));
+
+    /// <summary>Choose a new local file in an accessible folder without links. Use .custos-receipt for receipts and .txt fo...</summary>
+    public static string RecoveryFileError => Get(nameof(RecoveryFileError));
+
+    /// <summary>The service returned invalid or oversized instructions. Do not start recovery. Request a new preview.</summary>
+    public static string RecoveryInvalidPlan => Get(nameof(RecoveryInvalidPlan));
+
+    /// <summary>The selection and receipt exceed the service request size limit. Check the paths and the receipt.</summary>
+    public static string RecoveryTooLarge => Get(nameof(RecoveryTooLarge));
+
+    /// <summary>The operation failed. Check the restore point and local file permissions.</summary>
+    public static string RecoveryFailed => Get(nameof(RecoveryFailed));
+
+    /// <summary>The service did not confirm the start. Check the restore status and destination folder before retrying.</summary>
+    public static string RecoveryUnknownStart => Get(nameof(RecoveryUnknownStart));
 }

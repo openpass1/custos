@@ -105,6 +105,81 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
     }
 
+    public async Task AuthorTemplateAsync()
+    {
+        var hello = Monitor.Status.Hello;
+        bool Admin() => vm.CanAuthorTemplate && ReferenceEquals(hello, Monitor.Status.Hello);
+        if (Admin() && await Monitor.EnsureUnlockedAsync() && Admin() && Monitor.Snapshot is { } snapshot)
+        {
+            // Only the program unlock uses the service. Signing and key management stay in this process.
+            using var access = new CancellationTokenSource();
+            var wizard = new TemplateAuthorDialog(snapshot.Tasks, vm.SelectedDefinition?.Id, Admin,
+                unlock: Monitor.EnsureUnlockedAsync, accessToken: access.Token);
+            void CheckSession(object? sender, EventArgs e)
+            {
+                if (!access.IsCancellationRequested && !Admin())
+                {
+                    access.Cancel();
+                    wizard.RevokeAccess();
+                }
+            }
+            Monitor.StatusChanged += CheckSession;
+            Monitor.SnapshotChanged += CheckSession;
+            try
+            {
+                await wizard.ShowAsync(window, Monitor);
+            }
+            finally
+            {
+                Monitor.StatusChanged -= CheckSession;
+                Monitor.SnapshotChanged -= CheckSession;
+            }
+        }
+    }
+
+    public async Task OpenTemplateAsync()
+    {
+        if (!vm.CanOpenTemplate)
+        {
+            return;
+        }
+        var hello = vm.CanExportTasks && Monitor.Snapshot is not null ? Monitor.Status.Hello : null;
+        bool Admin() => hello is not null && vm.CanExportTasks && Monitor.Snapshot is not null
+            && ReferenceEquals(hello, Monitor.Status.Hello);
+        var wizard = new TemplateRecipientDialog(Monitor, Admin, Monitor.EnsureUnlockedAsync,
+            request => Monitor.RequestAsync(PipeProtocol.Methods.TemplatePreview, request,
+                IpcJsonContext.Default.TemplatePreviewRequest, IpcJsonContext.Default.TemplatePreviewResult,
+                TimeSpan.FromMinutes(6), retryAfterUnlock: false),
+            request => Monitor.RequestAsync(PipeProtocol.Methods.TemplateApply, request,
+                IpcJsonContext.Default.TemplateApplyRequest, IpcJsonContext.Default.TaskSaveResult,
+                TimeSpan.FromMinutes(6), retryAfterUnlock: false),
+            status: request => Monitor.RequestAsync(PipeProtocol.Methods.TemplateStatus, request,
+                IpcJsonContext.Default.TemplateStatusRequest, IpcJsonContext.Default.TemplateStatusResult,
+                TimeSpan.FromSeconds(30), retryAfterUnlock: false));
+        void CheckSession(object? sender, EventArgs e)
+        {
+            if (hello is not null && !Admin())
+            {
+                wizard.RevokeAccess();
+            }
+        }
+        Monitor.StatusChanged += CheckSession;
+        Monitor.SnapshotChanged += CheckSession;
+        try
+        {
+            if (await wizard.ShowAsync(window, Monitor) && wizard.SavedId is { } id)
+            {
+                vm.SelectWhenShown(id);
+                vm.Snack(wizard.ChangedTask ? DesktopStrings.TemplateChangeSaved : DesktopStrings.TemplateCreated);
+            }
+        }
+        finally
+        {
+            Monitor.StatusChanged -= CheckSession;
+            Monitor.SnapshotChanged -= CheckSession;
+        }
+    }
+
     public async Task CreateApplicationAsync()
     {
         if (vm.CanPlanApplication && await Monitor.EnsureUnlockedAsync())
@@ -509,58 +584,18 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        ExportSecrets? secrets = null;
-        while (file.Secrets is not null && secrets is null)
-        {
-            string? password = await Dialogs.AskText(window, Strings.ExportPasswordTitle, Strings.ExportPasswordAsk, secret: true, note: Strings.ExportPasswordSkipNote);
-            if (password is null)
-            {
-                break;
-            }
-
-            try
-            {
-                secrets = TaskExport.Open(file, password);
-            }
-            catch (ExportException ex)
-            {
-                await Dialogs.Show(window, ex.Message);
-            }
-        }
-
-        var plan = new TaskImport(file, secrets, snapshot.Tasks, snapshot.Credentials);
-        if (plan.Items.Count == 0)
-        {
-            await Dialogs.Show(window, Strings.Format(Strings.ImportFileFound, 0));
-            return;
-        }
-
-        string names = string.Join("\n", plan.Items.Select(i => "• " + i.Task.Name + (i.Here is not null ? " — " + Strings.ImportHereReplaced : string.Empty)));
-        if (!await Dialogs.Ask(window, Strings.Format(Strings.ImportFileFound, plan.Items.Count) + "\n\n" + names, Strings.ImportButton))
+        if (await TaskTransferDialog.ImportAsync(window, snapshot, file, allowAccounts: true) is not { } build)
         {
             return;
         }
 
-        // The passwords the file does not have: asked one by one; an empty one leaves the task switched off.
-        var typed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var account in plan.AccountsToAsk(plan.Items))
-        {
-            string? secret = await Dialogs.AskText(window, Strings.AccountPassword.TrimEnd(':'),
-                account.Credential.DisplayName + " — " + Strings.Format(Strings.ImportAccountTasks, string.Join(", ", account.TaskNames)), secret: true);
-            if (!string.IsNullOrEmpty(secret))
-            {
-                typed[account.Credential.Id] = secret;
-            }
-        }
-
-        var build = plan.Build(plan.Items, typed, new Dictionary<string, string>());
         var unsupportedPaths = new List<string>();
         if (Core.CustosEdition.IsLinux)
         {
             foreach (var task in build.Request.Tasks)
             {
                 LinuxEditorPaths.NormalizeShares(task);
-                if (task.Enabled && LinuxEditorPaths.HasUnsupportedPath(task))
+                if (LinuxEditorPaths.HasUnsupportedPath(task))
                 {
                     task.Enabled = false;
                     unsupportedPaths.Add(task.Name);
@@ -569,11 +604,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
 
         await Monitor.RequestAsync(PipeProtocol.Methods.TasksImport, build.Request, IpcJsonContext.Default.TasksImportRequest, IpcJsonContext.Default.OkResult);
-        string text = Strings.Format(Strings.ImportFileDone, build.Request.Tasks.Count);
-        if (build.SwitchedOff.Count > 0)
-        {
-            text += "\n\n" + Strings.Format(Strings.ImportFileSwitchedOff, string.Join(", ", build.SwitchedOff));
-        }
+        string text = TransferReview.Completed(build);
 
         if (unsupportedPaths.Count > 0)
         {
@@ -597,29 +628,9 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        if (await SnapshotWorkspace.ExportAsync(window, snapshot) is not { } request)
+        if (await TaskTransferDialog.ExportAsync(window, snapshot) is not { } request)
         {
             return;
-        }
-        var protection = new DialogWindow(Strings.ExportTitle);
-        protection.Body.Children.Add(Ui.Note(Strings.ExportSecretsNote));
-        protection.AddButton(Strings.ButtonCancel, () => protection.Close(null));
-        protection.AddButton(DesktopStrings.ExportWithSecrets, () => protection.Close(true));
-        protection.AddButton(DesktopStrings.ExportWithoutSecrets, () => protection.Close(false), main: true);
-        bool? withSecrets = await protection.ShowDialog<bool?>(window);
-        if (withSecrets is null)
-        {
-            return;
-        }
-
-        string? password = null;
-        if (withSecrets.Value)
-        {
-            password = await Dialogs.NewPassword(window, Strings.ExportPasswordTitle, null, minLength: 8);
-            if (password is null)
-            {
-                return;
-            }
         }
 
         var file = await window.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
@@ -633,7 +644,6 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        request.Password = password;
         var result = await Monitor.RequestAsync(PipeProtocol.Methods.TasksExport, request, IpcJsonContext.Default.TasksExportRequest, IpcJsonContext.Default.TasksExportResult);
         try
         {
@@ -645,7 +655,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             return;
         }
 
-        string text = Strings.Format(password is null ? Strings.ExportDone : Strings.ExportDoneSecrets, result.Tasks, path);
+        string text = Strings.Format(request.Password is null ? Strings.ExportDone : Strings.ExportDoneSecrets, result.Tasks, path);
         if (result.Unreadable.Count > 0)
         {
             text += "\n\n" + Strings.Format(Strings.ExportUnreadable, string.Join(", ", result.Unreadable));
@@ -670,12 +680,50 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     /// <summary>«Восстановить»: administrators only, with the program password when one is set (section 6.11).</summary>
     public async Task RestoreAsync()
     {
-        if (!vm.CanRestore || (!vm.IsDemo && !await Monitor.EnsureUnlockedAsync()))
+        var taskId = vm.RestoreTaskId;
+        var hello = Monitor.Status.Hello;
+        bool Admin() => !vm.IsDemo && vm.CanRestore && hello is { IsAdmin: true }
+            && ReferenceEquals(hello, Monitor.Status.Hello);
+        if (!vm.CanRestore || (!vm.IsDemo && (!await Monitor.EnsureUnlockedAsync() || !Admin())))
         {
             return;
         }
 
-        await new RestoreDialog(Monitor, vm.SelectedTask?.TaskId).ShowAsync(window, Monitor);
+        if (vm.IsDemo || CustosEdition.IsLegacy || CustosEdition.IsMac)
+        {
+            await new RestoreDialog(Monitor, taskId).ShowAsync(window, Monitor);
+            return;
+        }
+
+        var recovery = new RecoveryActions(Admin, Monitor.EnsureUnlockedAsync,
+            request => Monitor.RequestAsync(PipeProtocol.Methods.RecoveryExport, request,
+                IpcJsonContext.Default.RecoveryExportRequest, IpcJsonContext.Default.RecoveryExportResult,
+                TimeSpan.FromMinutes(5), retryAfterUnlock: false),
+            request => Monitor.RequestAsync(PipeProtocol.Methods.RecoveryPreview, request,
+                IpcJsonContext.Default.RecoveryRequest, IpcJsonContext.Default.RecoveryPreviewResult,
+                TimeSpan.FromMinutes(5), retryAfterUnlock: false),
+            request => Monitor.RequestAsync(PipeProtocol.Methods.RecoveryStart, request,
+                IpcJsonContext.Default.RecoveryRequest, IpcJsonContext.Default.RestoreStartResult,
+                TimeSpan.FromMinutes(10), retryAfterUnlock: false));
+        var dialog = new RestoreDialog(Monitor, taskId, recovery);
+        void CheckSession(object? sender, EventArgs e)
+        {
+            if (!Admin())
+            {
+                dialog.RevokeAccess();
+            }
+        }
+        Monitor.StatusChanged += CheckSession;
+        Monitor.SnapshotChanged += CheckSession;
+        try
+        {
+            await dialog.ShowAsync(window, Monitor);
+        }
+        finally
+        {
+            Monitor.StatusChanged -= CheckSession;
+            Monitor.SnapshotChanged -= CheckSession;
+        }
     }
 
     /// <summary>«Обновить»: the service downloads the version from GitHub, checks it and installs it.</summary>

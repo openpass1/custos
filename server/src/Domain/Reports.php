@@ -17,6 +17,29 @@ final class Reports
     public const PHASES = ['pre_events', 'vss', 'scan', 'copy', 'verify', 'retention', 'post_events'];
     public const FINAL_STATUSES = ['success', 'warning', 'error', 'aborted'];
     public const MAX_LOG_TAIL = 1024 * 1024;
+    /**
+     * A.5 records start, finish and receipt to the second. When none of those distinguishes
+     * two runs, keep the worse outcome visible. A UUID only breaks ties between equal outcomes.
+     * Use the same order for incidents, the task cache and the operator's run history.
+     */
+    public const LATEST_SQL = 'r.started_at DESC, ' . self::TIE_SQL;
+    // Only a summary pruned before migration 029 may lack a finish in this comparison.
+    // An equal start does not prove a newly received report supersedes that summary.
+    public const SUMMARY_SQL = 'r.started_at DESC, (r.finished_at IS NULL) DESC, ' . self::TIE_SQL;
+    private const TIE_SQL = "r.finished_at DESC, r.received_at DESC,
+        CASE r.status WHEN 'error' THEN 3 WHEN 'warning' THEN 2 WHEN 'aborted' THEN 1 ELSE 0 END DESC, r.id DESC";
+
+    /**
+     * Existing A.5 rows can have an error without the optional ok flag. Match SetCatalog: null and "" mean
+     * no error. Use JSON_TABLE for ordinality only, avoiding scalar JSON null conversion before MySQL 8.0.21.
+     */
+    public const DUMP_FAILED_SQL = <<<'SQL'
+        (r.db_dumps IS NOT NULL AND (JSON_CONTAINS(r.db_dumps, '{"ok":false}') OR EXISTS (
+            SELECT 1 FROM JSON_TABLE(COALESCE(r.db_dumps, '[]'), '$[*]' COLUMNS (idx FOR ORDINALITY)) dmp
+            WHERE JSON_TYPE(JSON_EXTRACT(r.db_dumps, CONCAT('$[', dmp.idx - 1, '].error'))) = 'STRING'
+                AND OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(r.db_dumps, CONCAT('$[', dmp.idx - 1, '].error')))) > 0
+        )))
+        SQL;
 
     public function __construct(private readonly Db $db, private readonly Tasks $tasks, private readonly Monitor $monitor)
     {
@@ -130,7 +153,7 @@ final class Reports
 
         $this->db->transaction(function () use ($agentId, $runId, $taskId, $finishedAt, $fields, $destinations, $log) {
             $existing = $this->ownRun($agentId, $runId, $taskId);
-            if ($existing !== null && $existing['finished_at'] !== null) {
+            if ($existing !== null && $existing['finished']) {
                 return;
             }
             if ($existing === null) {
@@ -163,6 +186,10 @@ final class Reports
             $this->db->exec('DELETE FROM run_progress WHERE agent_id = ? AND run_id = ?', [$agentId, $runId]);
             $this->monitor->runFinished($runId, time());
             $this->tasks->refreshRunCache($agentId, $taskId);
+            $failedDestinations = array_diff(array_column($destinations, 0), ['success']);
+            if ($destinations !== [] && ($fields['db_dumps'] !== null || $failedDestinations !== [])) {
+                InventoryFailures::fromRuns($this->db, [$runId]);
+            }
         });
     }
 
@@ -202,6 +229,7 @@ final class Reports
                     $s->int('bytes', true),
                     $s->time('verified_at', true),
                     $s->bool('verify_ok', true),
+                    $s->bool('incomplete', true),
                 ];
             }
             $destinations[] = [
@@ -251,6 +279,27 @@ final class Reports
                     continue;
                 }
                 $location = $dest !== null ? StorageLocation::inventoryKey($dest) : null;
+                // A newer manifest claim can replace an A.8 omission, but cannot retract an A.5 failure.
+                // Read the current rows under lock, including evidence saved concurrently by cleanup.
+                $incomplete = $failed = [];
+                if ($location !== null && $d['sets'] !== []) {
+                    foreach ($this->db->all(
+                        'SELECT name, set_type, set_time, bytes, incomplete, report_failed FROM storage_sets
+                         WHERE agent_id = ? AND task_id = ? AND destination_id = ? AND location_key = ? FOR UPDATE',
+                        [$agentId, $taskId, $d['destination_id'], $location]
+                    ) as $old) {
+                        if ((!$old['incomplete'] && !$old['report_failed']) || !isset($old['set_time'], $old['set_type'], $old['bytes'])) {
+                            continue;
+                        }
+                        $key = serialize([$old['name'], $old['set_type'], $old['set_time'], (int) $old['bytes']]);
+                        if ($old['incomplete']) {
+                            $incomplete[$key] = true;
+                        }
+                        if ($old['report_failed']) {
+                            $failed[$key] = true;
+                        }
+                    }
+                }
                 $this->db->exec(
                     'INSERT INTO storage_space (agent_id, task_id, destination_id, kind, path, total_bytes, free_bytes, recorded_at, location_key)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -261,26 +310,39 @@ final class Reports
                     [$agentId, $d['task_id'], $d['destination_id']]
                 );
                 foreach ($d['sets'] as $set) {
+                    $key = serialize([$set[0], $set[1], $set[2], $set[3]]);
+                    $set[6] ??= $incomplete[$key] ?? null;
                     $this->db->exec(
-                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, updated_at, location_key)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                        'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, incomplete, updated_at, location_key, report_failed)
+                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         [$agentId, $d['task_id'], $d['destination_id'], $set[0], $set[1], $set[2], $set[3], $set[4],
-                         $set[5] === null ? null : (int) $set[5], $now, $location]
+                         $set[5] === null ? null : (int) $set[5], $set[6] === null ? null : (int) $set[6], $now, $location,
+                         isset($failed[$key]) ? 1 : null]
                     );
                 }
+                if ($location !== null && $d['sets'] !== []) {
+                    InventoryFailures::fromInventory($this->db, $agentId, $taskId, $d['destination_id']);
+                }
             }
-        });
+        }, retryDeadlock: true);
         if ($snapshots !== null) {
             (new Snapshots($this->db))->store($agentId, $snapshots, Time::unix($now));
         }
     }
 
-    /** Returns the run if it exists and belongs to this agent and task, null if it does not exist. */
+    /** A retained summary also acknowledges retries after the full history row has expired. */
     private function ownRun(string $agentId, string $runId, string $taskId): ?array
     {
-        $run = $this->db->one('SELECT agent_id, task_id, started_at, finished_at FROM runs WHERE id = ? FOR UPDATE', [$runId]);
+        // A.5 may arrive before the first task snapshot. Lock the agent first, like A.6, so that
+        // concurrent finishes of distinct runs see each other's committed task and incident updates.
+        $this->db->value('SELECT id FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
+        $run = $this->db->one('SELECT agent_id, task_id, started_at, finished_at IS NOT NULL AS finished FROM runs WHERE id = ? FOR UPDATE', [$runId]);
         if ($run !== null && ($run['agent_id'] !== $agentId || $run['task_id'] !== $taskId)) {
             throw new InvalidInput("run $runId belongs to another agent or task");
+        }
+        if (($run === null || !$run['finished']) && $this->db->value('SELECT 1 FROM tasks WHERE agent_id = ? AND id = ?
+            AND ? IN (last_run_id, last_result_run_id, last_success_run_id)', [$agentId, $taskId, $runId])) {
+            return ['finished' => true];
         }
         return $run;
     }

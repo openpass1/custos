@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\MachineCopies;
 use Custos\Domain\Packages;
+use Custos\Domain\Reports;
 use Custos\Domain\ServiceSettings;
 use Custos\Domain\Snapshots;
 use Custos\Domain\TaskEdits;
@@ -78,6 +80,17 @@ final class AgentsController extends Controller
         }
         $db = $this->app->db();
         $replaces = $agent['reregistration_of'] === null ? null : $this->app->agents()->find($agent['reregistration_of']);
+        $state = $this->liveVars($agent['id']);
+        $storages = $this->app->storage()->forAgent($agent['id']);
+        $runs = $db->all(
+            'SELECT r.*, t.name AS task_name FROM runs r
+             LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
+             WHERE r.agent_id = ? ORDER BY ' . Reports::LATEST_SQL . ' LIMIT 10',
+            [$agent['id']]
+        );
+        foreach ($runs as $i => $run) {
+            $runs[$i]['display_status'] = $this->app->monitor()->runStatus($run, $agent, $state['board']->now);
+        }
         return $this->render('agents/show', [
             'section' => 'agents',
             'agent' => $agent,
@@ -86,21 +99,17 @@ final class AgentsController extends Controller
             'workspace' => (new Workspace($db))->access($agent, (int) $this->user()['id']),
             'securePanel' => \Custos\Http\Web\Session::secureCookie($this->request, $this->app->config->url()),
             'groups' => $this->app->groups()->all(),
-            'state' => $this->liveVars($agent['id']),
+            'state' => $state,
             'credentials' => json_decode((string) $agent['credentials'], true) ?: [],
-            'runs' => $db->all(
-                'SELECT r.*, t.name AS task_name FROM runs r
-                 LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
-                 WHERE r.agent_id = ? ORDER BY r.started_at DESC LIMIT 10',
-                [$agent['id']]
-            ),
+            'runs' => $runs,
             'live' => self::REFRESH_S,
             'commands' => $this->app->commands()->forAgent($agent['id']),
             'currentVersion' => $this->app->packages()->currentFor($agent),
             // Only the standard edition takes 7-Zip from the site (Windows 7 and 8.1, macOS: nothing to offer).
             'latestSevenZip' => Packages::fits('7zip', $agent) ? $this->app->packages()->latestSevenZip() : null,
             'settings' => json_decode((string) $agent['settings'], true) ?: [],
-            'storages' => $this->app->storage()->forAgent($agent['id']),
+            'storages' => $storages,
+            'copies' => MachineCopies::forAgent($db, $agent['id'], $state['tasks'], $storages),
             'snapshots' => Snapshots::of($agent),
             'snapshotsAt' => $agent['snapshots_at'] ?? null,
             'taskNames' => array_column($db->all('SELECT id, name FROM tasks WHERE agent_id = ? AND deleted = 0', [$agent['id']]), 'name', 'id'),
