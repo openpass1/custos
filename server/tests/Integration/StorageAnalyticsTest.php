@@ -242,6 +242,67 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame(1, $coverage()['bad'], 'a chain failure also matters when periodic checks are off');
     }
 
+    public function testLegacyInventoryPreservesKnownIncompletenessOnlyForTheSameSet(): void
+    {
+        $dest = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//nas/archive'];
+        $task = $this->task('PC', 'UTC', '01:00', [$dest]);
+        $key = implode('/', $task);
+        $this->recordRun($task, [$dest], $this->now - 300, 20);
+        $this->app->tasks()->refreshRunCache(...$task);
+        $set = ['name' => 'copy', 'type' => 'full', 'time' => gmdate('c', $this->now - 300), 'bytes' => 12000,
+            'verified_at' => gmdate('c', $this->now), 'verify_ok' => true];
+        $send = function (array $changes, array $fields = []) use ($task, $dest, $set): void {
+            $this->app->reports()->inventory($task[0], new Input(['destinations' => [$fields + [
+                'task_id' => $task[1], 'destination_id' => $dest['id'], 'kind' => $dest['kind'], 'path' => $dest['path'],
+                'sets' => [$changes + $set],
+            ]]]));
+        };
+        $coverage = fn() => (new StorageAnalytics($this->db, $this->now))->protection()[$key][0];
+        $assertWarning = function (bool $warning) use ($key): void {
+            $row = $this->app->board(now: $this->now)->tasks[$key];
+            $board = $this->app->board(now: $this->now, forPanel: false);
+            $zabbix = ((array) $this->app->integrations()->status($board)['tasks'])[$key];
+            $this->assertSame($warning ? ['warning', 1] : ['ok', null], [$row['status'], $row['copy_issues'] ?? null]);
+            $this->assertSame($warning ? ['warning', 2, 1] : ['ok', 0, null],
+                [$zabbix['status'], $zabbix['status_code'], $zabbix['copy_issues']]);
+        };
+
+        $revision = ['task_revision' => 1];
+        $send(['incomplete' => true, 'verify_ok' => null, 'verified_at' => null], $revision);
+        $assertWarning(true);
+        foreach ([[], ['incomplete' => null]] as $legacy) {
+            $send($legacy);
+            $assertWarning(true);
+            $this->assertSame(1, (int) $this->app->storage()->forAgent($task[0])[0]['sets'][0]['verify_ok']);
+            $this->assertNull($coverage()['verified_copy'], 'a byte check cannot certify the incomplete set');
+        }
+        $send(['incomplete' => false], $revision);
+        $assertWarning(false);
+        $this->assertSame(Time::db($this->now - 300), $coverage()['verified_copy']);
+        $this->assertFalse($coverage()['unknown_composition']);
+        $send([]);
+        $this->assertTrue($coverage()['unknown_composition'], 'a legacy inventory cannot attest completeness');
+
+        foreach (['name' => 'Copy', 'type' => 'incremental', 'time' => gmdate('c', $this->now - 299), 'bytes' => 12001] as $field => $value) {
+            $send(['incomplete' => true], $revision);
+            $send([$field => $value]);
+            $this->assertTrue($coverage()['unknown_composition'], $field);
+            $assertWarning(false);
+        }
+        // Two unknown sizes cannot establish that the same set was observed twice.
+        $send(['incomplete' => true, 'bytes' => null], $revision);
+        $send(['bytes' => null]);
+        $this->assertTrue($coverage()['unknown_composition']);
+        $assertWarning(false);
+        // The destination ID can survive a move to a different folder.
+        $send(['incomplete' => true], $revision);
+        $this->db->exec("UPDATE tasks SET revision=2, data=JSON_SET(data,'$.destinations[0].path',?) WHERE agent_id=? AND id=?",
+            ['//nas/moved', ...$task]);
+        $send([], ['path' => '//nas/moved']);
+        $this->assertTrue($coverage()['unknown_composition']);
+        $assertWarning(false);
+    }
+
     public function testIncompleteSetOnlyContradictsAWriteAtTheSameOrUnknownLocation(): void
     {
         $dest = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//new/share'];
