@@ -32,6 +32,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 - Reject a Control Panel template when the selected cloud account name has changed since review.
 - Detect file changes that preserve both size and modification time when selecting local and network files.
 - Stop publication of separate backup sets when files change during a combined database and file backup.
+- Linux and macOS: Show the selected SMB share in the task preview even after the temporary mount is closed.
 - Keep local changes when a Control Panel template arrives with an outdated task revision.
 - Reject outdated Control Panel commands after a task is replaced by an import or a newer template.
 - macOS: Keep the installed agent when a package cannot safely reuse protected configuration files.

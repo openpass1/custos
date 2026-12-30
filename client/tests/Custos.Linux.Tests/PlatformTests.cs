@@ -1,7 +1,9 @@
 using System.Text;
 using Custos.Core;
 using Custos.Core.Backup;
+using Custos.Core.Model;
 using Custos.Core.Updates;
+using Custos.Service.Agent;
 using Custos.Service.Ipc;
 using Custos.Service.Platform;
 
@@ -220,6 +222,20 @@ public sealed class PlatformTests
         Assert.True(SmbSession.TryParse("//nas/backup", out server, out share, out rest));
         Assert.Equal(("nas", "backup", string.Empty), (server, share, rest));
         Assert.False(SmbSession.TryParse("/srv/backup", out _, out _, out _));
+    }
+
+    [Fact]
+    public void The_destination_preview_keeps_the_SMB_share_and_resolves_the_USB_folder()
+    {
+        var share = new TaskDestination { Kind = DestinationKinds.Unc, Path = @"\\nas\backup\pc1" };
+        var usb = new TaskDestination { Kind = DestinationKinds.Usb, Path = "pc1", UsbLabel = "Backup" };
+
+        Assert.Equal(share.Path, AgentService.PreviewDestinationLabel(share, "/run/custos/shares/temporary/pc1"));
+        Assert.Equal(@"\\nas\backup\pc1\copy.partial\index.json",
+            AgentService.PreviewChildPath(AgentService.PreviewChildPath(share.Path, "copy.partial"), "index.json"));
+        Assert.Equal("//nas/backup/pc1/copy.zip", AgentService.PreviewChildPath("//nas/backup/pc1/", "copy.zip"));
+        Assert.Equal("/media/Backup/pc1", AgentService.PreviewDestinationLabel(usb, "/media/Backup/pc1"));
+        Assert.Equal("/media/Backup/pc1/copy.zip", AgentService.PreviewChildPath("/media/Backup/pc1", "copy.zip"));
     }
 
     [Fact]
