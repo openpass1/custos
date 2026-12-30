@@ -345,6 +345,9 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>Restoring writes anywhere on the computer: administrators only (section 4).</summary>
     public bool CanRestore => ShowsRestore && (_demo || (_monitor.IsConnected && _monitor.Status.Hello?.IsAdmin == true));
 
+    // Immediately after a wizard saves a task the snapshot can still highlight the previous one.
+    public string? RestoreTaskId => _selectWhenShown ?? SelectedTask?.TaskId;
+
     /// <summary>The task of <see cref="SelectedTask"/> as the service has it now.</summary>
     public TaskDefinition? SelectedDefinition =>
         _selected is null ? null : _monitor.Snapshot?.Tasks.FirstOrDefault(t => Describe.SameId(t.Id, _selected.TaskId));
@@ -446,6 +449,12 @@ internal sealed class MainViewModel : Observable, IDisposable
     /// <summary>The rows selected in the list (Ctrl, Shift, Ctrl+A); the first one is <see cref="SelectedTask"/>.</summary>
     public void Select(IReadOnlyList<TaskRow> rows)
     {
+        // An explicit choice supersedes the wizard's pending selection. A list refresh can clear
+        // the rows temporarily, so keep waiting if there is no selection yet.
+        if (rows.Count > 0)
+        {
+            _selectWhenShown = null;
+        }
         bool wasSingle = _selection.Count == 1;
         _selection = rows;
         if (rows.Count == 0)

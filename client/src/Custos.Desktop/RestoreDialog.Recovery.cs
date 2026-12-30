@@ -22,6 +22,7 @@ internal sealed record RecoveryActions(
 internal sealed partial class RestoreDialog
 {
     private readonly RecoveryActions? _recovery;
+    private readonly ButtonItem _trial;
     private readonly ButtonItem _export;
     private readonly ButtonItem _open;
     private readonly ButtonItem _remove;
@@ -70,7 +71,7 @@ internal sealed partial class RestoreDialog
 
         bool supported = set is not null && CanCheck(set);
         _receiptHelp.IsVisible = supported && _receipt is null;
-        _export.IsVisible = set is not null && ExportRequest(set) is not null;
+        _trial.IsVisible = _export.IsVisible = set is not null && ExportRequest(set) is not null;
         _open.IsVisible = supported;
         _remove.IsVisible = _receiptInfo.IsVisible = _checked;
         if (_checked && _receipt is null)
@@ -78,8 +79,8 @@ internal sealed partial class RestoreDialog
             _receiptInfo.Show(DesktopStrings.RecoveryReopen, Tone.Caution);
         }
         _preview.IsVisible = set is not null && CanPreview(set);
-        _preview.IsEnabled = idle && (!_checked || (supported && _receipt is not null));
-        _export.IsEnabled = _open.IsEnabled = _remove.IsEnabled = _save.IsEnabled = _consent.IsEnabled = idle;
+        _preview.IsEnabled = idle && (!_checked || (supported && _receipt is not null && LocalPath(_target.Value)));
+        _trial.IsEnabled = _export.IsEnabled = _open.IsEnabled = _remove.IsEnabled = _save.IsEnabled = _consent.IsEnabled = idle;
         _plan.IsVisible = _save.IsVisible = _instructions is not null;
         _planWarning.IsVisible = _plan.IsVisible || _checked && _receipt is not null;
         if (!_plan.IsVisible && _planWarning.IsVisible)
@@ -315,7 +316,8 @@ internal sealed partial class RestoreDialog
         {
             return;
         }
-        string question = Strings.RestoreQuestion(set, request.Restore.TargetFolder, null, RestoreExisting.Skip)
+        string question = Strings.Format(DesktopStrings.RestoreCopyFrom, CopyLocation(set)) + Environment.NewLine + Environment.NewLine
+            + Strings.RestoreQuestion(set, request.Restore.TargetFolder, null, RestoreExisting.Skip)
             + Environment.NewLine + Environment.NewLine + DesktopStrings.RecoveryLimits;
         bool confirmed = actions.Confirm is { } ask ? await ask(question)
             : await Dialogs.Ask(this, question, DesktopStrings.RecoveryStart, defaultNo: true);

@@ -29,6 +29,22 @@ and check the result. [Connect to CUSTOS Control Panel](#monitoring-server) if y
    every file already existed. In that case repeat the test in a new empty folder. Open several restored files
    and compare them with the originals.
 
+### Trial restore with a service receipt
+
+In the standard Windows client or the Linux desktop client, open **Restore** → **Backups of the task**.
+Choose the task, date and destination, then **Trial restore with the service receipt**. The service
+looks up the receipt for that exact backup in its history. This step does not write any restored files.
+
+Choose an existing empty local folder outside the source and backup storage, with no links in its path.
+On Linux, root must own the folder with mode 0700 and other users must have no write access to its
+parent directories. Choose **Preview instructions without writing files**. Review the date, destination,
+path and warnings. Confirm that you trust the receipt, then choose **Restore with receipt** and confirm
+the start. Overwriting is disabled. Check the result and open several restored files.
+
+This option is for complete file sets with a known destination. It excludes mirrors, application sets
+and remote server backups. If history has expired, open a trusted receipt saved earlier for the same
+backup. Keep it separate from the backup data.
+
 ## Task settings and logs
 
 ### Hardware requirements
