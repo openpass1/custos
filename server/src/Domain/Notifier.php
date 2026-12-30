@@ -22,6 +22,8 @@ use Custos\Infra\Time;
 final class Notifier
 {
     public const CHANNELS = ['telegram', 'email'];
+    /** The proxy URL may contain both a username and a password. */
+    public const SECRETS = ['telegram_token', 'telegram_proxy', 'smtp_password'];
     /** Pauses between attempts, in seconds; after an hour a message is given up. */
     private const RETRY_S = [60, 120, 300, 600];
     private const GIVE_UP_S = 3600;
@@ -148,7 +150,14 @@ final class Notifier
     /** @return list<array> the latest messages for the settings page */
     public function latest(int $limit): array
     {
-        return $this->db->all('SELECT * FROM notifications ORDER BY id DESC LIMIT ?', [$limit]);
+        $rows = $this->db->all('SELECT * FROM notifications ORDER BY id DESC LIMIT ?', [$limit]);
+        // Older versions stored the whole transport error.
+        foreach ($rows as $i => $row) {
+            if ($row['last_error'] !== null) {
+                $rows[$i]['last_error'] = $this->deliveryError($row['channel'], $row['last_error']);
+            }
+        }
+        return $rows;
     }
 
     /**
@@ -265,8 +274,27 @@ final class Notifier
             }
             return null;
         } catch (\Throwable $e) {
-            return $e->getMessage();
+            return $this->deliveryError($channel, $e->getMessage());
         }
+    }
+
+    /** Never persist a remote reply, a proxy URL or PHPMailer's free-form diagnostics. */
+    private function deliveryError(string $channel, string $message): string
+    {
+        if ($message === $this->lang->get('notify.error.not_configured')) {
+            return $message;
+        }
+        if ($channel === 'telegram') {
+            if (preg_match('/^Telegram answered HTTP ([1-5][0-9]{2})\b/', $message, $match)) {
+                return 'Telegram answered HTTP ' . $match[1];
+            }
+            return str_starts_with($message, 'Telegram is not reachable') ? 'Telegram is not reachable' : 'Telegram delivery failed';
+        }
+        return match (true) {
+            str_starts_with($message, 'SMTP Error: Could not authenticate') => 'SMTP Error: Could not authenticate.',
+            str_starts_with($message, 'SMTP Error: Could not connect') => 'SMTP Error: Could not connect to SMTP host.',
+            default => 'SMTP delivery failed',
+        };
     }
 
     private function mark(array $problems, string $state, string $nowDb): void

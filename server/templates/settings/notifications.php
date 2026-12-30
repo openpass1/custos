@@ -4,10 +4,10 @@
  * @var list<array> $latest @var string $siteUrl
  */
 $error = fn(string $name) => isset($errors[$name]) ? '<div class="field-error">' . e($errors[$name]) . '</div>' : '';
-$secret = function (string $name) use ($secretSet): string {
+$secret = function (string $name, string $placeholder = '') use ($secretSet): string {
     $set = $secretSet[$name];
     $html = '<input type="password" name="' . e($name) . '" value="" autocomplete="new-password" placeholder="'
-        . e($set ? t('notifications.secret.keep') : '') . '">';
+        . e($set ? t('notifications.secret.keep') : $placeholder) . '">';
     if ($set) {
         $html .= '<span class="check"><input type="checkbox" name="clear_' . e($name) . '" value="1"> ' . e(t('notifications.secret.clear')) . '</span>';
     }
@@ -41,7 +41,7 @@ $secret = function (string $name) use ($secretSet): string {
         </label>
         <?= $error('telegram_chat_ids') ?>
         <label><?= e(t('notifications.telegram_proxy')) ?>
-            <input type="text" name="telegram_proxy" value="<?= e($values['telegram_proxy']) ?>" class="mono" placeholder="socks5h://192.0.2.1:1080">
+            <?= $secret('telegram_proxy', 'socks5h://192.0.2.1:1080') ?>
             <span class="note"><?= e(t('notifications.telegram_proxy.hint')) ?></span>
         </label>
         <?= $error('telegram_proxy') ?>

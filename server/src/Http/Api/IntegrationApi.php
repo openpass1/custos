@@ -36,7 +36,7 @@ final class IntegrationApi
         try {
             $response = $this->dispatch($request);
         } catch (\Throwable $e) {
-            Log::error("Integration {$request->method} {$request->uri}: $e");
+            Log::error('Integration: ' . Log::diagnostic($e));
             $response = Response::json(500, ['error' => 'internal']);
         }
         $response->headers += ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'no-store'];

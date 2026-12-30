@@ -39,9 +39,21 @@ final class Audit
                 $action,
                 $objectType,
                 $objectId,
-                $details === [] ? null : json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                self::details($action, $details),
             ]
         );
+    }
+
+    private static function details(string $action, array $details): ?string
+    {
+        if ($action === 'settings.notifications') {
+            foreach (Notifier::SECRETS as $name) {
+                if (isset($details[$name]) && $details[$name] !== '') {
+                    $details[$name] = '***';
+                }
+            }
+        }
+        return $details === [] ? null : json_encode($details, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
     /** Failed logins for this IP and login during the last $minutes minutes. */
@@ -79,6 +91,14 @@ final class Audit
             "SELECT * FROM audit_log $sqlWhere ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
             [...$params, $limit, $offset]
         );
+        // Before the proxy was a secret field its credentials could be present in notification settings history.
+        foreach ($rows as $i => $row) {
+            if ($row['action'] !== 'settings.notifications' || $row['details'] === null) {
+                continue;
+            }
+            $details = json_decode($row['details'], true);
+            $rows[$i]['details'] = is_array($details) ? self::details($row['action'], $details) : null;
+        }
         return ['rows' => $rows, 'total' => $total];
     }
 }

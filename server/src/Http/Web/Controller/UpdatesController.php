@@ -30,7 +30,7 @@ final class UpdatesController extends Controller
     {
         $error = $this->app->settings()->get($check->value . '_check_error');
         $problem = GitHubCheck::problem($error);
-        return $problem === null ? $error : $this->t('github.check.' . $problem);
+        return $problem === null ? GitHubCheck::diagnostic($error) : $this->t('github.check.' . $problem);
     }
 
     /** @return ?array<string, ?string> Versions actually in use, or unknown if a local dependency is missing. */

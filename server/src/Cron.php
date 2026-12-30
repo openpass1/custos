@@ -46,8 +46,9 @@ final class Cron
             try {
                 $stats[$name] = $step();
             } catch (\Throwable $e) {
-                Log::error("cron $name: $e");
-                $errors[] = "$name: " . $e->getMessage();
+                $error = "$name: " . Log::diagnostic($e);
+                Log::error('cron ' . $error);
+                $errors[] = $error;
             }
         }
         // /api/health and the dashboard warn when this time gets old.

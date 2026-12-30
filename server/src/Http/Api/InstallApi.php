@@ -37,7 +37,7 @@ final class InstallApi
         try {
             $response = $this->dispatch($request);
         } catch (\Throwable $e) {
-            Log::error("Install {$request->method} {$request->path()}: $e");
+            Log::error('Install: ' . Log::diagnostic($e));
             $response = Response::text("Error: the site could not answer, see its log\n", 500);
         }
         $response->headers += ['X-Content-Type-Options' => 'nosniff', 'Cache-Control' => 'no-store'];
@@ -76,7 +76,7 @@ final class InstallApi
                 $zip->copy($name, $out);
             } catch (\RuntimeException $e) {
                 // The headers are gone already: the download ends short, and curl or wget says so.
-                Log::error("Install: $name: {$e->getMessage()}");
+                Log::error("Install: $name: " . Log::diagnostic($e));
             }
         }, 'application/gzip', $name, $size);
     }

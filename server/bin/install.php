@@ -22,6 +22,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use Custos\Cli;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\Users;
+use Custos\Infra\Log;
 use Custos\Infra\Migrator;
 
 $options = Cli::options($argv);
@@ -45,7 +46,7 @@ $app = Cli::boot();
 try {
     $db = $app->db();
 } catch (PDOException $e) {
-    Cli::fail('Cannot connect to the database: ' . $e->getMessage() . '. Check the "db" section of config/config.php.');
+    Cli::fail('Cannot connect to the database: ' . Log::diagnostic($e) . '. Check the "db" section of config/config.php.');
 }
 $version = (string) $db->value('SELECT VERSION()');
 $isMaria = stripos($version, 'mariadb') !== false;
