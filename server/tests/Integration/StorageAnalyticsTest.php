@@ -6,6 +6,7 @@ namespace Custos\Tests\Integration;
 
 use Custos\App;
 use Custos\Domain\Input;
+use Custos\Domain\MachineCopies;
 use Custos\Domain\StorageAnalytics;
 use Custos\Domain\StorageLocation;
 use Custos\Domain\StorageSchedule;
@@ -239,6 +240,59 @@ final class StorageAnalyticsTest extends TestCase
         $this->assertSame(2, (int) $storage->forAgent($task[0])[0]['forecast']['points']);
         $this->db->exec("UPDATE tasks SET data=JSON_REMOVE(data,'$.verify')");
         $this->assertSame(1, $coverage()['bad'], 'a chain failure also matters when periodic checks are off');
+    }
+
+    public function testIncompleteSetOnlyContradictsAWriteAtTheSameOrUnknownLocation(): void
+    {
+        $dest = ['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//new/share'];
+        $task = $this->task('PC', 'UTC', '01:00', [$dest]);
+        $key = implode('/', $task);
+        $previous = $this->recordRun($task, [$dest], $this->now - 3600, 20);
+        $latest = $this->recordRun($task, [$dest], $this->now - 300, 20);
+        $this->db->exec("UPDATE run_destinations SET set_name='archive'");
+        $this->app->tasks()->refreshRunCache(...$task);
+        $this->app->reports()->inventory($task[0], new Input(['destinations' => [[
+            'task_id' => $task[1], 'task_revision' => 1, 'destination_id' => $dest['id'], 'kind' => 'unc', 'path' => $dest['path'],
+            'sets' => [['name' => 'archive', 'time' => gmdate('c', $this->now - 300), 'incomplete' => true]],
+        ]]]));
+        $storage = fn() => $this->app->storage()->forAgent($task[0]);
+        $machine = fn(array $stores) => MachineCopies::forAgent($this->db, $task[0],
+            array_values($this->app->board(now: $this->now)->tasks), $stores)[$task[1]][0];
+        $coverage = fn() => (new StorageAnalytics($this->db, $this->now))->protection()[$key][0];
+        foreach ([StorageLocation::inventoryKey($dest), null] as $location) {
+            $this->db->exec('UPDATE storage_sets SET location_key=?', [$location]);
+            $this->assertSame($previous, $machine([])['write']['id']);
+            $this->assertSame(1, (int) $storage()[0]['last_set_incomplete']);
+            $this->assertSame(Time::db($this->now - 3580), $coverage()['success']);
+        }
+
+        // Even the same UUID, name and manifest start cannot carry over an incomplete set from the old NAS.
+        $old = ['path' => '//archive/share'] + $dest;
+        $this->db->exec('UPDATE storage_sets SET location_key=?', [StorageLocation::inventoryKey($old)]);
+        $copy = $machine([]);
+        $stores = $storage();
+        $report = $coverage();
+        $this->assertSame($latest, $copy['write']['id']);
+        $this->assertSame(0, (int) $copy['attempt']['incomplete']);
+        $this->assertSame(0, (int) $stores[0]['last_set_incomplete']);
+        $this->assertSame('unknown', $machine($stores)['state']);
+        $this->assertSame(Time::db($this->now - 280), $report['success']);
+        $this->assertSame(0, $report['failed_writes']);
+
+        // An older location's successful verification cannot certify an incomplete set at the current one.
+        $this->db->exec('UPDATE storage_sets SET incomplete=0, verify_ok=1, verified_at=?', [Time::db($this->now)]);
+        $this->db->exec('INSERT INTO storage_sets (agent_id,task_id,destination_id,location_key,name,set_time,updated_at,incomplete)
+            SELECT agent_id,task_id,destination_id,?,name,set_time,updated_at,1 FROM storage_sets', [StorageLocation::inventoryKey($dest)]);
+        $this->assertSame($previous, $machine([])['write']['id']);
+        $this->assertSame('incomplete', $machine($storage())['state']);
+        $report = $coverage();
+        $this->assertSame(1, $report['failed_writes']);
+        $this->assertNull($report['verified']);
+
+        $this->db->exec('UPDATE storage_sets SET location_key=NULL, verify_ok=0 WHERE incomplete=0');
+        $report = $coverage();
+        $this->assertSame(1, $report['bad'], 'legacy checks matched by revision still warn');
+        $this->assertSame(1, $report['failed_writes']);
     }
 
     public function testNoChangesDoesNotCountAsANewCopyAndEachDestinationHasItsOwnStatus(): void
