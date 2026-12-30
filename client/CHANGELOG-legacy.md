@@ -26,6 +26,7 @@ This edition is the program for Windows 10 and 11 built for old Windows; its cha
 
 ### Fixed
 - Keep queued backups after a clock correction and wait until their scheduled time before starting them.
+- Keep expired backups from starting after a clock correction and restart if the queue could not remove them.
 - Detect file changes that preserve both size and modification time when selecting local and network files.
 - Stop publication of separate backup sets when files change during a combined database and file backup.
 - Keep local changes when a Control Panel template arrives with an outdated task revision.

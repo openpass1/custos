@@ -20,7 +20,7 @@ internal sealed partial class AgentService
     private static string? MissedOnRestart(TaskDefinition task, ScheduledRun pending, DateTimeOffset now)
     {
         var limit = task.Schedule.CatchUp ? SlotPlanner.CatchUpWindow : SlotPlanner.Grace;
-        return now - pending.ScheduledFor <= limit ? null
+        return !pending.Expired && now - pending.ScheduledFor <= limit ? null
             : Messages.Format(task.Schedule.CatchUp ? Messages.MissedTooOld : Messages.MissedNoCatchUp,
                 task.Name, pending.ScheduledFor.ToLocalTime().ToString("g", Messages.FormatCulture));
     }
@@ -68,6 +68,10 @@ internal sealed partial class AgentService
                 string message = Messages.Format(Messages.RemovedFromQueue, task?.Name ?? pending.TaskId, refusal);
                 if (TryDatabase(db =>
                 {
+                    if (expired)
+                    {
+                        db.MarkScheduledRunExpired(pending);
+                    }
                     db.CancelScheduledRun(pending);
                     return true;
                 }))
@@ -127,6 +131,7 @@ internal sealed partial class AgentService
             {
                 try
                 {
+                    Database.MarkScheduledRunExpired(pending);
                     RefuseQueued(queued, refusal);
                 }
                 catch (Microsoft.Data.Sqlite.SqliteException ex)

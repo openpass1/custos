@@ -60,6 +60,8 @@ was skipped.
 
 If the clock moves back, the service keeps a queued backup until its scheduled time. For example,
 a noon backup waits if the clock reads 11:59 after a restart. Other tasks can run in the meantime.
+The service records an expired request before removing it from the queue. Once recorded, that
+request stays expired even if the clock moves back and the service restarts.
 
 To clear a pending request, stop its task or choose to stop all tasks. Restarting the service preserves
 the schedule queue. Reissue manual and remote requests after a restart. For a backup that already

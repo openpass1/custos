@@ -32,6 +32,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 
 ### Fixed
 - Keep queued backups after a clock correction and wait until their scheduled time before starting them.
+- Keep expired backups from starting after a clock correction and restart if the queue could not remove them.
 - Leave cloud app settings unchanged when a missing agent key blocks a task import.
 - Reject a Control Panel template when the selected cloud account name has changed since review.
 - Detect file changes that preserve both size and modification time when selecting local and network files.
