@@ -314,6 +314,11 @@ final class WebTest extends TestCase
             $db->exec("INSERT INTO runs (id,agent_id,task_id,task_revision,started_at,finished_at,received_at,status)
                 VALUES (?,?,?,1,?,?,?,'warning')", [$run, $agent, $task, $at, $at, $at]);
             (new Tasks($db))->refreshRunCache($agent, $task);
+            // Slot evidence can outlive the run that covered it or closed a missed slot.
+            $db->exec("INSERT INTO expected_slots (agent_id,task_id,slot_at,result,run_id,closed_at,closed_by,closed_run_id)
+                VALUES (?,?,UTC_TIMESTAMP(),'ok',?,NULL,NULL,NULL),
+                       (?,?,UTC_TIMESTAMP() - INTERVAL 1 HOUR,'missed',NULL,UTC_TIMESTAMP(),'run',?)",
+                [$agent, $task, $run, $agent, $task, $run]);
             $signatures = [];
             foreach ([true, false] as $available) {
                 if (!$available) {
@@ -321,7 +326,12 @@ final class WebTest extends TestCase
                     $this->assertSame(1, $deleted['runs']);
                 }
                 foreach (['/' => null, '/tasks' => "$agent/$task", "/agents/$agent" => $task, "/agents/$agent/tasks/$task" => null] as $path => $key) {
-                    [$status, $page] = $this->http('GET', $path, null, $available ? [] : ['X-Custos-Live: 1']);
+                    if ($path === '/' && !$available) {
+                        [$status, $json] = $this->http('GET', '/dashboard/live', null, ['X-Custos-Fleet: ' . $signatures['/'][0]]);
+                        $page = json_decode($json, true)['parts']['attention'] ?? '';
+                    } else {
+                        [$status, $page] = $this->http('GET', $path, null, $available ? [] : ['X-Custos-Live: 1']);
+                    }
                     $this->assertSame(200, $status, $path);
                     if ($key !== null) {
                         $this->assertSame(1, preg_match('~<tr [^>]*data-key="t' . $key . '"\s+data-sig="([^"]*)".*?</tr>~s', $page, $row), $path);
@@ -332,6 +342,9 @@ final class WebTest extends TestCase
                         $signatures[$path][] = $revision[1];
                     }
                     $this->assertSame($available, str_contains($page, "href=\"/runs/$run\""), $path);
+                    if ($path === "/agents/$agent/tasks/$task" && $available) {
+                        $this->assertGreaterThanOrEqual(3, substr_count($page, "href=\"/runs/$run\""));
+                    }
                     $this->assertStringContainsString('03.02.2001 04:05', $page, $path);
                     $this->assertStringContainsString('с предупреждениями', $page, $path);
                 }
@@ -341,6 +354,7 @@ final class WebTest extends TestCase
             }
         } finally {
             $db->exec('DELETE FROM runs WHERE id = ?', [$run]);
+            $db->exec('DELETE FROM expected_slots WHERE agent_id = ? AND task_id = ?', [$agent, $task]);
             $db->exec('DELETE FROM tasks WHERE agent_id = ? AND id = ?', [$agent, $task]);
         }
     }

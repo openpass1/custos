@@ -142,7 +142,11 @@ final class TasksController extends Controller
                 [$agentId, $taskId]
             ),
             'slots' => $db->all(
-                'SELECT * FROM expected_slots WHERE agent_id = ? AND task_id = ? AND slot_at >= ? ORDER BY slot_at DESC LIMIT 200',
+                'SELECT s.slot_at, s.kind, s.result, s.closed_at, s.closed_by, r.id AS run_id, c.id AS closed_run_id
+                 FROM expected_slots s
+                 LEFT JOIN runs r ON r.id = s.run_id AND r.agent_id = s.agent_id AND r.task_id = s.task_id
+                 LEFT JOIN runs c ON c.id = s.closed_run_id AND c.agent_id = s.agent_id AND c.task_id = s.task_id
+                 WHERE s.agent_id = ? AND s.task_id = ? AND s.slot_at >= ? ORDER BY s.slot_at DESC LIMIT 200',
                 [$agentId, $taskId, Time::db(time() - self::SLOT_DAYS * 86400)]
             ),
             'runs' => $runs,
