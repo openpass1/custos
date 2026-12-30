@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.VisualTree;
+using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Gui;
@@ -25,7 +26,9 @@ internal static class TaskPreviewCheck
             && Card(false) is { HasPreview: true, HasPathCheck: false } && !preview.HasWarning
             && preview.Summary.Contains(Strings.Format(Strings.TaskPreviewFiles, "27", "8"), StringComparison.Ordinal)
             && preview.Summary.Contains(Strings.Format(Strings.TaskPreviewDatabases, "3"), StringComparison.Ordinal);
-        check.Preview = check.Preview with { SharedVolume = true, MissingDatabases = 2 };
+        task.Sources = [new TaskSource { Path = "Documents" }];
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = "orders.db" }];
+        check.Preview = check.Preview with { SharedVolume = true, SelectedDatabases = 0, MissingDatabases = 2 };
         check.Incomplete = true;
         check.ReportPath = "path-check.txt";
         var archive = Card(true);
@@ -33,6 +36,7 @@ internal static class TaskPreviewCheck
         bool report = archive is { HasPathCheck: true, NeedsAttention: true, HasPathReport: true };
         check.CheckFailed = true;
         bool warning = report
+            && warnings.Contains(Messages.MixedCaptureScope, StringComparison.Ordinal)
             && warnings.Contains(Strings.TaskPreviewShared, StringComparison.Ordinal)
             && warnings.Contains(Strings.Format(Strings.TaskPreviewMissing, "2"), StringComparison.Ordinal)
             && warnings.Contains(Strings.TaskPreviewIncomplete, StringComparison.Ordinal)

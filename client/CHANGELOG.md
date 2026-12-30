@@ -22,6 +22,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 - Linux: Save a separate receipt for each application backup and verify the selected date before restoring files and SQL.
 
 ### Improved
+- The task preview now reminds you to pause application writes when backing up files and databases together.
 - Review local account mappings and open settings before importing tasks. Imported tasks start disabled by default.
 - Identify incomplete backups before recovery and see a warning after files have been restored.
 - Linux: Application checks now show interrupted attempts separately from the last verified backup at each destination.

@@ -1,3 +1,4 @@
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Gui;
@@ -118,6 +119,10 @@ internal sealed record TaskPreviewCard(TaskPreviewRequest Request, string Title,
         if (preview.SharedVolume)
         {
             warnings.Add(Strings.TaskPreviewShared);
+        }
+        if (BackupForecast.MixedCaptureWarning(task) is { } warning)
+        {
+            warnings.Add(warning);
         }
 
         return new TaskPreviewCard(new TaskPreviewRequest(task.Id, task.Revision, preview.Id),

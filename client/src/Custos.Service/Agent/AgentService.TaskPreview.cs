@@ -1,5 +1,6 @@
 using System.Text;
 using Custos.Core;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -150,6 +151,10 @@ internal sealed partial class AgentService
                 text.AppendLine(Messages.Format(Messages.SelectionDate, _result.CheckedAt.ToString("g", Messages.FormatCulture)));
             }
             text.AppendLine(Messages.SelectionScope);
+            if (BackupForecast.MixedCaptureWarning(_task) is { } warning)
+            {
+                text.AppendLine(warning);
+            }
             text.AppendLine(Messages.Format(Messages.SelectionTotals, _selectedFiles,
                 bytes is { } size ? Sizes.Format(size) : "—", _excludedEntries, _selectedDatabases, _missingDatabases));
             if (IncompleteSelection)

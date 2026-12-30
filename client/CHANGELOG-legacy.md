@@ -18,6 +18,7 @@ This edition is the program for Windows 10 and 11 built for old Windows; its cha
 ## 2.0.0
 
 ### Improved
+- The task preview now reminds you to pause application writes when backing up files and databases together.
 - Review local account mappings and open settings before importing tasks. Imported tasks start disabled by default.
 - Identify incomplete backups before recovery and see a warning after files have been restored.
 - Apply the selected overwrite policy when recovering database dumps and instructions.
