@@ -215,6 +215,13 @@ final class TasksController extends Controller
                 $this->session->flash('error', $this->t('application.denied'));
                 return $this->redirect($back);
             }
+        } elseif (in_array($kind, Commands::REVISION_CONTROLS, true)) {
+            if ((string) $task['revision'] !== $this->post('base_revision')
+                || array_diff(array_keys($this->request->post), ['_csrf', 'back', 'base_revision'])) {
+                $this->session->flash('error', $this->t('commands.error.task_changed'));
+                return $this->redirect($back);
+            }
+            $payload['base_revision'] = (int) $task['revision'];
         }
         try {
             $this->app->commands()->queue($agent['id'], $kind, $payload, $this->user());
@@ -223,7 +230,7 @@ final class TasksController extends Controller
             return $this->redirect($back);
         }
         $this->audit('command', 'agent', $agent['id'], ['name' => Agents::name($agent), 'command' => $kind, 'task' => $task['name']]
-            + (isset($payload['plan_id']) ? $payload : []));
+            + (isset($payload['plan_id']) || isset($payload['base_revision']) ? $payload : []));
         $this->session->flash('info', $this->t('commands.flash.queued', ['command' => $this->t('command.' . $kind), 'task' => $task['name']]));
         return $this->redirect($action === 'delete' && $back !== '/tasks' ? $agentUrl : $back);
     }
@@ -254,13 +261,22 @@ final class TasksController extends Controller
             $this->session->flash('error', $error);
             return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
         }
+        if ($this->post('_base_revision') !== (string) $current['task']['revision']) {
+            $this->session->flash('error', $this->t('commands.error.task_changed'));
+            return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
+        }
         $form = TaskForm::parse($current['task'], $this->request->post, TaskEdits::credentials($agent),
             withoutCloud: Agents::withoutCloud($agent), pathShortening: TaskForm::supportsPathShortening($agent));
         if (!$form->valid()) {
             return $this->editor($agent, $form->view, $form->errors, $current['pending'], false, 422);
         }
-        $base = $this->app->taskEdits()->baseRevision($agent, $taskId);
-        $this->app->taskEdits()->save($agent, $form, $base, $this->user());
+        $base = (int) $current['task']['revision'];
+        try {
+            $this->queueEdit($agent, $taskId, fn() => $this->app->taskEdits()->save($agent, $form, $base, $this->user()));
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId . '/edit');
+        }
         $this->audit('task.save', 'agent', $agent['id'], ['name' => Agents::name($agent), 'task' => $form->view['name'], 'base_revision' => $base]);
         $this->session->flash('info', $this->t('task_form.flash.saved'));
         return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $taskId);
@@ -350,7 +366,8 @@ final class TasksController extends Controller
             return $this->redirect($back . '/versions');
         }
         try {
-            $result = $this->app->taskEdits()->restore($agent, $task['id'], (int) $revision, $this->user());
+            $result = $this->queueEdit($agent, $task['id'],
+                fn() => $this->app->taskEdits()->restore($agent, $task['id'], (int) $revision, $this->user()));
         } catch (\DomainException $e) {
             $this->session->flash('error', $this->t($e->getMessage()));
             return $this->redirect($back . '/versions', ['rev' => $revision]);
@@ -367,6 +384,26 @@ final class TasksController extends Controller
     }
 
     // ---- helpers ----
+
+    /** Never rebase an open form onto a later import or guess the result of an edit already on the machine. */
+    private function queueEdit(array $agent, string $taskId, callable $queue): mixed
+    {
+        return $this->app->db()->transaction(function () use ($agent, $taskId, $queue) {
+            $current = $this->app->db()->one('SELECT * FROM agents WHERE id = ? FOR UPDATE', [$agent['id']]);
+            $task = $this->app->tasks()->find($agent['id'], $taskId);
+            $pending = $this->app->taskEdits()->pending($agent, $taskId);
+            $base = (int) ($task['revision'] ?? 0);
+            if ($current === null || $current['status'] !== 'approved' || TaskEdits::remoteEditOff($current)
+                || $current['credentials'] !== $agent['credentials'] || $current['edition'] !== $agent['edition']
+                || ($task === null && $pending === null) || !empty($task['deleted']) || $this->post('_base_revision') !== (string) $base) {
+                throw new \DomainException('commands.error.task_changed');
+            }
+            if ($pending !== null && ($pending['status'] !== 'queued' || ($pending['data']['base_revision'] ?? null) !== $base)) {
+                throw new \DomainException('commands.error.task_sync');
+            }
+            return $queue();
+        });
+    }
 
     /** @return array{0: ?array, 1: ?array} the agent and its task (deleted tasks included) */
     private function load(string $agentId, string $taskId): array

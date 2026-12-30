@@ -71,6 +71,7 @@ $taskUrl = '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
                 <form method="post" action="<?= e(url($taskUrl . '/versions/' . (int) $version['revision'] . '/restore')) ?>"
                       data-confirm="<?= e(t('versions.confirm.restore', ['n' => (int) $version['revision']])) ?>" class="inline gap-top">
                     <?= csrf_field() ?>
+                    <input type="hidden" name="_base_revision" value="<?= (int) $task['revision'] ?>">
                     <button type="submit" class="secondary"><?= icon('refresh') ?><?= e(t('versions.restore')) ?></button>
                     <span class="note"><?= e(t('versions.restore.hint')) ?></span>
                 </form>

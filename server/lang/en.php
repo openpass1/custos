@@ -1294,6 +1294,8 @@ return [
     'commands.error.too_late' => 'Cannot cancel: the command has already been delivered to the agent or has finished.',
     'commands.error.not_approved' => 'The machine is not approved or is disabled: no commands are sent to it.',
     'commands.error.remote_edit_off' => '"Allow the server to change tasks" is off on the machine, so the agent will reject changes. It can only be turned on in the program on the machine itself.',
+    'commands.error.task_changed' => 'The command was not sent. Refresh the page and check the current task revision.',
+    'commands.error.task_sync' => 'Wait for the agent to confirm the previous edit, then refresh the page.',
 
     'credential.kind.windows' => 'Windows',
     'credential.kind.ftp' => 'FTP',

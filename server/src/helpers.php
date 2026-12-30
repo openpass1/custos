@@ -5,6 +5,7 @@
 declare(strict_types=1);
 
 use Custos\Domain\ApplicationTasks;
+use Custos\Domain\Commands;
 use Custos\Http\Web\View;
 
 function e(mixed $value): string
@@ -46,6 +47,15 @@ function application_fields(?array $check): string
 {
     return $check === null ? '' : '<input type="hidden" name="task_revision" value="' . (int) $check['task_revision'] . '">'
         . '<input type="hidden" name="plan_id" value="' . e($check['plan_id']) . '">';
+}
+
+function task_control_fields(string $action, array $task, ?array $check): string
+{
+    if ($action === 'run' && $check !== null) {
+        return application_fields($check);
+    }
+    return in_array('task.' . $action, Commands::REVISION_CONTROLS, true)
+        ? '<input type="hidden" name="base_revision" value="' . (int) $task['revision'] . '">' : '';
 }
 
 /** A known attempt can precede the first finish report. Leave the monitoring category unchanged. */

@@ -711,6 +711,18 @@ final class WebTest extends TestCase
         $this->assertSame(1, preg_match('#href="' . $agentUrl . '/tasks/([0-9a-f-]{36})"><strong>Documents</strong>#', $page, $m));
         $taskUrl = $agentUrl . '/tasks/' . $m[1];
 
+        $revision = (int) $this->db()->value('SELECT revision FROM tasks WHERE agent_id = ? AND id = ?', [basename($agentUrl), basename($taskUrl)]);
+        foreach ([$page, $this->http('GET', '/tasks')[1], $this->http('GET', $taskUrl)[1]] as $html) {
+            foreach (['run', 'disable', 'delete'] as $action) {
+                $this->assertContains(['base_revision', (string) $revision], self::formFields($html, "$taskUrl/$action"));
+            }
+        }
+        foreach ([[], ['base_revision' => (string) ($revision - 1)], ['base_revision' => (string) $revision, 'task_revision' => '1']] as $invalid) {
+            $this->assertSame(303, $this->post("$taskUrl/delete", $invalid)[0]);
+            $this->assertStringContainsString('Команда не отправлена', $this->http('GET', $taskUrl)[1]);
+        }
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE task_id = ? AND kind = 'task.delete'", [basename($taskUrl)]));
+
         // The editor: rename the task, the agent applies it, the versions page shows the difference.
         [$status, $editor] = $this->http('GET', "$taskUrl/edit");
         $this->assertSame(200, $status);
@@ -742,7 +754,8 @@ final class WebTest extends TestCase
         [$status, , $headers] = $this->http('POST', "$agentUrl/settings", self::encode($fields));
         $this->assertSame(303, $status);
         $this->assertStringContainsString('Настройки отправлены агенту.', $this->http('GET', parse_url($headers['location'], PHP_URL_PATH))[1]);
-        [$status] = $this->post("$taskUrl/disable", []);
+        $disable = self::formFields($this->http('GET', $taskUrl)[1], "$taskUrl/disable");
+        [$status] = $this->http('POST', "$taskUrl/disable", self::encode($disable));
         $this->assertSame(303, $status);
         [, $page] = $this->http('GET', $agentUrl);
         $this->assertSame(3, preg_match_all('#/commands/[0-9a-f-]{36}/cancel"#', $page), 'the edit, the settings and the command wait and can be cancelled');
@@ -760,6 +773,18 @@ final class WebTest extends TestCase
         [, $settings] = $this->http('GET', "$agentUrl/settings");
         $this->assertMatchesRegularExpression('/name="log_retention_days"[^>]*value="45"/', $settings);
         $this->assertMatchesRegularExpression('/name="history_retention_days"[^>]*value="400"/', $settings);
+
+        // A previous editor tab must not be silently rebased after a new revision arrives.
+        $this->assertSame(303, $this->http('POST', "$taskUrl/edit", self::encode($form))[0]);
+        $this->assertStringContainsString('Команда не отправлена', $this->http('GET', "$taskUrl/edit")[1]);
+        $restore = "$taskUrl/versions/$revision/restore";
+        $restoreFields = self::formFields($this->http('GET', "$taskUrl/versions?rev=$revision")[1], $restore);
+        $restoring = array_column($restoreFields, 1, 0);
+        $this->assertGreaterThan($revision, (int) $restoring['_base_revision']);
+        $this->assertSame(303, $this->http('POST', $restore, self::encode(self::withValues($restoreFields, ['_base_revision' => $revision])))[0]);
+        $this->assertStringContainsString('Команда не отправлена', $this->http('GET', "$taskUrl/versions")[1]);
+        $this->assertSame(0, (int) $this->db()->value("SELECT COUNT(*) FROM commands WHERE task_id = ? AND kind = 'task.upsert' AND status = 'queued'",
+            [basename($taskUrl)]));
 
         // A template from the task, applied to the machine: a second task appears there.
         [, $blank] = $this->http('GET', '/templates/new');
@@ -1807,7 +1832,7 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Восстановлено 3', $completed);
 
         $this->post("$url/list", []);
-        $this->post("$taskUrl/run", []);
+        $this->post("$taskUrl/run", ['base_revision' => '1']);
         $replacement = new AgentClient(self::$base, TestEnv::agentKey(10));
         $this->assertTrue($replacement->register($code, $registrationInfo)['ok']);
         $this->assertSame(303, $this->post('/agents/' . $replacement->agentId . '/replace', [])[0]);
@@ -1817,8 +1842,15 @@ final class WebTest extends TestCase
         $this->assertStringNotContainsString('Backup &lt;fixture&gt;', $afterReplace);
         $this->assertStringNotContainsString('restores/', $afterReplace);
         $this->post("$replacementUrl/start", ['list_id' => $list['id'], 'set' => "$run:$destination"]);
+        $first = $replacement->call('POST', 'agent/heartbeat', $beat + ['remote_restore' => true])->data();
+        $this->assertTrue($first['want_config']);
+        $this->assertSame([], $first['commands'], 'controls wait for the new registration to confirm its task revision');
+        $this->assertSame(200, $replacement->call('POST', 'agent/config', ['config_revision' => 1,
+            'tasks' => [['id' => $task] + $definition], 'settings' => [], 'credentials' => [],
+            'changed' => [], 'deleted_task_ids' => [], 'overwritten' => []])->status);
         $newCommands = $replacement->call('POST', 'agent/heartbeat', $beat + ['remote_restore' => true])->data()['commands'];
         $this->assertSame(['task.run'], array_column($newCommands, 'kind'));
+        $this->assertSame(['task_id' => $task, 'base_revision' => 1], $newCommands[0]['payload']);
         $oldList = $this->db()->one('SELECT result_data, restore_obsolete FROM commands WHERE id = ?', [$list['id']]);
         $this->assertSame(1, (int) $oldList['restore_obsolete']);
         $this->assertNotNull($oldList['result_data']);

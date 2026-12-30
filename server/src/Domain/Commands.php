@@ -20,6 +20,9 @@ final class Commands
     /** Commands the agent refuses when "allow the server to change tasks" is off on the machine (A.4). */
     public const EDITS = ['task.test', 'task.upsert', 'task.schedule', 'task.delete', 'task.enable', 'task.disable', 'settings.update'];
 
+    /** These controls refer to the displayed task definition. Stop, pause and resume target work already in progress. */
+    public const REVISION_CONTROLS = ['task.run', 'task.enable', 'task.disable', 'task.delete'];
+
     private const HOUR = 3600;
     private const DAY = 86400;
 
@@ -119,7 +122,9 @@ final class Commands
             );
             if (in_array($kind, self::IDEMPOTENT, true)) {
                 foreach ($waiting as $row) {
-                    if (json_decode($row['payload'], true) == json_decode(json_encode($payload), true)) {
+                    $previous = json_decode($row['payload'], true);
+                    if (($previous['base_revision'] ?? null) === ($payload->base_revision ?? null)
+                        && $previous == json_decode(json_encode($payload), true)) {
                         return $row['id'];
                     }
                 }
@@ -155,7 +160,7 @@ final class Commands
 
     private function checkUnbound(string $agentId, string $kind, object $payload, ?string $taskId): void
     {
-        $task = $taskId === null ? null : $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $taskId]);
+        $task = $taskId === null ? null : $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ? FOR UPDATE', [$agentId, $taskId]);
         if ($kind === 'task.test') {
             $agent = $this->db->one('SELECT * FROM agents WHERE id = ?', [$agentId]);
             if (TaskTests::payload($agent, $task) !== (array) $payload) {
@@ -174,6 +179,22 @@ final class Commands
             || ($taskId !== null && self::guarded($kind, $task))) {
             throw new \DomainException('application.local');
         }
+        if (in_array($kind, self::REVISION_CONTROLS, true)) {
+            // Internal callers can bind at enqueue time. Web forms already carry the revision the operator saw.
+            if (!property_exists($payload, 'base_revision')) {
+                $payload->base_revision = (int) ($task['revision'] ?? 0);
+            }
+            if (!self::matchesControl($task, $payload)) {
+                throw new \DomainException('commands.error.task_changed');
+            }
+        }
+    }
+
+    private static function matchesControl(?array $task, object $payload): bool
+    {
+        return $task !== null && !$task['deleted'] && (int) $task['revision'] > 0
+            && ($payload->task_id ?? null) === $task['id'] && ($payload->base_revision ?? null) === (int) $task['revision']
+            && count((array) $payload) === 2;
     }
 
     /** Called after Workspace::ordinary (or its delivery-time equivalent) verified the owner.
@@ -390,7 +411,8 @@ final class Commands
         ?string $restoreExport = null, ?int $configRevision = null): array
     {
         return $this->db->transaction(function () use ($agentId, $remoteRestore, $scheduleEdit, $edition, $applicationVersion, $workspace, $restoreExport, $configRevision) {
-            $authority = $this->db->one('SELECT workspace_managed, workspace FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
+            $authority = $this->db->one('SELECT workspace_managed, workspace, config_revision FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
+            $currentSnapshot = $authority['config_revision'] !== null && (int) $authority['config_revision'] === $configRevision;
             $managed = !empty($authority['workspace_managed']);
             $revision = $managed ? (json_decode($authority['workspace'] ?? 'null', true)['revision'] ?? null) : null;
             $workspaceCommands = $managed
@@ -444,9 +466,11 @@ final class Commands
                         $this->cancel($agentId, $row['id']);
                         continue;
                     }
-                } elseif ($bound || $row['task_id'] !== null) {
+                } elseif ($bound || $row['task_id'] !== null || in_array($row['kind'], self::REVISION_CONTROLS, true)) {
                     $task = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ?', [$agentId, $row['task_id']]);
-                    if ($row['kind'] === 'task.upsert' && !$this->checkTemplateDelivery($agentId, $row, $payload, $task, $configRevision)) {
+                    // A.6 confirms the old rows after re-registration and tells us about local deletions.
+                    if ($row['kind'] === 'task.upsert' && (($task !== null && !$currentSnapshot)
+                        || !$this->checkTemplateDelivery($agentId, $row, $payload, $task, $configRevision))) {
                         continue;
                     }
                     if (Workspace::databaseTask($task) || isset($payload->workspace_database)) {
@@ -461,6 +485,15 @@ final class Commands
                             || (array) $payload !== ApplicationTasks::payload($agent, $task, $row['kind'])) {
                             $this->cancel($agentId, $row['id']);
                             continue;
+                        }
+                    } elseif (in_array($row['kind'], self::REVISION_CONTROLS, true)) {
+                        // Never rebind an old command, including an unversioned one left by a previous Panel.
+                        if (!self::matchesControl($task, $payload)) {
+                            $this->cancel($agentId, $row['id']);
+                            continue;
+                        }
+                        if (!$currentSnapshot) {
+                            continue; // Wait for the snapshot requested by this heartbeat, also after re-registration.
                         }
                     }
                 }
