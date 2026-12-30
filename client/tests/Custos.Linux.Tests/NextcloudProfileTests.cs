@@ -6,6 +6,8 @@ using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
 
+// TreeDigest needs a stable mount table while other Linux suites mount and unmount test volumes.
+[Collection("Application planner")]
 public sealed class NextcloudProfileTests
 {
     [Fact]
