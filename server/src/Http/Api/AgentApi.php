@@ -55,6 +55,23 @@ final class AgentApi
 
     public function handle(Request $request): Response
     {
+        try {
+            // Load and cache the key before a heartbeat can mark a command delivered and erase its secrets.
+            $this->app->keys()->privateKey();
+            return $this->signedResponse($request);
+        } catch (\Throwable $e) {
+            // Never send a partial response or leave registration credentials to the PHP exception handler.
+            // As during maintenance, A.11 makes the agent retry an unsigned 5xx.
+            Log::error('API signing: ' . Log::diagnostic($e));
+            $unavailable = (new ApiError(503, 'unavailable', 'Server temporarily unavailable'))->response();
+            $unavailable->headers['Cache-Control'] = 'no-store';
+            $unavailable->headers['Retry-After'] = '60';
+            return $unavailable;
+        }
+    }
+
+    private function signedResponse(Request $request): Response
+    {
         $path = (string) $request->apiPath();
         // The nonce goes into the response signature as the agent sent it; garbage is replaced with "".
         $nonce = (string) $request->header('x-custos-nonce');
@@ -79,17 +96,7 @@ final class AgentApi
             Log::error("API $handler: " . Log::diagnostic($e));
             $response = (new ApiError(500, 'internal_error', 'Internal server error'))->response();
         }
-        try {
-            return $this->sign($response, $nonce, $macKey);
-        } catch (\Throwable $e) {
-            // Never send a partial response or leave registration credentials to the PHP exception handler.
-            // As during maintenance, A.11 makes the agent retry an unsigned 5xx.
-            Log::error('API signing: ' . Log::diagnostic($e));
-            $unavailable = (new ApiError(503, 'unavailable', 'Server temporarily unavailable'))->response();
-            $unavailable->headers['Cache-Control'] = 'no-store';
-            $unavailable->headers['Retry-After'] = '60';
-            return $unavailable;
-        }
+        return $this->sign($response, $nonce, $macKey);
     }
 
     /**

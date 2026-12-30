@@ -76,6 +76,28 @@ final class AgentApiTest extends TestCase
         $this->assertSame(0, (int) $this->app->db()->value('SELECT COUNT(*) FROM agents'));
     }
 
+    public function testSigningKeyLossLeavesTheCommandQueuedForTheNextSignedHeartbeat(): void
+    {
+        $agent = $this->approved(1);
+        $command = $this->app->commands()->queue($agent->agentId, 'inventory.refresh', [], null);
+        $key = $this->app->config->keysDir() . '/server.key';
+        $client = new AgentClient('http://custos.test', TestEnv::agentKey(1), $agent->agentId,
+            $agent->serverPublicKey, TestEnv::transport(new App($this->app->config)));
+        $status = fn() => $this->app->db()->value('SELECT status FROM commands WHERE id = ?', [$command]);
+        rename($key, $key . '.bak');
+        try {
+            $reply = $client->call('POST', 'agent/heartbeat', $this->heartbeat());
+            $this->assertSame(503, $reply->status);
+            $this->assertSame('queued', $status());
+        } finally {
+            rename($key . '.bak', $key);
+        }
+        $reply = $client->call('POST', 'agent/heartbeat', $this->heartbeat());
+        $this->assertOk($reply);
+        $this->assertSame([$command], array_column($reply->data()['commands'], 'id'));
+        $this->assertSame('delivered', $status());
+    }
+
     public function testPendingAgentMaySendOnlyHeartbeats(): void
     {
         $client = $this->registered(1);
