@@ -240,7 +240,7 @@ public sealed class ScheduledRestartTests
             {
                 await Waiting.Until(() => db.GetHistory(task.Id, 1).SingleOrDefault()?.Status == RunStatuses.Success, task.Name);
             }
-            Assert.Contains(db.PendingScheduledRuns(), slot => slot.TaskId == expired.Id);
+            Assert.Contains(db.PendingScheduledRuns(), slot => slot.TaskId == expired.Id && slot.Expired);
             Assert.Empty(db.GetHistory(expired.Id, 1));
 
             // A second correction must not turn a refused slot back into an on-time one.
@@ -267,6 +267,79 @@ public sealed class ScheduledRestartTests
                 command.ExecuteNonQuery();
                 db.CancelScheduledRun(pending);
             }
+        }
+    }
+
+    [Fact]
+    public async Task An_expired_monthly_slot_cannot_revive_after_a_failed_delete_restart_and_clock_rollback()
+    {
+        Assert.SkipWhen(TestPlace.Installed, "Requires private service data.");
+        Assert.Equal(Path.Combine(TestPlace.Data, "db", "custos.db"), DataFolders.DatabaseFile);
+        var token = TestContext.Current.CancellationToken;
+        var config = new ConfigStore(DataFolders.Config, new KeyFileProtector());
+        config.Load();
+        var db = new AgentDatabase(DataFolders.DatabaseFile);
+        var due = new DateTimeOffset(DateTime.Now.Date.AddHours(12));
+        var clock = new Clock(due.AddMinutes(10));
+        var expired = SaveMonthly(config, "expiry-restart", due, 50, catchUp: false);
+        var pending = ScheduledRun.For(expired, RunTriggers.Schedule, due, due);
+        var (source, destination) = ServiceTests.Folders("after-expiry");
+        var other = config.SaveTask(ServiceTests.NewTask("after-expiry", source, destination), null, "local:test", due).Saved;
+
+        async Task RunService(bool restarted)
+        {
+            using var service = StartWith(NullLogger<AgentService>.Instance, clock);
+            await service.StartAsync(token);
+            try
+            {
+                await service.Ready.WaitAsync(TimeSpan.FromSeconds(60), token);
+                if (!restarted)
+                {
+                    Assert.Contains(service.GetSnapshot().Queue, q => q.TaskId == expired.Id && q.ScheduledFor == due);
+                    return;
+                }
+
+                // A lower priority run proves the runner has had a chance to process the recovered slot.
+                Assert.True(service.RunTask(new TaskRequest { TaskId = other.Id }, "test").Ok);
+                await Waiting.Until(() => db.GetHistory(other.Id, 1).SingleOrDefault()?.Status == RunStatuses.Success, "backup after clock rollback");
+                Assert.DoesNotContain(service.GetSnapshot().Queue, q => q.TaskId == expired.Id);
+                string reason = Messages.Format(Messages.MissedNoCatchUp, expired.Name, due.ToString("g", Messages.FormatCulture));
+                Assert.Contains(service.GetRecentLog(), line => line.TaskId == expired.Id && line.Text.Contains(reason, StringComparison.Ordinal));
+            }
+            finally
+            {
+                await service.StopAsync(CancellationToken.None);
+            }
+        }
+
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = DataFolders.DatabaseFile, Pooling = false }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = $"""
+            CREATE TRIGGER reject_expiry_restart BEFORE DELETE ON scheduled_runs
+            WHEN OLD.task_id = '{Guid.Parse(expired.Id)}' BEGIN SELECT RAISE(ABORT, 'unavailable'); END;
+            """;
+        command.ExecuteNonQuery();
+        try
+        {
+            Assert.True(db.QueueScheduledRun(pending));
+            await RunService(restarted: false);
+            Assert.Contains(db.PendingScheduledRuns(), slot => slot.TaskId == expired.Id && slot.Expired);
+            Assert.Empty(db.GetHistory(expired.Id, 1));
+
+            command.CommandText = "DROP TRIGGER reject_expiry_restart";
+            command.ExecuteNonQuery();
+            clock.Set(due.AddMinutes(1));
+            await RunService(restarted: true);
+            Assert.DoesNotContain(db.PendingScheduledRuns(), slot => slot.TaskId == expired.Id);
+            Assert.Equal(due, db.GetLastSlot(expired.Id));
+            Assert.Empty(db.GetHistory(expired.Id, 1));
+        }
+        finally
+        {
+            command.CommandText = "DROP TRIGGER IF EXISTS reject_expiry_restart";
+            command.ExecuteNonQuery();
+            db.CancelScheduledRun(pending);
         }
     }
 

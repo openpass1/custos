@@ -9,6 +9,8 @@ namespace Custos.Core.Storage;
 /// <summary>A pending slot, never a saved authorization. The current task and permissions must still be checked.</summary>
 public sealed record ScheduledRun(string TaskId, string Trigger, DateTimeOffset ScheduledFor, DateTimeOffset QueuedAt, string TaskBinding)
 {
+    public bool Expired { get; init; }
+
     // Revision alone may be reused after deletion. ImportStamp is only valid in the current process.
     // Bind the normalized saved task, including its revision and local approval references, without storing its contents.
     public static ScheduledRun For(TaskDefinition task, string trigger, DateTimeOffset scheduledFor, DateTimeOffset queuedAt)
@@ -29,10 +31,18 @@ public sealed record ScheduledRun(string TaskId, string Trigger, DateTimeOffset 
 
 public sealed partial class AgentDatabase
 {
+    // A live binding is hexadecimal. Tagging the exact binding preserves its identity for cleanup
+    // and makes older services reject the slot on a package rollback, even after a clock correction.
+    private const string ExpiredBinding = "expired:";
+
     /// <summary>A slot must not be consumed without the corresponding recoverable queue entry.</summary>
     public bool QueueScheduledRun(ScheduledRun pending)
     {
         ArgumentNullException.ThrowIfNull(pending);
+        if (pending.Expired)
+        {
+            return false;
+        }
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
         using var slot = Command(connection, """
@@ -66,10 +76,31 @@ public sealed partial class AgentDatabase
         var result = new List<ScheduledRun>();
         while (reader.Read())
         {
+            string binding = reader.GetString(4);
+            bool expired = binding.StartsWith(ExpiredBinding, StringComparison.Ordinal);
             result.Add(new ScheduledRun(reader.GetString(0), reader.GetString(1), ParseTime(reader.GetString(2)),
-                new DateTimeOffset(reader.GetInt64(3), TimeSpan.Zero), reader.GetString(4)));
+                new DateTimeOffset(reader.GetInt64(3), TimeSpan.Zero), expired ? binding[ExpiredBinding.Length..] : binding)
+                { Expired = expired });
         }
         return result;
+    }
+
+    // Commit the refusal independently. A failed DELETE must not bring the slot back to life after restart.
+    public void MarkScheduledRunExpired(ScheduledRun pending)
+    {
+        ArgumentNullException.ThrowIfNull(pending);
+        if (pending.Expired)
+        {
+            return;
+        }
+        using var connection = Open();
+        using var command = Command(connection, """
+            UPDATE scheduled_runs SET task_binding = $expired WHERE task_id = $task AND trigger = $trigger
+                AND scheduled_for = $slot AND queued_ticks = $queued AND task_binding = $binding
+            """);
+        BindScheduledRun(command, pending);
+        command.Parameters.AddWithValue("$expired", ExpiredBinding + pending.TaskBinding);
+        command.ExecuteNonQuery();
     }
 
     public void CancelScheduledRun(ScheduledRun pending)
@@ -91,7 +122,7 @@ public sealed partial class AgentDatabase
     {
         ArgumentNullException.ThrowIfNull(pending);
         ArgumentNullException.ThrowIfNull(run);
-        if (pending.TaskId != run.TaskId || pending.ScheduledFor != run.ScheduledFor || pending.Trigger != run.Trigger
+        if (pending.Expired || pending.TaskId != run.TaskId || pending.ScheduledFor != run.ScheduledFor || pending.Trigger != run.Trigger
             || !pending.Matches(task))
         {
             return false;
@@ -99,7 +130,7 @@ public sealed partial class AgentDatabase
 
         using var connection = Open();
         using var transaction = connection.BeginTransaction();
-        if (!DeleteScheduledRun(connection, transaction, pending))
+        if (!DeleteScheduledRun(connection, transaction, pending, starting: true))
         {
             return false;
         }
@@ -108,13 +139,14 @@ public sealed partial class AgentDatabase
         return true;
     }
 
-    private static bool DeleteScheduledRun(SqliteConnection connection, SqliteTransaction? transaction, ScheduledRun pending)
+    private static bool DeleteScheduledRun(SqliteConnection connection, SqliteTransaction? transaction, ScheduledRun pending, bool starting = false)
     {
         using var command = Command(connection, """
             DELETE FROM scheduled_runs WHERE task_id = $task AND trigger = $trigger AND scheduled_for = $slot
-                AND queued_ticks = $queued AND task_binding = $binding
+                AND queued_ticks = $queued AND (task_binding = $binding OR task_binding = $expired)
             """, transaction);
         BindScheduledRun(command, pending);
+        command.Parameters.AddWithValue("$expired", starting ? DBNull.Value : ExpiredBinding + pending.TaskBinding);
         return command.ExecuteNonQuery() == 1;
     }
 
