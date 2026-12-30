@@ -32,6 +32,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 - Linux: Application checks now show interrupted attempts separately from the last verified backup at each destination.
 
 ### Fixed
+- Restore reports now mark the backup as incomplete when a file version required for the selected date is missing or damaged.
 - Keep queued backups after a clock correction and wait until their scheduled time before starting them.
 - Keep expired backups from starting after a clock correction and restart if the queue could not remove them.
 - Leave cloud app settings unchanged when a missing agent key blocks a task import.

@@ -351,6 +351,64 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.Equal("two", File.ReadAllText(Path.Combine(target, "zdata", "second.txt")));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_missing_SevenZip_file_matters_only_when_the_selected_date_inherits_it(bool replaced)
+    {
+        SevenZipCheck.SkipUnlessAvailable(ArchiveFormats.SevenZip);
+        string destination = _temp.Combine("Backup");
+        var task = NewTask(ArchiveFormats.SevenZip, BackupTypes.Incremental, destination);
+        task.Archive.Level = 0;
+        task.Sources = [new TaskSource { Path = _temp.Combine("zdata") }];
+        _temp.WriteFile("zdata/report.txt", "first", Modified);
+        Assert.Equal(RunStatuses.Success, Run(task, Start, "full").Status);
+        _temp.WriteFile("zdata/second.txt", "two", Modified);
+        if (replaced)
+        {
+            _temp.WriteFile("zdata/report.txt", "replacement", Modified.AddHours(1));
+        }
+        var increment = Run(task, Start.AddDays(1), "increment");
+        Assert.Equal(RunStatuses.Success, increment.Status);
+        Assert.Equal(BackupTypes.Incremental, increment.BackupType);
+
+        // Keep the early manifest, but remove the file it promised from the full archive.
+        var full = SetCatalog.Scan(destination, task.Id, Access()).Single(s => s.Header.RunId == "full");
+        Assert.Null(Assert.Single(SetCatalog.ReadManifest(full, Access()).Files).Sha256);
+        var files = Unpack(full, Access());
+        Assert.True(files.Remove(@"zdata\report.txt"));
+        SevenZipCheck.RewriteTextArchive(_platform.Archives, full.Location, files);
+        var sets = SetCatalog.Scan(destination, task.Id, Access());
+        Assert.True(SetCatalog.IsIncomplete(sets.Single(s => s.Header.RunId == "full").Header));
+        string target = _temp.Combine("Recovered");
+        var request = new RestoreRequest
+        {
+            Sets = sets, Set = sets.Single(s => s.Header.RunId == "increment"), TargetFolder = target, Access = Access(),
+        };
+        var restore = new RestoreEngine(_log);
+        var token = TestContext.Current.CancellationToken;
+        Assert.False(SetCatalog.IsIncomplete(request.Set.Header));
+        var preview = restore.Preview(request, token);
+        Assert.False(Directory.Exists(target));
+        Assert.Equal(replaced ? 0 : 1, preview.Conflicts);
+        Assert.Equal(!replaced, preview.SourceIncomplete);
+
+        var result = restore.Run(request, token);
+        Assert.Equal(replaced ? RunStatuses.Success : RunStatuses.Error, result.Status);
+        Assert.Equal(replaced ? 0 : 1, result.FilesFailed);
+        Assert.Equal("two", File.ReadAllText(Path.Combine(target, "zdata", "second.txt")));
+        string report = Path.Combine(target, "zdata", "report.txt");
+        if (replaced)
+        {
+            Assert.Equal("replacement", File.ReadAllText(report));
+        }
+        else
+        {
+            Assert.False(File.Exists(report));
+        }
+        Assert.Equal(preview.SourceIncomplete, result.SourceIncomplete);
+    }
+
     [Fact]
     public void An_older_SevenZip_version_can_be_rescued_but_cannot_overwrite_a_live_file()
     {
@@ -586,6 +644,16 @@ public sealed class ArchiveBackupTests : IDisposable
         Assert.True(at >= 0, "Level 0 stores the data as it is.");
         bytes[at] = (byte)'A';
         File.WriteAllBytes(archive, bytes);
+
+        var sets = SetCatalog.Scan(destination, task.Id, Access());
+        string target = _temp.Combine("Recovered");
+        var restored = new RestoreEngine(_log).Run(new RestoreRequest
+        {
+            Sets = sets, Set = Assert.Single(sets), TargetFolder = target, Access = Access(),
+        }, TestContext.Current.CancellationToken);
+        Assert.Equal(RunStatuses.Error, restored.Status);
+        Assert.False(File.Exists(Path.Combine(target, "Data", "a.txt")));
+        Assert.True(restored.SourceIncomplete);
 
         var result = Run(task, Start.AddDays(2));
 
