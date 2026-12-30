@@ -68,11 +68,23 @@ $number = function (string $name, string $unit, int $min, int $max, ?string $hin
     </label>
     <?= $number('heartbeat_interval_s', 's', 10, 3600, 'settings.heartbeat_interval_s.hint') ?>
     <?= $number('offline_after_min', 'min', 1, 10080, 'settings.offline_after_min.hint') ?>
-    <?= $number('logout_after_days', 'days', 0, 365, 'settings.logout_after_days.hint') ?>
+    <div>
+        <?= $number('logout_after_days', 'days', 0, 365, 'settings.logout_after_days.hint') ?>
+        <button type="button" class="link" data-idle-off hidden><?= e(t('settings.idle.off')) ?></button>
+    </div>
 <?= $close ?>
 
 <?= $open('settings.thresholds') ?>
     <?= $number('missed_grace_min', 'min', 1, 1440, 'settings.missed_grace_min.hint') ?>
+    <label class="field"><?= e(t('settings.stale_policy')) ?>
+        <select name="stale_policy">
+            <?php foreach (['schedule', 'age'] as $policy): ?>
+                <option value="<?= $policy ?>"<?= selected($policy, $values['stale_policy']) ?>><?= e(t('settings.stale_policy.' . $policy)) ?></option>
+            <?php endforeach ?>
+        </select>
+        <span class="note"><?= e(t('settings.stale_policy.hint')) ?></span>
+        <?= $error('stale_policy') ?>
+    </label>
     <?= $number('stale_days', 'days', 1, 365) ?>
     <?= $number('anomaly_drop_pct', 'pct', 1, 99) ?>
     <?= $number('anomaly_growth_factor', 'times', 0, 0, 'settings.anomaly.hint', true) ?>

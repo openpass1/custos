@@ -20,36 +20,92 @@ async function check(browser, reducedMotion) {
     await page.goto('http://panel.test/');
     const filter = page.locator('.fleet [data-filter=attention]');
     const details = page.locator('tr[data-flags~=attention] .fleet-toggle').first();
-    const history = page.locator('[data-fleet-history]');
+    const period = value => page.locator('[data-fleet-history] input[value="' + value + '"]');
+    const waitForDays = count => page.waitForFunction(n =>
+        [...document.querySelectorAll('.heat-day')].filter(cell => cell.offsetWidth).length === n, count);
     const revision = page.locator('[data-fleet-revision]');
     const before = await revision.getAttribute('data-fleet-revision');
     await filter.press('Enter');
     await details.press('Enter');
 
     // A detail row spans all 30 days. Hidden columns used to squash the remaining dates into a few pixels.
-    for (const width of [1440, 1024, 721, 720, 481, 480, 320, 390]) {
-        await page.setViewportSize({ width, height: 844 });
+    for (const [width, count] of [[1920, 30], [1440, 14], [1280, 14], [1024, 14], [721, 14],
+        [720, 14], [481, 7], [480, 7], [320, 7], [390, 7]]) {
+        await page.setViewportSize({ width, height: width === 1920 ? 1080 : width === 1280 ? 720 : 844 });
+        await waitForDays(count);
         const widths = await page.locator('.heat-day:visible').evaluateAll(days => days.map(el => el.offsetWidth));
-        assert.equal(widths.length, width <= 480 ? 5 : width <= 720 ? 6 : 14);
+        assert.ok(await period('auto').isChecked());
         assert.ok(Math.min(...widths) >= 21, 'Overlapping dates at ' + width + 'px');
+        assert.ok(await page.locator('.fleet .table-wrap').evaluate(el => el.scrollWidth <= el.clientWidth),
+            'Auto should fit all dates at ' + width + 'px');
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
         assert.ok(await page.locator('.fleet-reasons').first().isVisible());
     }
 
-    await history.press('Enter');
+    await period('auto').press('ArrowLeft');
+    await waitForDays(30);
     const wrap = page.locator('.fleet .table-wrap');
     assert.ok(await wrap.evaluate(el => el.scrollLeft > 0 && el.scrollLeft === el.scrollWidth - el.clientWidth),
         'The full history must open at the most recent day');
     await wrap.evaluate(el => { el.scrollLeft = 240; });
+    await filter.focus();
     const poll = page.waitForRequest('**/dashboard/live');
     await page.evaluate(() => document.dispatchEvent(new CustomEvent('custos:refresh')));
     assert.equal((await poll).headers()['x-custos-fleet'], before);
     await page.waitForFunction(old => document.querySelector('[data-fleet-revision]').dataset.fleetRevision !== old, before);
     assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+    assert.ok(await filter.evaluate(el => el === document.activeElement));
     assert.equal(await details.getAttribute('aria-expanded'), 'true');
-    assert.equal(await history.getAttribute('aria-pressed'), 'true');
+    assert.ok(await period(30).isChecked());
     assert.equal(await page.locator('.heat-day:visible').count(), 30);
     assert.equal(await wrap.evaluate(el => el.scrollLeft), 240);
+    const machine = page.locator('.fleet-name').first();
+    routes.set(await machine.getAttribute('href'), 'machine.html');
+    await machine.press('Enter');
+    await page.waitForURL('**/agents/*');
+    await page.goBack();
+    await waitForDays(30);
+    assert.equal(await filter.getAttribute('aria-pressed'), 'true');
+    await page.reload();
+    await waitForDays(30);
+    assert.ok(await period(30).isChecked());
+    assert.equal(await details.getAttribute('aria-expanded'), 'true');
+    const heat = page.locator('.heatmap tbody[data-group]:visible a.heat:visible').first();
+    await heat.focus();
+    await page.locator('.fleet-preview').waitFor();
+    await heat.press('Escape');
+    assert.ok(await page.locator('.fleet-preview').isHidden());
+
+    // Distinct problem days are supplied by the server, here one old and one recent day.
+    await page.locator('.heatmap tbody[data-group]').first().evaluate(body => {
+        body.dataset.failures = '1' + '0'.repeat(28) + '1';
+    });
+    const repeated = page.locator('[data-fleet-repeated]');
+    await repeated.press('Enter');
+    assert.equal(await repeated.getAttribute('aria-pressed'), 'true');
+    assert.ok(await details.isVisible());
+    await period(7).check();
+    assert.ok(await details.isHidden());
+    await repeated.press('Enter');
+    assert.ok(await details.isVisible());
+    await period(14).check();
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await waitForDays(14);
+
+    routes.set('/', 'operator.html');
+    await page.reload();
+    assert.ok(await period('auto').isChecked());
+    await period(7).check();
+    routes.set('/', 'signed-in-again.html');
+    await page.reload();
+    assert.ok(await period(14).isChecked());
+    await period('auto').check();
+    await page.reload();
+    await waitForDays(30);
+    assert.ok(await period('auto').isChecked());
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await waitForDays(14);
+
     await page.goto('http://panel.test/updates');
     const uploads = page.locator('input[name=package][data-upload-limit]');
     assert.equal(await uploads.count(), 2);

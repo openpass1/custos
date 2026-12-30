@@ -149,6 +149,7 @@ final class Integrations
                 'last_attempt_reported' => (int) $task['last_attempt_reported'],
                 'copy_issues' => $task['copy_issues'] ?? null,
                 'stale' => (int) in_array('stale', $task['flags'], true),
+                'age_limit_exceeded' => (int) $task['age_limit_exceeded'],
                 'missed' => (int) in_array('missed', $task['flags'], true),
                 'anomaly' => in_array('anomaly', $task['flags'], true) ? 1 : 0,
                 // Days until the storage fills up while the site warns about it (an open "space" problem), else -1.

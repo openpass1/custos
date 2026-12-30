@@ -47,10 +47,21 @@ $state = static function (array $row) use ($online): string {
         <a class="button-link" href="#history"><?= icon('clock') ?><?= e(t('workspace.history')) ?></a>
         <?php if ($delegates): ?><a class="button-link" href="#access"><?= icon('key') ?><?= e(t('workspace.permissions')) ?></a><?php endif ?>
     </div>
+    <?php if (!$detail && $access['caps']): ?>
+        <div data-part="workspace-intro">
+            <?= e(t($rights['browse'] && $rights['check'] ? 'workspace.intro' : 'workspace.intro_limited')) ?>
+            <details class="note" id="workspace-help">
+                <summary><?= e(t('workspace.grant_where')) ?></summary>
+                <p><?= e(t('workspace.lock.local')) ?></p>
+                <?php if (!$access['owner']): ?><p><?= e(t('workspace.ask_owner')) ?></p><?php endif ?>
+            </details>
+        </div>
+    <?php endif ?>
     <p class="page-meta" data-part="executor">
         <span><?= icon('server') ?> <?= e(Agents::name($agent)) ?> · <?= e($agent['os']) ?></span>
         <span><?= $online ? badge('online') : badge('offline') ?></span>
         <span><?= e(t('workspace.contact', ['time' => fmt_time($agent['last_heartbeat_at'], true)])) ?></span>
+        <?php if (!$online): ?><span><?= e(t('workspace.lock.offline')) ?></span><?php endif ?>
     </p>
 </div>
 <p class="alert alert-warn" data-live-offline hidden><?= e(t('workspace.disconnected')) ?></p>
@@ -120,6 +131,17 @@ $state = static function (array $row) use ($online): string {
                     <?php endif ?>
                 <?php elseif (isset($operation['result']['code'])): ?>
                     <p class="bad-text" data-workspace-error><?= e($operation['result']['error'] ?? t('workspace.error.' . $operation['result']['code'])) ?></p>
+                    <?php
+                    $advice = match ($operation['result']['code']) {
+                        'unsafe_path' => 'workspace.retry.root',
+                        'not_writable' => 'workspace.retry.write',
+                        'not_allowed' => 'workspace.retry.permission',
+                        'sftp_unreachable' => 'workspace.retry.network',
+                        'unavailable' => $operation['kind'] === 'workspace.helper' ? 'workspace.retry.network' : null,
+                        default => null,
+                    };
+                    ?>
+                    <?php if ($advice !== null): ?><p><?= e(t($advice)) ?></p><?php endif ?>
                 <?php elseif ($operation['delivered_at']): ?>
                     <p><?= e(t('workspace.error.unknown')) ?></p>
                 <?php else: ?>

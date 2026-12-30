@@ -326,6 +326,60 @@ final class MonitorTest extends TestCase
         $this->assertNotNull($board->task($this->agentId, $this->taskId)['next_at']);
     }
 
+    public function testCalendarAgeUsesMachineTimeGraceAndObservationBoundary(): void
+    {
+        $this->sendTask(['type' => 'monthly', 'days_of_month' => [-1], 'times' => ['01:00']]);
+        $this->db()->exec("UPDATE agents SET time_zone = 'Europe/Moscow'");
+        $last = Time::unix('2026-11-29 22:00:00');
+        $due = Time::unix('2026-12-30 22:00:00');
+        $grace = $this->app->monitor()->graceSeconds();
+        $task = fn(int $at) => $this->app->board($this->agentId, $at)->task($this->agentId, $this->taskId);
+        $this->watchFrom($last - 1);
+        $this->finishedRun('success', $last);
+        $this->assertSame('ok', $task($due - 3 * 86400)['status']);
+        $this->assertSame($due, $task($due - 1)['next_at']);
+        $this->assertSame('ok', $task($due + $grace - 1)['status']);
+        $this->assertSame('stale', $task($due + $grace)['status']);
+        $this->db()->exec('UPDATE agents SET last_heartbeat_at = ?, queue = ?', [Time::db($due + $grace), json_encode([$this->taskId])]);
+        $this->assertSame('ok', $task($due + $grace)['status']);
+        $this->assertTrue($task($due + $grace)['queued']);
+        $this->db()->exec('UPDATE agents SET queue = NULL');
+        $this->presenceRow($due, $due + $grace);
+        $this->cron($due + $grace);
+        $this->assertSame('missed', $task($due + $grace)['status']);
+        $this->watchFrom($due + $grace + 1);
+        $this->assertNotContains('stale', $task($due + $grace + 2)['flags']);
+        $this->assertSame('missed', $task($due + $grace + 2)['status'], 'Changing the watch boundary must not hide an open incident');
+    }
+
+    public function testManualFailureDoesNotEraseTheSlotCoveredByAnEarlierSuccess(): void
+    {
+        $this->sendTask(['type' => 'monthly', 'days_of_month' => [-1], 'times' => ['01:00']]);
+        $slot = Time::unix('2026-11-30 01:00:00');
+        $this->watchFrom($slot - 3600);
+        $run = $this->finishedRun('success', $slot - 600);
+        $this->db()->exec('UPDATE runs SET finished_at = ? WHERE id = ?', [Time::db($slot + 600), $run]);
+        $this->finishedRun('error', $slot + 86400);
+        $task = $this->app->board($this->agentId, $slot + 10 * 86400)->task($this->agentId, $this->taskId);
+        $this->assertSame('error', $task['status']);
+        $this->assertTrue($task['age_limit_exceeded']);
+        $this->assertNotContains('stale', $task['flags']);
+        $this->assertSame(Time::unix('2026-12-31 01:00:00'), $task['next_at']);
+    }
+
+    public function testFirstMonthlyStartAndLeapYear(): void
+    {
+        $this->sendTask(['type' => 'monthly', 'days_of_month' => [-1], 'times' => ['01:00']]);
+        foreach (['2027-02-28', '2028-02-29'] as $date) {
+            $due = Time::unix($date . ' 01:00:00');
+            $this->watchFrom($due - 20 * 86400);
+            $task = $this->app->board($this->agentId, $due - 1)->task($this->agentId, $this->taskId);
+            $this->assertTrue($task['waiting_for_slot']);
+            $this->assertSame('never', $task['status']);
+            $this->assertSame($due, $task['next_at']);
+        }
+    }
+
     public function testCommandsExpireAndLoseSecrets(): void
     {
         $commands = $this->app->commands();

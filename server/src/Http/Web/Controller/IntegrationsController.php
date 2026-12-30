@@ -46,7 +46,12 @@ final class IntegrationsController extends Controller
     {
         $mode = $this->post('wall_display_mode');
         $interval = trim($this->post('wall_interval_seconds'));
+        $shared = isset($this->request->post['wall_shared']) ? $this->post('wall_shared') : null;
         $errors = [];
+        if ($shared !== null && !in_array($shared, ['0', '1'], true)) {
+            $errors['shared'] = $this->t('integrations.wall.shared.error');
+            $shared = null;
+        }
         if (!in_array($mode, ['overview', 'overview_fleet'], true)) {
             $errors['mode'] = $this->t('integrations.wall.mode.error');
         }
@@ -54,12 +59,15 @@ final class IntegrationsController extends Controller
             $errors['interval'] = $this->t('settings.error.range', ['min' => 5, 'max' => 300]);
         }
         if ($errors !== []) {
-            return $this->form(status: 422, mode: $mode, interval: $interval, wallErrors: $errors);
+            return $this->form(status: 422, mode: $mode, interval: $interval, wallErrors: $errors, shared: $shared);
         }
-        $this->app->db()->transaction(function () use ($mode, $interval) {
+        $this->app->db()->transaction(function () use ($mode, $interval, $shared) {
             $settings = $this->app->settings();
             $values = ['wall_display_mode' => $mode, 'wall_interval_seconds' => (string) (int) $interval];
-            if ($settings->get('wall_display_mode') === $mode && $settings->get('wall_interval_seconds') === $values['wall_interval_seconds']) {
+            if ($shared !== null) {
+                $values['wall_shared'] = $shared;
+            }
+            if (array_filter($values, fn(string $value, string $key) => $settings->get($key) !== $value, ARRAY_FILTER_USE_BOTH) === []) {
                 return;
             }
             foreach ($values as $name => $value) {
@@ -93,7 +101,7 @@ final class IntegrationsController extends Controller
     }
 
     private function form(?string $list = null, ?string $error = null, int $status = 200,
-                          ?string $mode = null, ?string $interval = null, array $wallErrors = []): Response
+                          ?string $mode = null, ?string $interval = null, array $wallErrors = [], ?string $shared = null): Response
     {
         $settings = $this->app->settings();
         $this->app->integrations()->ensureTokens();
@@ -110,6 +118,10 @@ final class IntegrationsController extends Controller
             'wallToken' => $settings->get('wall_token'),
             'wallMode' => $mode ?? $settings->get('wall_display_mode'),
             'wallInterval' => $interval ?? $settings->get('wall_interval_seconds'),
+            'wallShared' => $shared ?? $settings->get('wall_shared'),
+            'wallMachines' => $settings->int('wall_shared') === 1 ? $this->app->db()->all(
+                "SELECT id, hostname, display_name FROM agents WHERE status = 'approved' ORDER BY COALESCE(display_name, hostname), id"
+            ) : [],
             'wallErrors' => $wallErrors,
             'myIp' => $this->request->ip,
             'cronLast' => $settings->get('cron_last_run'),

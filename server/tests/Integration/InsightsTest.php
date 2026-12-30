@@ -135,12 +135,21 @@ final class InsightsTest extends TestCase
         $this->app->monitor()->pass($now);
         $board = $this->app->board(now: $now);
         $task = $board->tasks[$key];
+        $this->assertSame('ok', $task['status']);
+        $this->assertTrue($task['waiting_for_slot']);
+        $this->assertSame(0, $board->summary()['soft']);
+        $row = ((array) $this->app->integrations()->status($this->app->board(now: $now, forPanel: false))['tasks'])[$key];
+        $this->assertSame([0, 0, 1, $now - $last], [$row['stale'], $row['missed'], $row['age_limit_exceeded'], $row['last_success_age_s']]);
+        $this->app->settings()->set('stale_policy', 'age');
+        $board = $this->app->board(now: $now);
+        $task = $board->tasks[$key];
         $this->assertSame('stale', $task['status']);
         $this->assertSame(Time::unix('2026-12-31 02:00:00'), $task['next_at']);
         $this->assertSame([], $board->problems);
         $this->assertSame(['ok'], $this->db()->column('SELECT result FROM expected_slots'));
         $row = ((array) $this->app->integrations()->status($board)['tasks'])[$key];
         $this->assertSame([1, 0, $now - $last], [$row['stale'], $row['missed'], $row['last_success_age_s']]);
+        $this->app->settings()->set('stale_policy', 'schedule');
 
         $this->finishedRun('success', $now - 86400, written: 456);
         $this->finishedRun('aborted', $now - 900, written: 13);

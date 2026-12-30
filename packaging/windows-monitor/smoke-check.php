@@ -84,6 +84,19 @@ if (Custos\Http\Request::basePath('/index.php') !== '' || Custos\Http\Request::b
 if (!$app->siteUpdate()->installerManaged) {
     exit(1);
 }
+// Check what Setup actually installed, including the files reused on an in-place upgrade.
+$source = __DIR__ . '/../../server/';
+$lock = json_decode(file_get_contents($source . 'composer.lock'), true, flags: JSON_THROW_ON_ERROR);
+$versions = array_column($lock['packages'], 'version', 'name');
+if (ltrim($versions['phpmailer/phpmailer'], 'v') !== PHPMailer\PHPMailer\PHPMailer::VERSION) {
+    throw new RuntimeException('Installed PHPMailer does not match composer.lock');
+}
+foreach (['public/assets/vendor/chart.umd.min.js', 'public/assets/vendor/chart.js-LICENSE.md',
+          'vendor/phpmailer/phpmailer/LICENSE', 'THIRD-PARTY-NOTICES.txt'] as $file) {
+    if (!is_file($source . $file) || hash_file('sha256', $source . $file) !== hash_file('sha256', $site . '/' . $file)) {
+        throw new RuntimeException('Installed component differs from the package: ' . $file);
+    }
+}
 try {
     $app->siteUpdate()->request('admin');
     exit(1);
@@ -93,7 +106,7 @@ try {
     }
 }
 if ($app->users()->verify('admin', getenv('SMOKE_ADMIN_PASSWORD')) === null ||
-    PHP_VERSION_ID < 80513 || !PHP_ZTS ||
+    PHP_VERSION_ID < 80514 || !PHP_ZTS ||
     !str_starts_with((string) $app->db()->value('SELECT VERSION()'), '11.8.10-MariaDB')) {
     exit(1);
 }

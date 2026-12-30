@@ -1,7 +1,7 @@
 <?php
 /**
  * @var string $list @var ?string $error @var string $base @var string $zabbixToken @var string $wallToken @var string $myIp
- * @var string $cronLast @var string $wallMode @var string $wallInterval @var array $wallErrors
+ * @var string $cronLast @var string $wallMode @var string $wallInterval @var array $wallErrors @var string $wallShared @var array $wallMachines
  */
 $wallUrl = $base . '/wall?token=' . rawurlencode($wallToken);
 ?>
@@ -36,6 +36,25 @@ $wallUrl = $base . '/wall?token=' . rawurlencode($wallToken);
             </select>
             <?php if (isset($wallErrors['mode'])): ?><span class="field-error" id="wall-mode-error"><?= e($wallErrors['mode']) ?></span><?php endif ?>
         </label>
+        <label class="field"><?= e(t('integrations.wall.shared')) ?>
+            <select name="wall_shared" aria-describedby="wall-shared-hint">
+                <option value="0"<?= selected('0', $wallShared) ?>><?= e(t('integrations.wall.private')) ?></option>
+                <option value="1"<?= selected('1', $wallShared) ?>><?= e(t('integrations.wall.public')) ?></option>
+            </select>
+            <span class="note" id="wall-shared-hint"><?= e(t('integrations.wall.shared.hint')) ?></span>
+            <?php if (isset($wallErrors['shared'])): ?><span class="field-error"><?= e($wallErrors['shared']) ?></span><?php endif ?>
+        </label>
+        <?php if ($wallMachines !== []): ?>
+            <details>
+                <summary><?= e(t('integrations.wall.aliases')) ?></summary>
+                <dl class="props">
+                    <?php foreach ($wallMachines as $machine): ?>
+                        <dt><code><?= e(\Custos\Domain\WallDisplay::alias($machine['id'])) ?></code></dt>
+                        <dd><?= e(\Custos\Domain\Agents::name($machine)) ?></dd>
+                    <?php endforeach ?>
+                </dl>
+            </details>
+        <?php endif ?>
         <label class="field"><?= e(t('integrations.wall.interval')) ?>
             <input type="number" name="wall_interval_seconds" value="<?= e($wallInterval) ?>" min="5" max="300" required
                 aria-describedby="wall-interval-hint<?= isset($wallErrors['interval']) ? ' wall-interval-error' : '' ?>"<?= isset($wallErrors['interval']) ? ' aria-invalid="true"' : '' ?>>

@@ -22,6 +22,8 @@ $name = Agents::name($agent);
 $older = fn(?string $have, ?array $package) => $package !== null && ((string) $have === '' || version_compare((string) $have, $package['version'], '<'));
 $agentOld = $approved && $older($agent['agent_version'], $currentVersion);
 $sevenZipOld = $approved && $older($agent['sevenzip_version'], $latestSevenZip);
+// The signed capabilities and effective rights decide access. Version is only a setup hint.
+$workspaceOpen = $workspace !== null && $securePanel && in_array(true, $workspace['rights'], true);
 $groupName = null;
 foreach ($groups as $g) {
     if ($agent['group_id'] !== null && (int) $agent['group_id'] === (int) $g['id']) {
@@ -47,9 +49,9 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
     </h1>
     <div class="page-tools">
         <?php if ($limited): ?>
-            <?php include __DIR__ . '/_application-entry.php' ?>
-            <?php include __DIR__ . '/_database-entry.php' ?>
-            <?php if ($workspace !== null): ?><a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a><?php endif ?>
+            <?php if ($workspaceOpen): ?>
+                <?php include __DIR__ . '/_workspace-entry.php' ?>
+            <?php endif ?>
             <span class="note"><?= e(t('workspace.limited')) ?></span>
         <?php elseif ($pending): ?>
             <?= $post('approve', t($replaces === null ? 'agents.action.approve' : 'agents.action.approve_new'), '', 'check') ?>
@@ -61,16 +63,14 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
         <?php else: ?>
             <?php if ($approved): ?>
                 <?php if (!ordinary_controls($agent)): ?>
-                    <span class="note"><?= e(t($securePanel ? 'caps.pending' : 'workspace.https')) ?></span>
+                    <?php if ($workspace === null): ?><span class="note"><?= e(t($securePanel ? 'caps.pending' : 'workspace.https')) ?></span><?php endif ?>
                 <?php elseif (TaskEdits::remoteEditOff($agent)): ?>
                     <span class="note"><?= e(t('tasks.read_only')) ?></span>
                 <?php else: ?>
                     <a class="button-link primary" href="<?= e(url($base . '/tasks/new')) ?>"><?= icon('plus') ?><?= e(t('agent.action.add_task')) ?></a>
                 <?php endif ?>
-                <?php if ($workspace !== null): ?>
-                    <?php include __DIR__ . '/_application-entry.php' ?>
-                    <?php include __DIR__ . '/_database-entry.php' ?>
-                    <a class="button-link" href="<?= e(url($base . '/workspace')) ?>"><?= icon('folder') ?><?= e(t('workspace.title')) ?></a>
+                <?php if ($workspaceOpen): ?>
+                    <?php include __DIR__ . '/_workspace-entry.php' ?>
                 <?php endif ?>
                 <a class="button-link" href="<?= e(url($base . '/settings')) ?>"><?= icon('sliders') ?><?= e(t('agent.action.settings')) ?></a>
             <?php else: ?>
@@ -107,6 +107,9 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
     </p>
 </div>
 
+<?php if ($workspace !== null && !$workspaceOpen): ?>
+    <?php include __DIR__ . '/_workspace-lock.php' ?>
+<?php endif ?>
 <?php if ($pending): ?>
     <div class="alert alert-warn">
         <?= e(t('agents.pending.hint')) ?> <code class="fingerprint"><?= e($agent['key_fingerprint']) ?></code>
@@ -209,6 +212,12 @@ $post = function (string $action, string $label, string $class, ?string $iconNam
 <div data-part="problems"><?php include __DIR__ . '/_problems.php'; ?></div>
 <div data-part="now"><?php include __DIR__ . '/_now.php'; ?></div>
 <div data-part="tasks"><?php include __DIR__ . '/_tasks.php'; ?></div>
+
+<div data-part="copies">
+<?php if ($copies): ?>
+    <?php include __DIR__ . '/_copies.php' ?>
+<?php endif ?>
+</div>
 
 <div data-part="storage">
 <?php if ($storages !== []): ?>
