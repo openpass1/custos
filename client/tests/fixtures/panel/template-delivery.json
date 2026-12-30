@@ -1,0 +1,240 @@
+[
+    {
+        "commands": [
+            {
+                "id": "10000000-0000-4000-8000-000000000001",
+                "kind": "task.upsert",
+                "payload": {
+                    "task": {
+                        "id": "10000000-0000-4000-8000-000000000002",
+                        "name": "Panel template contract",
+                        "enabled": false,
+                        "comment": "First revision",
+                        "priority": 0,
+                        "backup_type": "incremental",
+                        "mirror_mode": null,
+                        "force_full": {
+                            "every_runs": 0,
+                            "weekday": null,
+                            "month_day": null
+                        },
+                        "sources": [
+                            {
+                                "id": "10000000-0000-4000-8000-000000000003",
+                                "kind": "folder",
+                                "path": "/srv/custos-fixture/source"
+                            }
+                        ],
+                        "filters": {
+                            "include": [],
+                            "exclude": [
+                                "*.tmp",
+                                "*.swp"
+                            ],
+                            "exclude_dirs": [],
+                            "skip_hidden": false,
+                            "skip_system": true,
+                            "skip_temp": true
+                        },
+                        "profile_sid": null,
+                        "destinations": [
+                            {
+                                "id": "10000000-0000-4000-8000-000000000004",
+                                "kind": "local",
+                                "path": "/srv/custos-fixture/destination"
+                            }
+                        ],
+                        "layout": {
+                            "separate_folders": true,
+                            "name_template": "{task} {yyyy}-{MM}-{dd} {HH}-{mm} ({type})",
+                            "keep_top_dir": true,
+                            "delete_empty_dirs": false
+                        },
+                        "archive": {
+                            "format": "none",
+                            "level": 5,
+                            "split_mb": 0,
+                            "encrypt": false,
+                            "encrypt_names": false,
+                            "password_credential_id": null
+                        },
+                        "verify": {
+                            "every_runs": 0,
+                            "stored_every_days": 0
+                        },
+                        "retention": {
+                            "mode": "count",
+                            "keep_full": 12,
+                            "max_age_days": 0,
+                            "gfs": {
+                                "daily": 7,
+                                "weekly": 4,
+                                "monthly": 12
+                            },
+                            "safe_mirror_days": 30
+                        },
+                        "schedule": {
+                            "type": "manual",
+                            "times": [
+                                "00:00"
+                            ],
+                            "days_of_week": [
+                                1,
+                                2,
+                                3,
+                                4,
+                                5,
+                                6,
+                                7
+                            ],
+                            "days_of_month": [],
+                            "interval_minutes": 0,
+                            "catch_up": true
+                        },
+                        "vss": {
+                            "enabled": true,
+                            "on_failure": "continue"
+                        },
+                        "copy": {
+                            "preserve_acl": true,
+                            "read_retries": 1
+                        },
+                        "events": {
+                            "pre": [],
+                            "post": [],
+                            "abort_on_pre_failure": true,
+                            "after": "none"
+                        },
+                        "log_level": "inherit",
+                        "revision": 0,
+                        "updated_at": "2030-01-01T00:00:00Z",
+                        "updated_by": "server:admin"
+                    },
+                    "base_revision": 0,
+                    "require_base_revision": true,
+                    "secrets": {}
+                },
+                "expires_at": "2030-01-08T00:00:00Z"
+            }
+        ]
+    },
+    {
+        "commands": [
+            {
+                "id": "10000000-0000-4000-8000-000000000005",
+                "kind": "task.upsert",
+                "payload": {
+                    "task": {
+                        "id": "10000000-0000-4000-8000-000000000002",
+                        "name": "Panel template contract",
+                        "enabled": false,
+                        "comment": "Second revision",
+                        "priority": 0,
+                        "backup_type": "incremental",
+                        "mirror_mode": null,
+                        "force_full": {
+                            "every_runs": 0,
+                            "weekday": null,
+                            "month_day": null
+                        },
+                        "sources": [
+                            {
+                                "id": "10000000-0000-4000-8000-000000000003",
+                                "kind": "folder",
+                                "path": "/srv/custos-fixture/source"
+                            }
+                        ],
+                        "filters": {
+                            "include": [],
+                            "exclude": [
+                                "*.tmp",
+                                "*.swp"
+                            ],
+                            "exclude_dirs": [],
+                            "skip_hidden": false,
+                            "skip_system": true,
+                            "skip_temp": true
+                        },
+                        "profile_sid": null,
+                        "destinations": [
+                            {
+                                "id": "10000000-0000-4000-8000-000000000004",
+                                "kind": "local",
+                                "path": "/srv/custos-fixture/destination"
+                            }
+                        ],
+                        "layout": {
+                            "separate_folders": true,
+                            "name_template": "{task} {yyyy}-{MM}-{dd} {HH}-{mm} ({type})",
+                            "keep_top_dir": true,
+                            "delete_empty_dirs": false
+                        },
+                        "archive": {
+                            "format": "none",
+                            "level": 5,
+                            "split_mb": 0,
+                            "encrypt": false,
+                            "encrypt_names": false,
+                            "password_credential_id": null
+                        },
+                        "verify": {
+                            "every_runs": 0,
+                            "stored_every_days": 0
+                        },
+                        "retention": {
+                            "mode": "count",
+                            "keep_full": 12,
+                            "max_age_days": 0,
+                            "gfs": {
+                                "daily": 7,
+                                "weekly": 4,
+                                "monthly": 12
+                            },
+                            "safe_mirror_days": 30
+                        },
+                        "schedule": {
+                            "type": "manual",
+                            "times": [
+                                "00:00"
+                            ],
+                            "days_of_week": [
+                                1,
+                                2,
+                                3,
+                                4,
+                                5,
+                                6,
+                                7
+                            ],
+                            "days_of_month": [],
+                            "interval_minutes": 0,
+                            "catch_up": true
+                        },
+                        "vss": {
+                            "enabled": true,
+                            "on_failure": "continue"
+                        },
+                        "copy": {
+                            "preserve_acl": true,
+                            "read_retries": 1
+                        },
+                        "events": {
+                            "pre": [],
+                            "post": [],
+                            "abort_on_pre_failure": true,
+                            "after": "none"
+                        },
+                        "log_level": "inherit",
+                        "revision": 1,
+                        "updated_at": "2030-01-01T00:00:00Z",
+                        "updated_by": "server:admin"
+                    },
+                    "base_revision": 1,
+                    "require_base_revision": true,
+                    "secrets": {}
+                },
+                "expires_at": "2030-01-08T00:00:00Z"
+            }
+        ]
+    }
+]

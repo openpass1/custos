@@ -8,8 +8,10 @@ use Custos\App;
 use Custos\Domain\Input;
 use Custos\Domain\TaskForm;
 use Custos\Infra\Crypto;
+use Custos\Infra\Time;
 use Custos\Tests\TestEnv;
 use Custos\Tools\AgentClient;
+use Custos\Tools\ApiResult;
 use PHPUnit\Framework\TestCase;
 
 final class TemplateDeliveryTest extends TestCase
@@ -37,13 +39,18 @@ final class TemplateDeliveryTest extends TestCase
 
     private function heartbeat(array $state = []): array
     {
+        return $this->heartbeatResponse($state)->data()['commands'];
+    }
+
+    private function heartbeatResponse(array $state): ApiResult
+    {
         $client = new AgentClient('http://custos.test', TestEnv::agentKey(1), $this->agentId,
             $this->app->keys()->publicPem(), TestEnv::transport($this->app));
         $response = $client->call('POST', 'agent/heartbeat', $state + [
             'agent_version' => '2.0.1', 'config_revision' => 1, 'time_zone' => 'UTC', 'state' => 'idle', 'queue' => [],
         ]);
         $this->assertTrue($response->ok(), $response->describe());
-        return $response->data()['commands'];
+        return $response;
     }
 
     private function template(string $name = 'Shared', string $kind = 'unc', bool $shorten = false): array
@@ -87,6 +94,61 @@ final class TemplateDeliveryTest extends TestCase
         $this->app->settings()->set('history_months', '1');
         $this->app->maintenance()->cleanup($now + 40 * 86400);
         $this->assertNull($commands->find($id));
+    }
+
+    public function testTemplateCreateAndUpdateMatchTheLinuxServiceFixture(): void
+    {
+        $linux = ['edition' => 'linux'];
+        $this->assertSame([], $this->heartbeat($linux));
+        $task = TaskForm::defaults($linux);
+        $task['name'] = 'Panel template contract';
+        $task['enabled'] = false;
+        $task['comment'] = 'First revision';
+        $task['schedule']['type'] = 'manual';
+        $task['sources'] = [['id' => Crypto::uuid4(), 'kind' => 'folder', 'path' => '/srv/custos-fixture/source']];
+        $task['destinations'] = [['id' => Crypto::uuid4(), 'kind' => 'local', 'path' => '/srv/custos-fixture/destination']];
+        $templates = $this->app->templates();
+        $template = $templates->find($templates->save(null, $task, [], 'admin'));
+        $answers = [];
+        foreach ([1, 2] as $revision) {
+            $id = $this->apply($template);
+            $response = $this->heartbeatResponse($linux + ['config_revision' => $revision]);
+            // Keep empty objects distinct from lists when passing the actual A.4 commands to .NET.
+            $commands = json_decode($response->body, flags: JSON_THROW_ON_ERROR)->commands;
+            $this->assertSame([$id], array_column($commands, 'id'));
+            $this->assertSame($revision - 1, $commands[0]->payload->base_revision);
+            $this->assertSame($revision - 1, $commands[0]->payload->task->revision);
+            $answers[] = ['commands' => $commands];
+            if ($revision === 1) {
+                $this->app->commands()->result($this->agentId, $id, new Input(['status' => 'done']));
+                $installed = $response->data()['commands'][0]['payload']['task'];
+                $installed['revision'] = 1;
+                $this->snapshot(2, [$installed]);
+                $template = $this->revise($template);
+            }
+        }
+
+        // A single map preserves identity across revisions, including the source and destination.
+        $ids = [];
+        $stableId = function (string $id) use (&$ids): string {
+            $this->assertMatchesRegularExpression('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D', $id);
+            return $ids[$id] ??= sprintf('10000000-0000-4000-8000-%012d', count($ids) + 1);
+        };
+        foreach ($answers as $answer) {
+            $command = $answer['commands'][0];
+            $task = $command->payload->task;
+            $command->id = $stableId($command->id);
+            $task->id = $stableId($task->id);
+            $task->sources[0]->id = $stableId($task->sources[0]->id);
+            $task->destinations[0]->id = $stableId($task->destinations[0]->id);
+            $this->assertSame($task->updated_at, Time::iso(Time::parseIso($task->updated_at)));
+            $this->assertSame($command->expires_at, Time::iso(Time::parseIso($command->expires_at)));
+            $this->assertGreaterThan($task->updated_at, $command->expires_at);
+            $task->updated_at = '2030-01-01T00:00:00Z';
+            $command->expires_at = '2030-01-08T00:00:00Z';
+        }
+        $fixture = dirname(__DIR__, 3) . '/client/tests/fixtures/panel/template-delivery.json';
+        $this->assertJsonStringEqualsJsonFile($fixture, json_encode($answers, JSON_THROW_ON_ERROR));
     }
 
     public function testShorteningWaitsForSupportWithoutAConfigurationChange(): void
