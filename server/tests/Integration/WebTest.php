@@ -806,12 +806,21 @@ final class WebTest extends TestCase
         [, $template] = $this->http('GET', $templateUrl);
         $this->assertStringContainsString('Шаблон «Office documents» создан.', $template);
         $fields = self::withValues(self::formFields($template, "$templateUrl/apply"), ['agent_ids[]' => basename($agentUrl)]);
-        [$status] = $this->http('POST', "$templateUrl/apply", self::encode($fields));
-        $this->assertSame(303, $status);
-        [, $template] = $this->http('GET', $templateUrl);
-        $this->assertStringContainsString('WEB-PC-01: не применён — нужен пароль для svc-backup', $template);
-        $fields = array_map(fn($f) => str_starts_with($f[0], 'passwords[') ? [$f[0], 'share-password'] : $f, $fields);
-        $this->http('POST', "$templateUrl/apply", self::encode($fields));
+        $this->assertStringNotContainsString('name="passwords[', $template);
+        [$status, $preview] = $this->http('POST', "$templateUrl/apply", self::encode($fields));
+        $this->assertSame(200, $status);
+        $this->assertStringContainsString('data-template-action="create"', $preview);
+        $this->assertStringContainsString('WEB-PC-01', $preview);
+        $this->assertStringContainsString('svc-backup', $preview);
+        $review = self::formFields($preview, "$templateUrl/apply");
+        $this->assertContains('review_token', array_column($review, 0));
+        [$status, $retry] = $this->http('POST', "$templateUrl/apply", self::encode($review));
+        $this->assertSame(422, $status);
+        $this->assertStringContainsString('Заполните все обязательные поля', $retry);
+        $this->assertSame(0, (int) $this->db()->value('SELECT COUNT(*) FROM template_links'));
+        $fields = array_map(fn($f) => str_starts_with($f[0], 'passwords[') ? [$f[0], 'share-password'] : $f,
+            self::formFields($retry, "$templateUrl/apply"));
+        $this->assertSame(303, $this->http('POST', "$templateUrl/apply", self::encode($fields))[0]);
         [, $template] = $this->http('GET', $templateUrl);
         $this->assertStringContainsString('Шаблон «Office documents» отправлен машинам: 1.', $template);
 

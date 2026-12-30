@@ -785,6 +785,12 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "require_base_revision"));
         }
         bool strict = check.ValueKind == JsonValueKind.True;
+        if (payload.TryGetProperty("cloud_bindings", out var cloudBindings)
+            && (!strict || cloudBindings.ValueKind != JsonValueKind.Object
+                || payload.EnumerateObject().Count(p => p.NameEquals("cloud_bindings")) != 1))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
         if (!ReadBaseRevision(payload, out var revision, allowZero: true) || revision == int.MaxValue || (strict && revision is null))
         {
             return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "base_revision"));
@@ -814,7 +820,7 @@ internal sealed partial class AgentService : IMonitorHost
         ServerTaskChange change;
         try
         {
-            change = _config.UpsertFromServer(taskJson, baseRevision, credentials, DateTimeOffset.UtcNow, strict);
+            change = _config.UpsertFromServer(taskJson, baseRevision, credentials, DateTimeOffset.UtcNow, strict, cloudBindings);
         }
         catch (ConfigException ex) when (ex.IsConflict)
         {

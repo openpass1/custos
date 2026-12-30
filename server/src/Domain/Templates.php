@@ -18,6 +18,7 @@ final class Templates
 {
     private const JSON_FLAGS = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES;
     public const STALE = 'templates.error.stale';
+    public const MISSING_PASSWORD = 'templates.preview.password_missing';
 
     public function __construct(private readonly Db $db, private readonly TaskEdits $edits)
     {
@@ -204,6 +205,167 @@ final class Templates
         return self::mapCredentials($task, $map);
     }
 
+    /** Look at precisely the same recipients, links, capabilities and accounts as at confirmation. No writes. */
+    public function preview(array $template, array $scope, array $user): array
+    {
+        return $this->db->transaction(function () use ($template, $scope, $user) {
+            $plan = $this->reviewLocked($template, $scope, $user);
+            $rows = [];
+            foreach ($plan['items'] as $item) {
+                $rows[] = ['agent' => self::previewAgent($item), 'before' => $item['error'] === null ? $item['before'] : null,
+                    'after' => $item['after'],
+                    'error' => $item['error'], 'required' => $item['required']];
+            }
+            return ['fingerprint' => $plan['fingerprint'], 'rows' => $rows];
+        });
+    }
+
+    /** The fingerprint is from the server session. Do not accept the recipient list or task definitions from a confirmation form. */
+    public function applyReviewed(array $template, array $scope, array $passwords, array $user, string $fingerprint): array
+    {
+        return $this->db->transaction(function () use ($template, $scope, $passwords, $user, $fingerprint) {
+            $plan = $this->reviewLocked($template, $scope, $user);
+            if (!hash_equals($plan['fingerprint'], $fingerprint)) {
+                throw new \InvalidArgumentException(self::STALE);
+            }
+            foreach ($plan['items'] as $item) {
+                foreach ($item['required'] as $ref) {
+                    if (!is_string($passwords[$ref] ?? null) || $passwords[$ref] === '') {
+                        throw new \InvalidArgumentException(self::MISSING_PASSWORD);
+                    }
+                }
+            }
+            return $this->sendLocked($plan['template'], $plan['items'], $passwords, $plan['user']);
+        });
+    }
+
+    private function lockTemplate(array $template): array
+    {
+        $row = $this->db->one('SELECT * FROM templates WHERE id = ? FOR UPDATE', [$template['id']]);
+        if ($row === null || (int) $row['revision'] !== (int) $template['revision']) {
+            throw new \InvalidArgumentException(self::STALE);
+        }
+        return self::decode($row);
+    }
+
+    private function reviewLocked(array $template, array $scope, array $user): array
+    {
+        $template = $this->lockTemplate($template);
+        // Delivery takes the same locks in agent then operator order for workspace-managed machines.
+        $agents = $this->recipients((int) $template['id'], $scope);
+        $actor = $this->db->one('SELECT id, login, auth_epoch, workspace_owner FROM users WHERE id = ? AND disabled = 0 FOR UPDATE',
+            [$user['id']]);
+        if ($actor === null || $actor['login'] !== $user['login']
+            || (isset($user['auth_epoch']) && (int) $actor['auth_epoch'] !== (int) $user['auth_epoch'])
+            || (isset($user['workspace_owner']) && (bool) $actor['workspace_owner'] !== (bool) $user['workspace_owner'])) {
+            throw new \InvalidArgumentException(self::STALE);
+        }
+        $items = $this->planLocked($template, $agents, $actor);
+        $review = [$actor, $template['id'], $template['uuid'], $template['name'], $template['revision'],
+            $template['task'], $template['credential_list'], $scope['target'], $scope['group_id'] ?? ''];
+        foreach ($items as $item) {
+            // Stable input only. Never include a password, an encrypted secret or a ticking heartbeat timestamp.
+            $item['agent'] = self::agentState($item['agent']);
+            $review[] = $item;
+        }
+        $fingerprint = hash('sha256', json_encode($review, self::JSON_FLAGS | JSON_THROW_ON_ERROR));
+        return ['template' => $template, 'user' => $actor, 'items' => $items, 'fingerprint' => $fingerprint];
+    }
+
+    /** Re-resolve the scope under the template and agent locks. Disabled machines have explicit refusal rows. */
+    private function recipients(int $templateId, array $scope): array
+    {
+        $join = '';
+        $params = [];
+        switch ($scope['target'] ?? '') {
+            case 'selected':
+                $ids = $scope['agent_ids'] ?? [];
+                if (!is_array($ids)) {
+                    throw new \InvalidArgumentException(self::STALE);
+                }
+                if ($ids === []) {
+                    return [];
+                }
+                foreach ($ids as $id) {
+                    if (!is_string($id) || !preg_match(WorkspaceProtocol::UUID, $id)) {
+                        throw new \InvalidArgumentException(self::STALE);
+                    }
+                }
+                $params = array_values(array_unique($ids));
+                $where = 'a.id IN (' . implode(',', array_fill(0, count($params), '?')) . ')';
+                break;
+            case 'group':
+                $group = $scope['group_id'] ?? '';
+                if ($group === '') {
+                    return [];
+                }
+                if ($group === 'none') {
+                    $where = 'a.group_id IS NULL';
+                } elseif (is_string($group) && preg_match('/\A[1-9][0-9]{0,9}\z/', $group)) {
+                    $where = 'a.group_id = ?';
+                    $params[] = $group;
+                } else {
+                    throw new \InvalidArgumentException(self::STALE);
+                }
+                break;
+            case 'linked':
+                $join = 'JOIN template_links l ON l.agent_id = a.id';
+                $where = 'l.template_id = ?';
+                $params[] = $templateId;
+                break;
+            default:
+                throw new \InvalidArgumentException(self::STALE);
+        }
+        $agents = $this->db->all("SELECT a.*, g.name AS group_name FROM agents a $join
+            LEFT JOIN agent_groups g ON g.id = a.group_id WHERE a.status <> 'pending' AND $where ORDER BY a.id FOR UPDATE", $params);
+        if ($scope['target'] === 'selected' && count($agents) !== count($params)) {
+            throw new \InvalidArgumentException(self::STALE);
+        }
+        $timeout = $this->db->value("SELECT value FROM settings WHERE name = 'offline_after_min' FOR UPDATE")
+            ?? Settings::DEFAULTS['offline_after_min'];
+        foreach ($agents as $i => $agent) {
+            $agents[$i]['online'] = Agents::isOnline($agent, (int) $timeout);
+        }
+        return $agents;
+    }
+
+    /** Keep account identities and permissions in the server-side comparison, away from the view. */
+    private static function agentState(array $agent): array
+    {
+        $fields = ['id', 'hostname', 'display_name', 'time_zone', 'machine_guid', 'key_sha256', 'public_key', 'group_id', 'group_name',
+            'status', 'online', 'config_revision', 'allow_remote_edit', 'workspace_managed', 'workspace_revoked', 'workspace',
+            'agent_version', 'edition', 'cloud_destinations'];
+        $state = array_intersect_key($agent, array_flip($fields));
+        $state['supports_shortening'] = TaskForm::supportsPathShortening($agent);
+        $accounts = TaskEdits::credentials($agent);
+        ksort($accounts);
+        foreach ($accounts as $id => $account) {
+            $state['accounts'][$id] = [$account['kind'] ?? '', $account['user'] ?? '', $account['domain'] ?? null,
+                !empty($account['has_secret'])];
+        }
+        return $state;
+    }
+
+    /** The view needs only the cloud identities used by these two definitions, never the whole A.6. */
+    private static function previewAgent(array $item): array
+    {
+        $agent = $item['agent'];
+        $view = array_intersect_key($agent, array_flip(['id', 'hostname', 'display_name', 'time_zone', 'group_name', 'online']));
+        $accounts = TaskEdits::credentials($agent);
+        $shown = [];
+        foreach ($item['error'] === null ? [$item['before'], $item['after']] : [] as $task) {
+            foreach ((array) ($task['destinations'] ?? []) as $d) {
+                $id = $d['credential_id'] ?? null;
+                if (is_string($id) && in_array($d['kind'] ?? null, TaskForm::CLOUD_KINDS, true)
+                    && ($accounts[$id]['kind'] ?? null) === $d['kind']) {
+                    $shown[$id] = ['id' => $id, 'kind' => $d['kind'], 'user' => $accounts[$id]['user'] ?? ''];
+                }
+            }
+        }
+        $view['credentials'] = json_encode(array_values($shown), self::JSON_FLAGS);
+        return $view;
+    }
+
     /**
      * Applies the template to machines. Passwords are needed for the template's accounts, except on machines that
      * already have that account from an earlier application.
@@ -216,10 +378,7 @@ final class Templates
     public function apply(array $template, array $agents, array $passwords, array $user): array
     {
         return $this->db->transaction(function () use ($template, $agents, $passwords, $user) {
-            $row = $this->db->one('SELECT * FROM templates WHERE id = ? FOR UPDATE', [$template['id']]);
-            if ($row === null || (int) $row['revision'] !== (int) $template['revision']) {
-                throw new \InvalidArgumentException(self::STALE);
-            }
+            $template = $this->lockTemplate($template);
             if ($agents === []) {
                 return [];
             }
@@ -232,11 +391,11 @@ final class Templates
             foreach ($selected as $id => $agent) {
                 $selected[$id] = $locked[$id] ?? array_replace($agent, ['status' => 'missing']);
             }
-            return $this->applyLocked(self::decode($row), $selected, $passwords, $user);
+            return $this->sendLocked($template, $this->planLocked($template, $selected, $user), $passwords, $user);
         });
     }
 
-    private function applyLocked(array $template, array $agents, array $passwords, array $user): array
+    private function planLocked(array $template, array $agents, array $user): array
     {
         // SQL Server and MongoDB may have no account. Once one is specified it needs a password,
         // just like Oracle and Firebird. A shared account must satisfy every engine that uses it.
@@ -246,13 +405,30 @@ final class Templates
                 $requiresPassword[$server['credential_id']] = true;
             }
         }
-        $results = [];
+        $items = [];
         foreach ($agents as $agent) {
+            $link = $this->db->one('SELECT * FROM template_links WHERE template_id = ? AND agent_id = ? FOR UPDATE',
+                [$template['id'], $agent['id']]);
+            $namespace = $link['id_namespace'] ?? $agent['id'];
+            $taskId = self::machineId($template, $namespace, $template['uuid']);
+            $target = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ? FOR UPDATE', [$agent['id'], $taskId]);
+            $previous = $link === null ? null : $this->db->one(
+                "SELECT agent_id, task_id, kind, status, JSON_EXTRACT(payload, '$.base_revision') AS base_revision,
+                        (status IN ('queued', 'delivered') AND expires_at > ?) AS active FROM commands WHERE id = ? FOR UPDATE",
+                [Time::now(), $link['command_id']]
+            );
+            if ($previous !== null) {
+                $previous['base_revision'] = json_decode($previous['base_revision'] ?? 'null', true);
+            }
+            $conflicts = $this->conflicts($agent['id'], $taskId, $target, $link, $previous);
+            $task = null;
             $error = null;
-            $command = null;
+            $required = [];
+            $bindings = [];
             if ($agent['status'] !== 'approved') {
                 $error = ['key' => 'templates.apply.not_approved', 'params' => []];
-            } elseif (!empty($agent['workspace_managed']) && empty($user['workspace_owner'])) {
+            } elseif (!empty($agent['workspace_managed']) && (empty($user['workspace_owner'])
+                || empty(json_decode($agent['workspace'] ?? 'null', true)['revision']))) {
                 $error = ['key' => 'workspace.denied', 'params' => []];
             } elseif (TaskEdits::remoteEditOff($agent)) {
                 $error = ['key' => 'templates.apply.remote_edit_off', 'params' => []];
@@ -266,14 +442,10 @@ final class Templates
                 && !TaskForm::supportsPathShortening($agent)) {
                 $error = ['key' => 'templates.apply.path_shortening_unsupported', 'params' => []];
             } else {
-                $link = $this->db->one('SELECT * FROM template_links WHERE template_id = ? AND agent_id = ? FOR UPDATE',
-                    [$template['id'], $agent['id']]);
-                $namespace = $link['id_namespace'] ?? $agent['id'];
                 $task = self::machineTask($template, $namespace);
                 $existing = TaskEdits::credentials($agent);
-                $reason = $this->targetError($agent, $link, $task);
+                $reason = $this->targetError($agent, $link, $task, $target, $previous, $conflicts);
                 $error = $reason !== null ? ['key' => $reason, 'params' => []] : $this->cloudAccounts($agent, $task, $existing);
-                $secrets = [];
                 foreach ($error === null ? TaskForm::credentialRefs($template['task']) : [] as $ref) {
                     $c = $template['credential_list'][$ref] ?? null;
                     if ($c === null || (isset($requiresPassword[$ref]) && $c['kind'] !== 'db')) {
@@ -282,35 +454,87 @@ final class Templates
                     }
                     $machineId = self::machineId($template, $namespace, $ref);
                     if (isset($existing[$machineId]) && ($link === null || !self::sameAccount($existing[$machineId], $c))) {
-                        $error = ['key' => 'templates.apply.account_conflict', 'params' => ['account' => self::accountName($c)]];
+                        $error = ['key' => 'templates.apply.account_conflict', 'params' => ['account' => $c['kind'] === 's3' ? 'S3' : self::accountName($c)]];
                         break;
                     }
-                    $password = (string) ($passwords[$ref] ?? '');
                     $allowEmpty = $c['kind'] === 'db' && !isset($requiresPassword[$ref]);
-                    if ($password !== '' || ($allowEmpty && !isset($existing[$machineId]))) {
-                        $secrets[$machineId] = ['kind' => $c['kind'], 'user' => $c['user'], 'domain' => $c['domain'], 'password' => $password];
-                    } elseif (!$allowEmpty && empty($existing[$machineId]['has_secret'])) {
-                        $error = ['key' => 'templates.apply.no_password', 'params' => ['account' => self::accountName($c)]];
-                        break;
+                    $bindings[$ref] = ['id' => $machineId, 'create_empty' => $allowEmpty && !isset($existing[$machineId])];
+                    if (!$allowEmpty && empty($existing[$machineId]['has_secret'])) {
+                        $required[] = $ref;
                     }
                 }
-                if ($error === null) {
-                    $base = $this->edits->baseRevision($agent, $task['id']);
-                    $command = $this->edits->upsert($agent, $task, $base, $secrets, $user, requireBaseRevision: true);
-                    $values = [$template['revision'], $base, $command, Time::now(), $user['login']];
-                    $this->db->exec(
-                        'INSERT INTO template_links (template_id, agent_id, task_id, id_namespace, template_revision, base_revision,
-                                                     command_id, applied_at, applied_by)
-                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                         ON DUPLICATE KEY UPDATE template_revision = ?, base_revision = ?, command_id = ?, applied_at = ?, applied_by = ?,
-                                                 command_done = NULL',
-                        [$template['id'], $agent['id'], $task['id'], $namespace, ...$values, ...$values]
-                    );
+            }
+            $items[] = [
+                'agent' => $agent, 'namespace' => $namespace, 'link' => $link, 'previous' => $previous, 'conflicts' => $conflicts,
+                'before' => $target && !$target['deleted'] ? TaskEdits::decode($target['data']) : null,
+                'after' => $error === null ? $task : null, 'error' => $error, 'required' => $error === null ? $required : [],
+                'bindings' => $bindings, 'base' => $error === null ? $this->edits->baseRevision($agent, $taskId) : null,
+            ];
+        }
+        return $items;
+    }
+
+    /** Encrypt only after the entire review has been verified, with links and commands committed together. */
+    private function sendLocked(array $template, array $items, array $passwords, array $user): array
+    {
+        $results = [];
+        foreach ($items as $item) {
+            $agent = $item['agent'];
+            $task = $item['after'];
+            $error = $item['error'];
+            $command = null;
+            $secrets = [];
+            foreach ($error === null ? $item['bindings'] : [] as $ref => $binding) {
+                $c = $template['credential_list'][$ref];
+                $password = is_string($passwords[$ref] ?? null) ? $passwords[$ref] : '';
+                if ($password !== '' || $binding['create_empty']) {
+                    $secrets[$binding['id']] = ['kind' => $c['kind'], 'user' => $c['user'], 'domain' => $c['domain'], 'password' => $password];
+                } elseif (in_array($ref, $item['required'], true)) {
+                    $error = ['key' => 'templates.apply.no_password', 'params' => ['account' => $c['kind'] === 's3' ? 'S3' : self::accountName($c)]];
+                    break;
                 }
+            }
+            if ($error === null) {
+                $base = $item['base'];
+                $command = $this->edits->upsert($agent, $task, $base, $secrets, $user, requireBaseRevision: true);
+                $values = [$template['revision'], $base, $command, Time::now(), $user['login']];
+                $this->db->exec(
+                    'INSERT INTO template_links (template_id, agent_id, task_id, id_namespace, template_revision, base_revision,
+                                                 command_id, applied_at, applied_by)
+                     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     ON DUPLICATE KEY UPDATE template_revision = ?, base_revision = ?, command_id = ?, applied_at = ?, applied_by = ?,
+                                             command_done = NULL',
+                    [$template['id'], $agent['id'], $task['id'], $item['namespace'], ...$values, ...$values]
+                );
             }
             $results[] = ['agent' => $agent, 'command' => $command, 'error' => $error];
         }
         return $results;
+    }
+
+    /** The queued edit of this link alone may be replaced. A completed edit still needs a newer A.6 snapshot. */
+    private function conflicts(string $agentId, string $taskId, ?array $target, ?array $link, ?array $previous): array
+    {
+        $replaceable = ($previous['status'] ?? null) === 'queued' ? $link['command_id'] : null;
+        return $this->db->all(
+            "SELECT id, kind, status FROM commands WHERE agent_id = ? AND task_id = ? AND id <> ?
+             AND kind IN ('task.upsert', 'task.delete', 'task.enable', 'task.disable', 'task.schedule')
+             AND ((status IN ('queued', 'delivered') AND expires_at > ?)
+                  OR (kind = 'task.upsert' AND status = 'done' AND JSON_EXTRACT(payload, '$.base_revision') >= ?))
+             ORDER BY id FOR UPDATE",
+            [$agentId, $taskId, $replaceable ?? '', Time::now(), (int) ($target['revision'] ?? 0)]
+        );
+    }
+
+    /** Exact label from the A.6 snapshot. Only an authenticated cloud connection can be selected. */
+    public static function cloudBinding(?array $account, string $kind): ?string
+    {
+        $user = $account['user'] ?? null;
+        if (($account['kind'] ?? null) !== $kind || !is_string($user) || !preg_match('/\S/u', $user)
+            || ($account['has_secret'] ?? null) !== true) {
+            return null;
+        }
+        return hash('sha256', $user);
     }
 
     public static function sameAccount(array $existing, array $expected): bool
@@ -322,47 +546,33 @@ final class Templates
     }
 
     /** A template must never take over a different task or silently supersede a manual edit. */
-    private function targetError(array $agent, ?array $link, array $task): ?string
+    private function targetError(array $agent, ?array $link, array $task, ?array $target, ?array $previous, array $conflicts): ?string
     {
         $taskId = $task['id'];
         if ($link !== null && ($link['task_id'] !== $taskId || $link['id_namespace'] === null)) {
             // The original registration may already have been replaced before migration 027.
             return 'templates.apply.link_conflict';
         }
-        if ($link !== null && $agent['config_revision'] === null) {
+        // Before the first A.6, even an unlinked template might pick up cloud account metadata
+        // left by the former registration. Wait until the machine itself has confirmed its state.
+        if ($agent['config_revision'] === null) {
             return 'templates.apply.await_snapshot';
         }
-        $target = $this->db->one('SELECT * FROM tasks WHERE agent_id = ? AND id = ? FOR UPDATE', [$agent['id'], $taskId]);
         if (ApplicationTasks::protectedTask($target)) {
             return 'application.local';
         }
         if ($target !== null && ($link === null || $target['deleted'] || !str_starts_with((string) $target['updated_by'], 'server:'))) {
             return 'templates.apply.task_conflict';
         }
-        $previous = $link === null ? null : $this->db->one(
-            'SELECT agent_id, task_id, kind, status, payload FROM commands WHERE id = ? FOR UPDATE', [$link['command_id']]
-        );
         if ($previous !== null && ($previous['agent_id'] !== $agent['id'] || $previous['task_id'] !== $taskId || $previous['kind'] !== 'task.upsert')) {
             return 'templates.apply.link_conflict';
         }
-        // Only a queued command of this link may be superseded. Agents::replace cancels it
-        // when the registration key changes. Once delivered, wait for the outcome and snapshot.
-        // A done edit with no newer snapshot is still pending (A.4), even if two edits
-        // were created in the same second and their order cannot be inferred from timestamps.
-        $replaceable = ($previous['status'] ?? null) === 'queued' ? $link['command_id'] : null;
-        if ($this->db->value(
-            "SELECT id FROM commands WHERE agent_id = ? AND task_id = ? AND id <> ?
-             AND kind IN ('task.upsert', 'task.delete', 'task.enable', 'task.disable', 'task.schedule')
-             AND ((status IN ('queued', 'delivered') AND expires_at > ?)
-                  OR (kind = 'task.upsert' AND status = 'done' AND JSON_EXTRACT(payload, '$.base_revision') >= ?))
-             LIMIT 1 FOR UPDATE",
-            [$agent['id'], $taskId, $replaceable ?? '', Time::now(), (int) ($target['revision'] ?? 0)]
-        ) !== null) {
+        if ($conflicts !== []) {
             return 'templates.apply.task_conflict';
         }
         // A.4 applies base + 1. Keep the base on the link even after command history expires.
         // Older links have it in the command, if retained.
-        $base = $link['base_revision'] ?? json_decode($previous['payload'] ?? '{}', true)['base_revision'] ?? null;
+        $base = $link['base_revision'] ?? $previous['base_revision'] ?? null;
         if ($link !== null && ($base === null || ($previous === null && $link['command_done'] === null))) {
             // No evidence of the outcome after history cleanup. Only an unchanged definition is safe.
             $stored = TaskEdits::decode($target['data'] ?? '{}');
@@ -400,11 +610,11 @@ final class Templates
                 continue;
             }
             $kept = $before[(string) ($d['id'] ?? '')] ?? null;
-            if (is_string($kept) && ($existing[$kept]['kind'] ?? null) === $kind) {
+            if (is_string($kept) && self::cloudBinding($existing[$kept] ?? null, $kind) !== null) {
                 $task['destinations'][$i]['credential_id'] = $kept;
                 continue;
             }
-            $accounts = array_values(array_filter($existing, fn($c) => ($c['kind'] ?? null) === $kind));
+            $accounts = array_values(array_filter($existing, fn($c) => self::cloudBinding($c, $kind) !== null));
             if (count($accounts) !== 1) {
                 return ['key' => $accounts === [] ? 'templates.apply.cloud_account' : 'templates.apply.cloud_accounts',
                         'params' => ['service' => ['key' => 'credential.kind.' . $kind, 'params' => []]]];

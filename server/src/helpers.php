@@ -366,16 +366,42 @@ function anomaly_text(?string $json): string
     return implode(', ', $parts);
 }
 
+/** Keep ordinary file paths intact. A legacy host or path may instead hold a URI with a secret. */
+function summary_location(string $value, bool $host = false): string
+{
+    $uri = trim($value);
+    if (strpbrk($uri, '@/?#') === false) {
+        return $value;
+    }
+    $absolute = preg_match('~^[a-z][a-z0-9+.-]+://~i', $uri);
+    if (!$absolute && !$host && !preg_match('~^//(?:[^/]*@|.*\?)~s', $uri)) {
+        return $value;
+    }
+    $parts = parse_url($absolute ? $uri : '//' . ltrim($uri, '/'));
+    if ($parts === false) {
+        return '…';
+    }
+    if (!isset($parts['user']) && !isset($parts['query']) && !isset($parts['fragment'])
+        && !preg_match('~/(?:install/linux/|bot\d+:)~i', $parts['path'] ?? '')) {
+        return $value;
+    }
+    if (empty($parts['host'])) {
+        return '…';
+    }
+    $scheme = !$host && isset($parts['scheme']) ? $parts['scheme'] . '://' : '';
+    return $scheme . $parts['host'] . (isset($parts['port']) ? ':' . $parts['port'] : '') . '/…';
+}
+
 /** A destination of a task in a few words: a path, "USB «LABEL» \\path", "sftp://host/path", "s3://bucket". */
 function destination_label(array $d): string
 {
     $kind = (string) ($d['kind'] ?? '');
-    $path = (string) ($d['path'] ?? '');
+    $path = summary_location((string) ($d['path'] ?? ''));
     return match ($kind) {
         'local', 'unc' => $path,
         'usb' => trim('USB «' . ($d['usb_label'] ?? '') . '» ' . $path),
-        's3' => 's3://' . ($d['bucket'] ?? '') . ($path !== '' ? '/' . ltrim($path, '/') : ''),
-        default => $kind . '://' . ($d['host'] ?? '') . ($path !== '' ? '/' . ltrim($path, '/') : ''),
+        's3' => 's3://' . summary_location((string) ($d['bucket'] ?? ''), true) . ($path !== '' ? '/' . ltrim($path, '/') : ''),
+        default => $kind . '://' . summary_location((string) ($d['host'] ?? ''), true) . ($path !== '' ? '/' . ltrim($path, '/') : ''),
     };
 }
 
@@ -397,7 +423,7 @@ function task_route(array $task, ?array $applicationCheck = null): string
         };
         return $label . ' · ' . t('application.readiness.' . ($applicationCheck['readiness'] ?? 'unknown'));
     }
-    $sources = array_map(fn($s) => (string) ($s['path'] ?? ''), array_filter((array) ($task['sources'] ?? []), 'is_array'));
+    $sources = array_map(fn($s) => summary_location((string) ($s['path'] ?? '')), array_filter((array) ($task['sources'] ?? []), 'is_array'));
     $destinations = array_map('destination_label', array_filter((array) ($task['destinations'] ?? []), 'is_array'));
     $type = (string) ($task['backup_type'] ?? '');
     $head = t('summary.type.' . $type);
@@ -499,14 +525,14 @@ function db_servers_label(array $task): string
         }
         $engine = is_string($server['engine'] ?? null) ? $server['engine'] : '';
         $name = db_engine_label($engine);
-        $path = is_string($server['database_path'] ?? null) ? $server['database_path'] : '';
+        $path = is_string($server['database_path'] ?? null) ? summary_location($server['database_path']) : '';
         if ($engine === 'sqlite') {
             $parts[] = trim($name . ' ' . $path);
             continue;
         }
         $host = is_string($server['host'] ?? null) ? $server['host'] : '';
         // A host field should never contain a connection URI with embedded credentials.
-        if (str_contains($host, '@') || str_contains($host, '://')) {
+        if (strpbrk($host, '@?#') !== false || str_contains($host, '://')) {
             $host = '…';
         }
         if (isset($server['port'])) {

@@ -325,7 +325,12 @@ final class TasksController extends Controller
         if (!$form->valid()) {
             return $this->editor($agent, $form->view, $form->errors, null, true, 422);
         }
-        $this->app->taskEdits()->save($agent, $form, 0, $this->user());
+        try {
+            $this->app->taskEdits()->save($agent, $form, 0, $this->user());
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect('/agents/' . $agent['id']);
+        }
         $this->audit('task.create', 'agent', $agent['id'], ['name' => Agents::name($agent), 'task' => $form->view['name']]);
         $this->session->flash('info', $this->t('task_form.flash.created'));
         return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $base['id']);

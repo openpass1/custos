@@ -96,7 +96,7 @@ final class Commands
      * - A repeated simple command (run, stop, enable…) for the same task that has not been delivered yet is not
      *   queued twice: the waiting one is returned.
      * - A new task.upsert replaces an undelivered task.upsert of the same task: the agent gets only the latest edit, and
-     *   passwords entered with the earlier one go along unless entered again.
+     *   ordinary edits retain passwords entered earlier. Template confirmations always stand alone.
      * - A new update.install or sevenzip.update replaces an undelivered one of the same kind.
      *
      * @param array{id: int, login: string}|null $user
@@ -130,15 +130,21 @@ final class Commands
                 }
                 $waiting = [];
             }
-            if ($kind === 'task.upsert') {
-                $refs = $waiting !== [] && !empty($payload->require_base_revision)
-                    ? TaskForm::credentialRefs(json_decode(json_encode($payload->task), true)) : null;
+            // A blank field on a template confirmation keeps the password on the machine. Never
+            // inherit a secret from a superseded distribution or turn it into an ordinary edit.
+            if ($kind === 'task.upsert' && empty($payload->require_base_revision)) {
                 foreach ($waiting as $row) {
                     $old = json_decode($row['payload'], false);
+                    if (!empty($old->require_base_revision) || $this->db->value(
+                        'SELECT 1 FROM template_links WHERE agent_id = ? AND task_id = ? AND command_id = ? FOR UPDATE',
+                        [$agentId, $taskId, $row['id']]
+                    )) {
+                        throw new \DomainException('commands.error.task_sync');
+                    }
                     if (isset($old->secrets) && is_object($old->secrets)) {
                         $payload->secrets = is_object($payload->secrets ?? null) ? $payload->secrets : new \stdClass();
                         foreach (get_object_vars($old->secrets) as $credentialId => $secret) {
-                            if (($refs === null || in_array($credentialId, $refs, true)) && !property_exists($payload->secrets, $credentialId)) {
+                            if (!property_exists($payload->secrets, $credentialId)) {
                                 $payload->secrets->$credentialId = $secret;
                             }
                         }
@@ -381,12 +387,20 @@ final class Commands
         }
         $cloud = [];
         foreach ($payload['task']['destinations'] ?? [] as $d) {
-            if (isset($d['credential_id']) && in_array($d['kind'] ?? '', TaskForm::CLOUD_KINDS, true)) {
-                if (($accounts[$d['credential_id']]['kind'] ?? null) !== $d['kind'] || isset($payload['secrets'][$d['credential_id']])) {
+            if (in_array($d['kind'] ?? '', TaskForm::CLOUD_KINDS, true)) {
+                $id = $d['credential_id'] ?? '';
+                // Recheck the latest A.6. An older pending cloud distribution without a binding
+                // must be reviewed again because we cannot tell which user was originally selected.
+                if (!is_string($id) || isset($payload['secrets'][$id]) || !isset($payload['cloud_bindings'][$id])
+                    || $payload['cloud_bindings'][$id] !== Templates::cloudBinding($accounts[$id] ?? null, $d['kind'])) {
                     return false;
                 }
-                $cloud[$d['credential_id']] = true;
+                $cloud[$id] = true;
             }
+        }
+        if (array_key_exists('cloud_bindings', $payload)
+            && ($cloud === [] || !is_array($payload['cloud_bindings']) || count($cloud) !== count($payload['cloud_bindings']))) {
+            return false;
         }
         $refs = TaskForm::credentialRefs($payload['task']);
         foreach ($refs as $id) {

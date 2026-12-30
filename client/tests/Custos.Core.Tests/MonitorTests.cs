@@ -681,6 +681,109 @@ public sealed class ServerConfigTests : IDisposable
     }
 
     [Fact]
+    public void Template_delivery_pins_the_exact_A6_cloud_label_before_writing_other_accounts()
+    {
+        const string user = "Cafe\u0301 Иван +测试@example.org";
+        const string digest = "6ed082b3694366afd64fc65fcf6a962b71078dc75e40ff6c4cde612cf612f40c";
+        var drive = _store.SaveCloudAccount(null, CredentialKinds.GDrive, user, "first-token", "lab");
+        var account = new ServerCredential(CredentialId, CredentialKinds.Windows, "operator", "OFFICE", "initial");
+        var task = new TaskDefinition
+        {
+            Id = TaskId, Name = "Files", Enabled = false,
+            Destinations =
+            [
+                new TaskDestination { Kind = drive.Kind, CredentialId = drive.Id, Path = "first" },
+                new TaskDestination { Kind = drive.Kind, CredentialId = drive.Id, Path = "second" },
+                new TaskDestination { Kind = DestinationKinds.Unc, CredentialId = account.Id, Path = @"\\nas\files" },
+            ],
+        };
+        var json = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        var bindings = JsonSerializer.SerializeToElement(new JsonObject { [drive.Id] = digest }, TestJson.Default.JsonNode);
+        var initial = _store.UpsertFromServer(json, 0, [account], Now, requireBaseRevision: true, cloudBindings: bindings);
+        Assert.Equal(1, initial.Saved.Revision);
+        _store.UpdateCloudToken(drive.Id, "refreshed-token");
+        var updated = _store.UpsertFromServer(json, 1, [], Now, requireBaseRevision: true, cloudBindings: bindings);
+        Assert.Equal(2, updated.Saved.Revision);
+        Assert.Null(updated.Saved.ExtensionData);
+        foreach (string text in new[] { File.ReadAllText(_temp.Combine("config", ConfigStore.TasksFileName)),
+                     Encoding.UTF8.GetString(_store.BuildSnapshot(new LinkState())) })
+        {
+            Assert.DoesNotContain("cloud_bindings", text, StringComparison.Ordinal);
+            Assert.DoesNotContain(digest, text, StringComparison.Ordinal);
+            Assert.DoesNotContain("refreshed-token", text, StringComparison.Ordinal);
+        }
+
+        var reconnected = _store.SaveCloudAccount(drive.Id, drive.Kind, "another@example.org", "new-token", "lab");
+        Assert.Equal(drive.Id, reconnected.Id);
+        long before = _store.ConfigRevision;
+        var replacement = account with { Secret = "replacement" };
+        var conflict = Assert.Throws<ConfigException>(() =>
+            _store.UpsertFromServer(json, 2, [replacement], Now, requireBaseRevision: true, cloudBindings: bindings));
+        Assert.True(conflict.IsConflict);
+        Assert.Equal(ServerTaskRevision.Conflict, conflict.Message);
+        Assert.Equal(before, _store.ConfigRevision);
+        Assert.Equal("initial", _store.GetPassword(account.Id));
+        Assert.Equal("new-token", _store.GetPassword(drive.Id));
+        Assert.Equal(2, _store.GetTask(task.Id)!.Revision);
+
+        // A deployment issued by an older Panel has no account digest.
+        Assert.Equal(3, _store.UpsertFromServer(json, 2, [], Now, requireBaseRevision: true).Saved.Revision);
+    }
+
+    [Fact]
+    public void Cloud_bindings_require_a_complete_unique_set_of_known_accounts_and_providers()
+    {
+        const string digest = "906c3bf7546e06532daedb048004a8ad382ad51f36bc6f1eadde28f347c82f0a";
+        var first = _store.SaveCloudAccount(null, CredentialKinds.Dropbox, "Cloud@Example.ORG", "first-token", "lab");
+        var second = _store.SaveCloudAccount(null, CredentialKinds.YaDisk, first.User, "second-token", "lab");
+        var disconnected = new Credential { Id = CredentialId, Kind = first.Kind, User = first.User };
+        _store.Import([], [(disconnected, null)], "local:admin", Now, keepIds: true);
+        var task = new TaskDefinition
+        {
+            Id = TaskId, Name = "Two clouds", Enabled = false,
+            Destinations =
+            [
+                new TaskDestination { Kind = first.Kind, CredentialId = first.Id },
+                new TaskDestination { Kind = second.Kind, CredentialId = second.Id },
+            ],
+        };
+        long before = _store.ConfigRevision;
+        JsonElement Definition() => JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        static string Pair(string id, string hash = digest) => "\"" + id + "\":\"" + hash + "\"";
+        string Map(string head) => "{" + head + "," + Pair(second.Id) + "}";
+        string valid = Map(Pair(first.Id));
+        void Reject(string map, bool strict = true)
+        {
+            using var bindings = JsonDocument.Parse(map);
+            Assert.True(Assert.Throws<ConfigException>(() =>
+                _store.UpsertFromServer(Definition(), 0, [], Now, strict, bindings.RootElement)).IsConflict);
+            Assert.Equal(before, _store.ConfigRevision);
+            Assert.Empty(_store.GetTasks());
+        }
+        foreach (string invalid in new[] { "null", "[]", "{}", "true", "{\"bad\":1}", "{" + Pair(first.Id) + "}",
+                     Map(Pair(first.Id) + "," + Pair(first.Id)), Map(Pair(first.Id.ToUpperInvariant()) + "," + Pair(first.Id)),
+                     Map(Pair(first.Id) + "," + Pair(CredentialId)), Map(Pair(first.Id, digest.ToUpperInvariant())),
+                     Map(Pair(first.Id, digest[..63])), Map(Pair(first.Id, new string('0', 64))), Map("\"" + first.Id + "\":null") })
+        {
+            Reject(invalid);
+        }
+        Reject(valid, strict: false);
+        task.Destinations[0].Kind = second.Kind;
+        Reject(valid);
+        task.Destinations[0].Kind = first.Kind;
+        task.Destinations[0].CredentialId = null;
+        Reject(valid);
+        task.Destinations[0].CredentialId = CredentialId;
+        Reject(Map(Pair(CredentialId)));
+        string unknown = Guid.NewGuid().ToString();
+        task.Destinations[0].CredentialId = unknown;
+        Reject(Map(Pair(unknown)));
+        task.Destinations[0].CredentialId = first.Id;
+        using var accepted = JsonDocument.Parse(valid);
+        Assert.Equal(1, _store.UpsertFromServer(Definition(), 0, [], Now, true, accepted.RootElement).Saved.Revision);
+    }
+
+    [Fact]
     public void The_server_cannot_send_an_ssh_key_or_a_task_without_an_id()
     {
         Assert.Throws<ConfigException>(() => _store.UpsertFromServer(TaskJson("x", "server:a"), 0,

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\Input;
+use Custos\Domain\InvalidInput;
 use Custos\Domain\TaskForm;
 use Custos\Domain\Templates;
 use Custos\Http\Response;
@@ -65,14 +67,12 @@ final class TemplatesController extends Controller
         }
         $links = array_column($this->app->templates()->links($template['id']), null, 'agent_id');
         $agents = array_values(array_filter($this->app->agents()->all(), fn($a) => $a['status'] !== 'pending'));
-        $refs = TaskForm::credentialRefs($template['task']);
         return $this->render('templates/show', [
             'section' => 'templates',
             'tpl' => $template,
             'links' => $links,
             'agents' => $agents,
             'groups' => $this->app->groups()->all(),
-            'accounts' => array_values(array_filter(array_map(fn($ref) => $template['credential_list'][$ref] ?? null, $refs))),
             'live' => self::REFRESH_S,
         ], $this->t('templates.show.title', ['name' => $template['name']]));
     }
@@ -118,7 +118,7 @@ final class TemplatesController extends Controller
         return $this->redirect('/templates');
     }
 
-    /** Applies the template: target "group" (group_id) or "selected" (agent_ids[]); passwords[account id]. */
+    /** First POST selects recipients. Only the second POST can authorize a reviewed distribution. */
     public function apply(string $id): Response
     {
         $templates = $this->app->templates();
@@ -129,31 +129,34 @@ final class TemplatesController extends Controller
         if ($this->post('template_revision') !== (string) $template['revision']) {
             return $this->stale($template);
         }
-        $back = '/templates/' . $template['id'];
-        $all = array_values(array_filter($this->app->agents()->all(), fn($a) => $a['status'] !== 'pending'));
-        $agents = match ($this->post('target')) {
-            'group' => array_values(array_filter($all, fn($a) => $this->post('group_id') !== ''
-                && ($this->post('group_id') === 'none' ? $a['group_id'] === null : (string) $a['group_id'] === $this->post('group_id')))),
-            'linked' => array_values(array_filter($all, fn($a) => in_array($a['id'], array_column($templates->links($template['id']), 'agent_id'), true))),
-            default => array_values(array_filter($all, fn($a) => in_array($a['id'], (array) ($this->request->post['agent_ids'] ?? []), true))),
-        };
-        if ($agents === []) {
-            $this->session->flash('error', $this->t('updates.error.no_machines'));
-            return $this->redirect($back);
-        }
-        $passwords = [];
-        foreach ((array) ($this->request->post['passwords'] ?? []) as $credentialId => $password) {
-            if (is_string($credentialId) && is_string($password)) {
-                $passwords[$credentialId] = $password;
-            }
-        }
         try {
-            $results = $templates->apply($template, $agents, $passwords, $this->user());
+            if (!array_key_exists('review_token', $this->request->post)) {
+                return $this->preview($template, $this->recipients());
+            }
+            $review = $this->session->takeTemplateReview((int) $template['id'], $this->post('review_token'));
+            if ($review === null || array_intersect(['target', 'group_id', 'agent_ids'], array_keys($this->request->post))) {
+                return $this->stale($template, 'templates.preview.expired');
+            }
+            $passwords = [];
+            foreach ((array) ($this->request->post['passwords'] ?? []) as $ref => $password) {
+                if (isset($template['credential_list'][$ref]) && is_string($password)) {
+                    $passwords[$ref] = $password;
+                }
+            }
+            try {
+                $results = $templates->applyReviewed($template, $review['scope'], $passwords, $this->user(), $review['fingerprint']);
+            } catch (\InvalidArgumentException $e) {
+                if ($e->getMessage() !== Templates::MISSING_PASSWORD) {
+                    throw $e;
+                }
+                $this->session->flash('error', $this->t('templates.preview.password_missing'));
+                return $this->preview($template, $review['scope'], 422);
+            }
         } catch (\InvalidArgumentException $e) {
             if ($e->getMessage() !== Templates::STALE) {
                 throw $e;
             }
-            return $this->stale($template);
+            return $this->stale($template, 'templates.preview.expired');
         }
         $applied = array_values(array_filter($results, fn($r) => $r['command'] !== null));
         $failed = array_values(array_filter($results, fn($r) => $r['command'] === null));
@@ -166,21 +169,77 @@ final class TemplatesController extends Controller
         }
         foreach ($failed as $r) {
             $this->session->flash('error', $this->t('templates.flash.not_applied', [
-                'machine' => Agents::name($r['agent']), 'reason' => $this->t($r['error']['key'], array_map(
-                    fn($v) => is_array($v) && isset($v['key']) ? $this->t((string) $v['key'], (array) ($v['params'] ?? [])) : $v,
-                    $r['error']['params'])),
+                'machine' => Agents::name($r['agent']), 'reason' => $this->reason($r['error']),
             ]));
         }
-        return $this->redirect($back);
+        return $this->redirect('/templates/' . $template['id']);
     }
 
     // ---- helpers ----
 
-    private function stale(array $template): Response
+    /** @return array{target: string, group_id: string, agent_ids: list<string>}|null */
+    private function recipients(): ?array
+    {
+        $target = $this->post('target');
+        $group = '';
+        $ids = [];
+        if ($target === 'selected') {
+            try {
+                $ids = array_values(array_unique((new Input($this->request->post))->uuids('agent_ids')));
+            } catch (InvalidInput) {
+                return null;
+            }
+            if ($ids === []) {
+                return null;
+            }
+        } elseif ($target === 'group') {
+            $group = $this->post('group_id');
+            if ($group !== 'none' && !preg_match('/^[1-9][0-9]{0,9}$/D', $group)) {
+                return null;
+            }
+        } elseif ($target !== 'linked') {
+            return null;
+        }
+        return ['target' => $target, 'group_id' => $group, 'agent_ids' => $ids];
+    }
+
+    private function preview(array $template, ?array $scope, int $status = 200): Response
+    {
+        $plan = $scope === null ? null : $this->app->templates()->preview($template, $scope, $this->user());
+        if (empty($plan['rows'])) {
+            $this->session->flash('error', $this->t('updates.error.no_machines'));
+            return $this->redirect('/templates/' . $template['id']);
+        }
+        $rows = [];
+        $eligible = false;
+        foreach ($plan['rows'] as $row) {
+            $row['reason'] = $row['error'] === null ? null : $this->reason($row['error']);
+            $eligible = $eligible || $row['error'] === null;
+            $rows[] = $row;
+        }
+        $refs = TaskForm::credentialRefs($template['task']);
+        return $this->render('templates/preview', [
+            'section' => 'templates',
+            'tpl' => $template,
+            'rows' => $rows,
+            'accounts' => array_values(array_filter(array_map(fn($ref) => $template['credential_list'][$ref] ?? null, $refs))),
+            'token' => $eligible ? $this->session->rememberTemplateReview((int) $template['id'], $scope, $plan['fingerprint']) : '',
+        ], $this->t('templates.preview.title'), $status);
+    }
+
+    private function reason(array $error): string
+    {
+        return $this->t($error['key'], array_map(
+            fn($v) => is_array($v) && isset($v['key']) ? $this->t((string) $v['key'], (array) ($v['params'] ?? [])) : $v,
+            $error['params']));
+    }
+
+    private function stale(array $template, string $message = 'templates.error.stale'): Response
     {
         return $this->render('templates/conflict', [
             'section' => 'templates',
             'tpl' => $template,
+            'message' => $message,
         ], $this->t('templates.title'), 409);
     }
 

@@ -1,11 +1,11 @@
 <?php
 /**
  * @var array $tpl @var array<string, array> $links by agent id @var list<array> $agents @var list<array> $groups
- * @var list<array> $accounts accounts the template needs
  */
 use Custos\Domain\Agents;
 
 $outdated = count(array_filter($links, fn($l) => (int) $l['template_revision'] < (int) $tpl['revision']));
+$nameCounts = array_count_values(array_map(Agents::name(...), $agents));
 ?>
 <p class="crumbs"><a href="<?= e(url('/templates')) ?>"><?= e(t('templates.title')) ?></a></p>
 <div class="page-head">
@@ -42,6 +42,7 @@ $outdated = count(array_filter($links, fn($l) => (int) $l['template_revision'] <
             <?php foreach ($agents as $a): ?>
                 <label class="check"><input type="checkbox" name="agent_ids[]" value="<?= e($a['id']) ?>"<?= $a['status'] !== 'approved' ? ' disabled' : '' ?>>
                     <?= e(Agents::name($a)) ?>
+                    <?php if ($nameCounts[Agents::name($a)] > 1): ?><span class="note">ID <?= e(substr($a['id'], -8)) ?></span><?php endif ?>
                     <?php if ($a['group_id'] !== null): ?><span class="note"><?= e((string) ($a['group_name'] ?? '')) ?></span><?php endif ?>
                     <?php if ($a['status'] !== 'approved'): ?><?= badge($a['status']) ?><?php endif ?>
                     <?php if (isset($links[$a['id']])): ?><span class="note"><?= e(t('templates.linked', ['n' => (int) $links[$a['id']]['template_revision']])) ?></span><?php endif ?>
@@ -56,15 +57,6 @@ $outdated = count(array_filter($links, fn($l) => (int) $l['template_revision'] <
                 <option value="none"><?= e(t('groups.none')) ?></option>
             </select>
         </label>
-        <?php if ($accounts !== []): ?>
-            <h3><?= e(t('templates.passwords')) ?></h3>
-            <p class="note"><?= e(t('templates.passwords.hint')) ?></p>
-            <?php foreach ($accounts as $c): ?>
-                <label><?= e(account_label($c)) ?>
-                    <input type="password" name="passwords[<?= e($c['id']) ?>]" value="" autocomplete="new-password">
-                </label>
-            <?php endforeach ?>
-        <?php endif ?>
         <button type="submit"><?= e(t('templates.apply.submit')) ?></button>
     </form>
 </section>

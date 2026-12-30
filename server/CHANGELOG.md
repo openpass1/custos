@@ -14,6 +14,9 @@ How to write it:
 
 ## 2.0.2
 
+### Added
+- Review machines, schedule changes and skipped recipients before confirming a template distribution.
+
 ### Improved
 - See a warning before signing in over unencrypted HTTP.
 - Wall refreshes no longer send the display token in the URL. New nginx installations keep links out of access logs.
@@ -34,6 +37,8 @@ How to write it:
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ### Fixed
+- Stop a queued template if a selected cloud account changes before delivery. Review older queued cloud templates again.
+- Keep the password on the machine when replacing a pending template update with an empty password field.
 - Check database snapshot integrity before rollback and keep the site in maintenance mode after an interrupted manual rollback.
 - Preserve the original Panel identity on reinstalls by requiring an explicit choice after permanent key loss.
 - Detect outdated task controls, stale editing forms and changed definitions after agent re-registration.
