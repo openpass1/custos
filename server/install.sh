@@ -23,6 +23,9 @@ STATE_FILE=/etc/custos/install.conf
 DB_NAME=custos
 DB_USER=custos
 
+# Limit the password to the administrator creation step. Avoid argv and unrelated child processes.
+admin_password=${CUSTOS_ADMIN_PASSWORD:-}
+unset CUSTOS_ADMIN_PASSWORD
 mode=install
 dir=/var/www/custos
 dir_given=false
@@ -368,7 +371,7 @@ fi
 [[ "$timezone" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$ ]] || die "Wrong time zone: $timezone"
 
 if [ "$assume_yes" = true ] && [ ! -f "$dir/server/config/config.php" ]; then
-    [ -n "$admin" ] && [ -n "${CUSTOS_ADMIN_PASSWORD:-}" ] \
+    [ -n "$admin" ] && [ -n "$admin_password" ] \
         || die "--yes on a new site needs --admin=LOGIN and the password in CUSTOS_ADMIN_PASSWORD."
 fi
 
@@ -458,15 +461,14 @@ SQL
 fi
 
 if [ ! -f "$config" ]; then
-    runuser -u "$site_user" -- cp "$dir/server/config/config.example.php" "$config"
-    sed -i \
-        -e "s|'password' => 'change-me',|'password' => '$db_password',|" \
-        -e "s|'url' => 'http://custos.lan',|'url' => '$url',|" \
-        -e "s|'timezone' => 'UTC',|'timezone' => '$timezone',|" \
-        "$config"
-    chmod 600 "$config"
-    chown "$site_user:" "$config"
-    if ! grep -q "'password' => '$db_password'," "$config" || ! grep -q "'url' => '$url'," "$config"; then
+    # Create a private file before inserting any credentials. Keep the password out of process arguments.
+    runuser -u "$site_user" -- install -m 600 "$dir/server/config/config.example.php" "$config"
+    runuser -u "$site_user" -- sed -i -f - "$config" <<SED
+s|'password' => 'change-me',|'password' => '$db_password',|
+s|'url' => 'http://custos.lan',|'url' => '$url',|
+s|'timezone' => 'UTC',|'timezone' => '$timezone',|
+SED
+    if ! grep -qF -f - "$config" <<< "'password' => '$db_password'," || ! grep -qF "'url' => '$url'," "$config"; then
         die "Could not fill in $config: compare it with config.example.php."
     fi
     ok "Settings written to $config (address $url, time zone $timezone)"
@@ -555,11 +557,13 @@ ok "nginx serves $url from $dir/server/public"
 # Install: the site itself
 
 say "Installing the site"
+# The installer prints the connection string for the administrator. tee must never create a world-readable copy.
+install -m 600 /dev/null "$workdir/install.txt"
 install_args=(--cron-added)
 [ -z "$language" ] || install_args+=("--language=$language")
 if [ -n "$admin" ]; then
     install_args+=("--admin-login=$admin")
-    as_site_user env "CUSTOS_ADMIN_PASSWORD=${CUSTOS_ADMIN_PASSWORD:-}" "$php_bin" bin/install.php "${install_args[@]}" \
+    CUSTOS_ADMIN_PASSWORD="$admin_password" as_site_user "$php_bin" bin/install.php "${install_args[@]}" \
         | tee "$workdir/install.txt"
 else
     # install.php asks for the login and the password of the first administrator itself.

@@ -33,7 +33,7 @@ Two rules:
 
 ✅ A file such as `custos-server-1.5.2.zip` is downloaded. Do not unpack it on your computer.
 
-> A test build that is not released yet (for example, to check a fix): **Actions** → **Server** on the left → the top run with a green check mark → at the bottom, in **Artifacts**, `custos-server`. It downloads as `custos-server.zip`; the commands below work for it too. Such builds are kept for 14 days.
+> For a test build, open **Actions → Server**, choose the successful run for your commit and download `custos-server-<version>.zip` from **Artifacts**. Compare its SHA-256 with the run summary. The separate **.1-test.zip** is for testing updates. Both are kept for 14 days.
 
 ---
 

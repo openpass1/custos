@@ -65,7 +65,7 @@ jobs:
           }
           $exe = Join-Path $env:RUNNER_TEMP $item.name
           # PowerShell 7.4+ preserves native stdout bytes on redirection. This artifact was uploaded without a ZIP.
-          gh api "$api/artifacts/$env:PREVIOUS_ID/zip" > $exe
+          gh api "$api/artifacts/$env:PREVIOUS_ID/zip" > $exe 2>$null
           if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $env:PREVIOUS_SHA256) {
             throw 'Unexpected previous installer bytes'
           }
