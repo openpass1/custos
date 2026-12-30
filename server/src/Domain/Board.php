@@ -191,7 +191,7 @@ final class Board
     {
         $where = $agentId === null ? '' : ' AND s.agent_id = ?';
         $rows = $db->all("SELECT DISTINCT s.agent_id, s.task_id, s.destination_id, s.location_key
-            FROM storage_sets s WHERE s.incomplete = 1 AND s.location_key IS NOT NULL$where
+            FROM storage_sets s WHERE (s.incomplete = 1 OR s.report_failed = 1) AND s.location_key IS NOT NULL$where
             AND NOT EXISTS (SELECT 1 FROM storage_sets newer
                 WHERE newer.agent_id = s.agent_id AND newer.task_id = s.task_id AND newer.destination_id = s.destination_id
                     AND newer.location_key = s.location_key AND newer.set_time > s.set_time)", $agentId === null ? [] : [$agentId]);

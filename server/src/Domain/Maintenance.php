@@ -34,7 +34,7 @@ final class Maintenance
             'DELETE FROM run_logs WHERE run_id IN (%s)'
         );
         // Runs take their destinations and logs with them (foreign keys).
-        $deleted['runs'] = $this->batched('DELETE FROM runs WHERE started_at < ? AND finished_at IS NOT NULL', [$history]);
+        $deleted['runs'] = $this->expiredRuns($history);
         $deleted['runs_unfinished'] = $this->batched('DELETE FROM runs WHERE started_at < ? AND finished_at IS NULL', [$history]);
         $deleted['agent_presence'] = $this->batched('DELETE FROM agent_presence WHERE to_at < ?', [$history]);
         $deleted['expected_slots'] = $this->batched('DELETE FROM expected_slots WHERE slot_at < ? AND result <> \'pending\'', [$history]);
@@ -55,6 +55,26 @@ final class Maintenance
         );
         $deleted['tasks'] = $this->batched('DELETE FROM tasks WHERE deleted = 1 AND deleted_at < ?', [$history]);
         return array_filter($deleted);
+    }
+
+    /** Keep the fact of a failed write on an existing inventory row, never the expired report or its contents. */
+    private function expiredRuns(string $history): int
+    {
+        $total = 0;
+        do {
+            $count = $this->db->transaction(function () use ($history): int {
+                $ids = $this->db->column('SELECT id FROM runs WHERE started_at < ? AND finished_at IS NOT NULL
+                    ORDER BY started_at LIMIT ' . self::BATCH . ' FOR UPDATE', [$history]);
+                if ($ids === []) {
+                    return 0;
+                }
+                $list = implode(',', array_fill(0, count($ids), '?'));
+                InventoryFailures::fromRuns($this->db, $ids);
+                return $this->db->exec("DELETE FROM runs WHERE id IN ($list)", $ids);
+            }, retryDeadlock: true);
+            $total += $count;
+        } while ($count === self::BATCH);
+        return $total;
     }
 
     private function batched(string $sql, array $params, bool $limit = true): int
