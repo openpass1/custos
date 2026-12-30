@@ -27,6 +27,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 - Linux: Application checks now show interrupted attempts separately from the last verified backup at each destination.
 
 ### Fixed
+- Keep queued backups after a clock correction and wait until their scheduled time before starting them.
 - Leave cloud app settings unchanged when a missing agent key blocks a task import.
 - Reject a Control Panel template when the selected cloud account name has changed since review.
 - Detect file changes that preserve both size and modification time when selecting local and network files.

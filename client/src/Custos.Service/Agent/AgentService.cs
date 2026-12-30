@@ -115,7 +115,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             var lastCleanup = DateTimeOffset.MinValue;
             while (!stoppingToken.IsCancellationRequested)
             {
-                var now = DateTimeOffset.UtcNow;
+                var now = ScheduleClock.GetUtcNow();
                 if (now - lastCleanup > CleanupInterval)
                 {
                     lastCleanup = now;
@@ -163,7 +163,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var lastSuccess = TryDatabase(db => db.GetLastSuccessfulRuns()) ?? [];
         var priorities = Priorities(tasks);
         var queue = _queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null);
-        var now = DateTimeOffset.UtcNow;
+        var now = ScheduleClock.GetUtcNow();
         var zone = TimeZoneInfo.Local;
         ActiveRun? current;
         Dictionary<string, DateTimeOffset> slots;
@@ -995,7 +995,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         LoadSevenZip();
 
         // A task the database has no slot for starts counting now; the others catch up what they missed.
-        var now = DateTimeOffset.UtcNow;
+        var now = ScheduleClock.GetUtcNow();
         foreach (var task in _config.GetTasks())
         {
             if (_database.GetLastSlot(task.Id) is { } slot)
@@ -1148,6 +1148,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     {
         // The time zone or its rules may have changed since the last check.
         TimeZoneInfo.ClearCachedData();
+        CheckRecoveredSlots(now);
         var zone = TimeZoneInfo.Local;
         var sleep = MaxSleep;
         foreach (var task in _config.GetTasks().Where(t => t.Enabled))
@@ -1228,7 +1229,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             return LinuxStrings.AppStrictDenied;
         }
 #endif
-        var queuedAt = recovered?.QueuedAt ?? DateTimeOffset.UtcNow;
+        var queuedAt = recovered?.QueuedAt ?? ScheduleClock.GetUtcNow();
         var entry = new QueuedRun
         {
             TaskId = task.Id,
@@ -1287,20 +1288,51 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
                 break;
             }
 
+            const int retryDelayMs = 5_000;
             var deferred = new HashSet<QueuedRun>();
+            long retryAt = 0;
+            void DeferIfQueued(QueuedRun entry)
+            {
+                if (_queue.Find(entry.TaskId) != entry)
+                {
+                    return;
+                }
+                if (deferred.Count == 0)
+                {
+                    retryAt = Environment.TickCount64 + retryDelayMs;
+                }
+                deferred.Add(entry);
+            }
+
             while (!_stopping.IsCancellationRequested)
             {
-                var priorities = Priorities(_config.GetTasks());
-                if (_queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null)
-                    .FirstOrDefault(entry => !deferred.Contains(entry)) is not { } next)
+                // New arrivals can wake the runner, but must not reset the retry deadline.
+                if (deferred.Count > 0 && Environment.TickCount64 >= retryAt)
                 {
-                    if (deferred.Count > 0)
+                    deferred.Clear();
+                }
+                var priorities = Priorities(_config.GetTasks());
+                var queue = _queue.Snapshot(id => priorities.TryGetValue(id, out int p) ? p : null);
+                var now = ScheduleClock.GetUtcNow();
+                if (queue.FirstOrDefault(entry => !deferred.Contains(entry)
+                    && (entry.PendingSlot is not { } slot || slot.ScheduledFor <= now)) is not { } next)
+                {
+                    if (queue.Count == 0)
                     {
-                        _stopping.WaitHandle.WaitOne(TimeSpan.FromSeconds(5));
-                        deferred.Clear();
-                        continue;
+                        break;
                     }
-                    break;
+                    // Future slots and failed writes stay cancellable. A new task or shutdown wakes
+                    // the runner immediately, without forcing a retry of the failed writes.
+                    int wait = deferred.Count == 0 ? retryDelayMs : (int)Math.Max(0, retryAt - Environment.TickCount64);
+                    _queueSignal.Wait(wait);
+                    continue;
+                }
+
+                // Decide lateness when selected, before a pending update can delay the start.
+                if (!CheckRecoveredSlot(next, now))
+                {
+                    DeferIfQueued(next);
+                    continue;
                 }
 
                 try
@@ -1335,11 +1367,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
                     WakeSourceVolumes();
                     PublishSnapshot();
-                    if (_queue.Find(next.TaskId) == next)
-                    {
-                        // Failed before the durable hand-off. Let unrelated requests proceed.
-                        deferred.Add(next);
-                    }
+                    // Failed before the durable hand-off. Let unrelated requests proceed.
+                    DeferIfQueued(next);
                 }
                 finally
                 {
@@ -1401,7 +1430,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         var settings = _config.GetSettings();
         string level = task.LogLevel is LogLevels.Summary or LogLevels.Files ? task.LogLevel : settings.DefaultLogLevel;
         string runId = Guid.NewGuid().ToString();
-        var startedAt = DateTimeOffset.UtcNow;
+        var startedAt = ScheduleClock.GetUtcNow();
         bool privateLog = task.Application is not null || ConfigStore.IsSnapshotTask(task) || ConfigStore.IsWorkspaceDatabaseTask(task);
         using var pause = new PauseGate();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(_stopping);
@@ -1525,7 +1554,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             }
         }
 
-        var finishedAt = DateTimeOffset.UtcNow;
+        var finishedAt = ScheduleClock.GetUtcNow();
         record.BackupType = result.BackupType;
         record.FinishedAt = finishedAt;
         record.Status = result.Status;
