@@ -509,7 +509,11 @@ final class StorageAnalyticsTest extends TestCase
         $failed = [1, (int) $dumpFailed];
         $send();
         $check($failed, null);
+        // Simulate upgrading with both reports already present. Migration 030 adds an empty column.
+        $this->assertSame(array_sum($failed), $this->db->exec('UPDATE storage_sets SET report_failed=NULL WHERE report_failed=1'));
+        $this->assertNull($this->db->value('SELECT MAX(report_failed) FROM storage_sets'));
         $this->assertSame(1, $this->app->maintenance()->cleanup($this->now)['runs']);
+        $this->assertSame(array_sum($failed), (int) $this->db->value('SELECT SUM(report_failed) FROM storage_sets'));
         $this->assertSame([], $this->db->column('SELECT run_id FROM run_destinations'));
         $check($failed, null);
         $send();
@@ -572,6 +576,87 @@ final class StorageAnalyticsTest extends TestCase
         $rows = [...$this->app->storage()->forAgent($task[0]), ...$this->app->storage()->forAgent($other)];
         $this->assertCount(count($similar) + 3, array_merge(...array_column($rows, 'sets')));
         $this->assertSame([0, 0, 0, 0], array_column($rows, 'failed_writes'));
+    }
+
+    public function testCleanupDoesNotMoveAFailureWhenTheTaskRevisionIsReused(): void
+    {
+        $this->now = time();
+        $this->app->settings()->set('history_months', '1');
+        $dest = ['kind' => 'unc', 'id' => Crypto::uuid4(), 'path' => '//old/archive'];
+        $task = $this->task('PC', 'UTC', '01:00', [$dest]);
+        $start = $this->now - 45 * 86400;
+        $run = $this->recordRun($task, [$dest], $start, 20, 'error');
+        $this->db->exec("UPDATE run_destinations SET status='error', set_name='Archive', bytes=512 WHERE run_id=?", [$run]);
+        // task_versions still records the original location for revision 1. The current task reused that number.
+        $this->db->exec("UPDATE tasks SET data=JSON_SET(data,'$.destinations[0].path','//new/archive')
+            WHERE agent_id=? AND id=? AND revision=1", $task);
+        $this->app->reports()->inventory($task[0], new Input(['destinations' => [[
+            'task_id' => $task[1], 'task_revision' => 1, 'destination_id' => $dest['id'], 'kind' => 'unc', 'path' => '//new/archive',
+            'sets' => [['name' => 'Archive', 'time' => gmdate('c', $start), 'type' => 'full', 'bytes' => 512,
+                'verified_at' => gmdate('c', $this->now), 'verify_ok' => true]],
+        ]]]));
+        $this->assertSame(1, $this->app->maintenance()->cleanup($this->now)['runs']);
+        $set = $this->app->storage()->forAgent($task[0])[0]['sets'][0];
+        $this->assertSame([0, 1, null], [(int) $set['write_failed'], $set['verify_ok'], $set['incomplete']]);
+        $coverage = (new StorageAnalytics($this->db, $this->now))->protection()[implode('/', $task)][0];
+        $this->assertSame(Time::db($start), $coverage['verified_copy']);
+        $this->assertTrue($coverage['unknown_composition']);
+    }
+
+    #[TestWith([true], 'inventory arrives before finish')]
+    #[TestWith([false], 'finish arrives before inventory')]
+    public function testBoardKeepsTheFailedDestinationUntilANewerSetIsReported(bool $inventoryFirst): void
+    {
+        $this->now = time();
+        $this->app->settings()->set('history_months', '1');
+        $dest = ['kind' => 'unc', 'id' => Crypto::uuid4(), 'path' => '//nas/archive'];
+        [$agent, $task] = $this->task('PC', 'UTC', '01:00', [$dest], 'incremental');
+        $reports = $this->app->reports();
+        $start = $this->now - 45 * 86400;
+        $begin = function (int $at) use ($reports, $agent, $task): array {
+            $ids = ['task_id' => $task, 'run_id' => Crypto::uuid4()];
+            $reports->start($agent, new Input($ids + ['task_revision' => 1, 'backup_type' => 'incremental',
+                'trigger' => 'manual', 'started_at' => gmdate('c', $at)]));
+            return $ids;
+        };
+        $set = ['name' => 'Archive', 'time' => gmdate('c', $start), 'type' => 'incremental', 'bytes' => 512,
+            'verified_at' => gmdate('c', $start + 20), 'verify_ok' => true, 'incomplete' => false];
+        $send = fn(array $sets) => $reports->inventory($agent, new Input(['destinations' => [[
+            'task_id' => $task, 'task_revision' => 1, 'destination_id' => $dest['id'],
+            'kind' => $dest['kind'], 'path' => $dest['path'], 'sets' => $sets,
+        ]]]));
+        $row = fn() => $this->app->board(now: $this->now)->tasks["$agent/$task"];
+        $ids = $begin($start);
+        if ($inventoryFirst) {
+            $send([$set]);
+            $this->assertNull($row()['copy_issues'] ?? null);
+        }
+        $reports->finish($agent, new Input($ids + [
+            'status' => 'error', 'finished_at' => gmdate('c', $start + 20),
+            'destinations' => [['destination_id' => $dest['id'], 'status' => 'error', 'set_name' => 'Archive', 'bytes' => 512]],
+        ]));
+        if (!$inventoryFirst) {
+            $send([$set]);
+        }
+        $this->assertSame(1, $row()['copy_issues'] ?? null);
+        $send([$set]);
+        $this->assertSame(1, $row()['copy_issues'] ?? null);
+
+        // A successful no-change run closes the incident but cannot repair the stored archive.
+        $reports->finish($agent, new Input($begin($this->now - 300) + [
+            'status' => 'success', 'finished_at' => gmdate('c', $this->now - 280),
+            'destinations' => [['destination_id' => $dest['id'], 'status' => 'success', 'bytes' => 0]],
+        ]));
+        $current = $row();
+        $this->assertSame(['success', 'warning', 1], [$current['last_run_status'], $current['status'], $current['copy_issues'] ?? null]);
+        $this->assertSame(1, $this->app->maintenance()->cleanup($this->now)['runs']);
+        $this->assertSame(1, $row()['copy_issues'] ?? null);
+        $send([$set]);
+        $this->assertSame(1, $row()['copy_issues'] ?? null);
+        $send([$set, ['name' => 'New', 'time' => gmdate('c', $this->now - 60), 'verified_at' => gmdate('c', $this->now)] + $set]);
+        $current = $row();
+        $this->assertSame(['ok', null], [$current['status'], $current['copy_issues'] ?? null]);
+        $this->assertSame(1, $this->app->storage()->forAgent($agent)[0]['failed_writes']);
     }
 
     public function testHistoricalRunKeepsItsStorageAfterEditAndAliasesCombineMounts(): void
