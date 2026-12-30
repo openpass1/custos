@@ -11,10 +11,8 @@
 [![Лицензия: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE)
 
 > **CUSTOS 2.0 в разработке.** Некоторые возможности этой ветки ещё недоступны в стабильных выпусках.
-> Для установки 1.x используйте [опубликованные пакеты](https://github.com/openpass1/custos/releases)
-> и инструкции для [Windows x64 1.7.5](https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.ru.md#windows),
-> [macOS и Linux 1.7.4](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md)
-> и [Monitor 1.5.6](https://github.com/openpass1/custos/blob/server-v1.5.6/server/INSTALL.md).
+> Выберите свою платформу в [таблице стабильных выпусков](#что-установить)
+> и откройте инструкцию рядом с номером версии.
 > Тестовые пакеты 1.99.x предназначены только для изолированных стендов.
 
 Агенты делают резервные копии на каждой машине. В панели можно менять расписания, запускать задания
@@ -38,15 +36,15 @@
 
 ## Что установить
 
-| Компонент | Где работает | Стабильный выпуск | Инструкция |
+| Компонент | Где работает | Стабильный выпуск и инструкция | Документация ветки 2.0 |
 |---|---|---|---|
-| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | <!-- release:windows-x64 -->[1.7.5](https://github.com/openpass1/custos/releases/tag/client-v1.7.5)<!-- /release --> · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
-| Windows Legacy | Windows 7 SP1 и 8.1 (32-битная сборка) | <!-- release:windows-legacy -->[1.1.4](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.4)<!-- /release --> · `CUSTOS-Legacy-Setup-<версия>.exe` | [Версия для старых Windows](client/README.ru.md#версия-для-windows-7-и-81) |
-| Агент для macOS | macOS 15+ (Apple silicon или Intel) | <!-- release:macos-universal -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4)<!-- /release --> · `Custos-<версия>.pkg` | [macOS](client/README.ru.md#macos) |
-| Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 или Rocky Linux 9. Архитектуры указаны в инструкции. | <!-- release:linux-desktop -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4)<!-- /release --> · `.deb` / `.rpm` | [Рабочий стол Linux](client/linux/desktop/README.ru.md) |
-| Агент для Linux-серверов | Ubuntu 22.04+, Debian 12+ и совместимые Linux-серверы с systemd (x64 или ARM64) | <!-- release:linux-headless -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4)<!-- /release --> · `custos-linux-x64.tar.gz` или `custos-linux-arm64.tar.gz` | [Агент Linux](client/README.ru.md#custos-для-linux) |
-| CUSTOS Monitor для Linux | nginx, PHP 8.3+, MariaDB 10.11+ или MySQL 8.0+ | <!-- release:monitor-linux -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7)<!-- /release --> · `custos-server-<версия>.zip` | [Установка и обновление](server/INSTALL.md) |
-| CUSTOS Monitor для Windows | Windows 10 и 11 (x64) | <!-- release:monitor-windows -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7)<!-- /release --> · `CUSTOS-Monitor-Setup-<версия>-x64.exe` | [Офлайн-установщик](packaging/windows-monitor/README.md#установка) |
+| Агент для Windows | Windows 10 и 11, Windows Server 2019, 2022 и 2025 (x64) | <!-- release:windows-x64 -->[1.7.5](https://github.com/openpass1/custos/releases/tag/client-v1.7.5) · [Инструкция](https://github.com/openpass1/custos/blob/client-v1.7.5/client/README.ru.md#windows)<!-- /release --> · `CUSTOS-Setup-<версия>.exe` | [Windows](client/README.ru.md#windows) |
+| Windows Legacy | Windows 7 SP1 и 8.1 (32-битная сборка) | <!-- release:windows-legacy -->[1.1.4](https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.4) · [Инструкция](https://github.com/openpass1/custos/blob/client-legacy-v1.1.4/client/README.ru.md#версия-для-windows-7-и-81)<!-- /release --> · `CUSTOS-Legacy-Setup-<версия>.exe` | [Версия для старых Windows](client/README.ru.md#версия-для-windows-7-и-81) |
+| Агент для macOS | macOS 15+ (Apple silicon или Intel) | <!-- release:macos-universal -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4) · [Инструкция](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md#macos)<!-- /release --> · `Custos-<версия>.pkg` | [macOS](client/README.ru.md#macos) |
+| Linux Desktop | Ubuntu 22.04+, Debian 12+, Linux Mint 22, Fedora 44/45 или Rocky Linux 9. Архитектуры указаны в инструкции. | <!-- release:linux-desktop -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4) · [Инструкция](https://github.com/openpass1/custos/blob/client-v1.7.4/client/linux/desktop/README.ru.md)<!-- /release --> · `.deb` / `.rpm` | [Рабочий стол Linux](client/linux/desktop/README.ru.md) |
+| Агент для Linux-серверов | Ubuntu 22.04+, Debian 12+ и совместимые Linux-серверы с systemd (x64 или ARM64) | <!-- release:linux-headless -->[1.7.4](https://github.com/openpass1/custos/releases/tag/client-v1.7.4) · [Инструкция](https://github.com/openpass1/custos/blob/client-v1.7.4/client/README.ru.md#custos-для-linux)<!-- /release --> · `custos-linux-x64.tar.gz` или `custos-linux-arm64.tar.gz` | [Агент Linux](client/README.ru.md#custos-для-linux) |
+| CUSTOS Monitor для Linux | nginx, PHP 8.3+, MariaDB 10.11+ или MySQL 8.0+ | <!-- release:monitor-linux -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7) · [Инструкция](https://github.com/openpass1/custos/blob/server-v1.5.7/server/INSTALL.md)<!-- /release --> · `custos-server-<версия>.zip` | [Установка и обновление](server/INSTALL.md) |
+| CUSTOS Monitor для Windows | Windows 10 и 11 (x64) | <!-- release:monitor-windows -->[1.5.7](https://github.com/openpass1/custos/releases/tag/server-v1.5.7) · [Инструкция](https://github.com/openpass1/custos/blob/server-v1.5.7/packaging/windows-monitor/README.md#установка)<!-- /release --> · `CUSTOS-Monitor-Setup-<версия>-x64.exe` | [Офлайн-установщик](packaging/windows-monitor/README.md#установка) |
 
 Стандартные клиенты поставляются с .NET 11. Для этих клиентов на x64 нужен процессор уровня **x86-64-v2** с поддержкой
 SSE4.2 и POPCNT. Для старого компьютера с Windows можно выбрать отдельный установщик Windows Legacy.

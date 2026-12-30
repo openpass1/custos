@@ -12,7 +12,7 @@ CELL = re.compile(r"<!-- release:([a-z0-9-]+) -->[^|\r\n<]*<!-- /release -->")
 
 
 def render_readme(text: str, catalog: dict, language: str) -> str:
-    """Update each marked version from the schema v1 catalog, preserving all other text."""
+    """Update each marked version and its guide from the schema v1 catalog."""
     if language not in {"ru", "en"}:
         raise ValueError(f"Unknown README language: {language}")
     if catalog.get("schemaVersion") != 1:
@@ -35,6 +35,8 @@ def render_readme(text: str, catalog: dict, language: str) -> str:
                     raise ValueError(f"Missing stable version or assets for {component}")
                 variants[component].append(row)
 
+    guide = "Инструкция" if language == "ru" else "Guide"
+
     def render_cell(match):
         component = match[1]
         rows = variants[component]
@@ -43,6 +45,7 @@ def render_readme(text: str, catalog: dict, language: str) -> str:
         links = []
         for row in sorted(rows, key=lambda row: tuple(map(int, row["version"].split("."))), reverse=True):
             link = f'[{row["version"]}]({row["releaseUrl"]})'
+            link += f' · [{guide}]({row["guides"][language]})'
             if len(rows) > 1:
                 assets = ", ".join(file["label"][language] for file in row["files"])
                 link += f" ({assets})"
