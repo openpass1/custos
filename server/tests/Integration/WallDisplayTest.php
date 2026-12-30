@@ -150,8 +150,16 @@ final class WallDisplayTest extends TestCase
         $this->assertSame('bytes_only', $facts()['pages'][0]['targets'][0]['check']);
         $this->assertStringContainsString($this->app->lang()->get('storage.set.bytes_only'), $this->wall());
         $db->exec('UPDATE storage_sets SET incomplete = 1');
-        $this->assertSame('incomplete', $facts()['pages'][0]['targets'][0]['check']);
-        $db->exec('UPDATE storage_sets SET incomplete = 0');
+        $target = $facts()['pages'][0]['targets'][0];
+        $this->assertSame('incomplete', $target['check']);
+        $this->assertSame('incomplete', $target['write']);
+        $this->assertSame(2, $facts()['issues']);
+        // A set with the same name and timestamp at another location cannot contradict this write.
+        $db->exec('UPDATE storage_sets SET location_key = ?', [StorageLocation::inventoryKey($nas)]);
+        $target = $facts()['pages'][0]['targets'][0];
+        $this->assertSame('unknown', $target['check']);
+        $this->assertSame('success', $target['write']);
+        $db->exec('UPDATE storage_sets SET incomplete = 0, location_key = ?', [StorageLocation::inventoryKey($local)]);
         foreach (['error', 'aborted', 'warning'] as $status) {
             $db->exec('UPDATE run_destinations SET status = ? WHERE run_id = ? AND destination_id = ?', [$status, $run, $local['id']]);
             $this->assertSame('incomplete', $facts()['pages'][0]['targets'][0]['check']);
