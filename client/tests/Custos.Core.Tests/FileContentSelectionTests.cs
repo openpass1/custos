@@ -26,10 +26,21 @@ public sealed class FileContentSelectionTests : IDisposable
     [InlineData(ArchiveFormats.None)]
     [InlineData(ArchiveFormats.Zip)]
     [InlineData(ArchiveFormats.SevenZip)]
-    public void Both_dates_restore_the_matching_file_and_sqlite_version_from_either_destination(string format)
+    public void Both_dates_restore_the_matching_file_and_sqlite_version_from_either_destination(string format) =>
+        CheckSqliteVersions(BackupTypes.Incremental, format, changeDuringBackup: false);
+
+    [Theory]
+    [InlineData(BackupTypes.Incremental, ArchiveFormats.None)]
+    [InlineData(BackupTypes.Differential, ArchiveFormats.None)]
+    [InlineData(BackupTypes.Incremental, ArchiveFormats.Zip)]
+    [InlineData(BackupTypes.Differential, ArchiveFormats.SevenZip)]
+    public void An_inherited_attachment_changed_before_sqlite_export_cannot_publish_a_mixed_pair(string type, string format) =>
+        CheckSqliteVersions(type, format, changeDuringBackup: true);
+
+    private void CheckSqliteVersions(string type, string format, bool changeDuringBackup)
     {
         SevenZipCheck.SkipUnlessAvailable(format);
-        var task = NewTask();
+        var task = NewTask(type);
         task.Archive.Format = format;
         task.Verify.EveryRuns = 1;
         string db = _temp.Combine("index.db");
@@ -40,11 +51,30 @@ public sealed class FileContentSelectionTests : IDisposable
         Assert.Equal(RunStatuses.Success, first.Status);
         Assert.True(first.Verify.ToRecord()?.Ok);
 
-        Sql(db, "UPDATE docs SET id=2;");
-        _temp.WriteFile("Data/a.txt", "bravo", Start.UtcDateTime);
-        var second = Run(task, 1);
-        Assert.Equal(BackupTypes.Incremental, second.BackupType);
+        void UpdatePair()
+        {
+            string path = _temp.Combine("Data", "a.txt");
+            var stamp = File.GetLastWriteTimeUtc(path);
+            long size = new FileInfo(path).Length;
+            Sql(db, "UPDATE docs SET id=2;");
+            _temp.WriteFile("Data/a.txt", "bravo", Start.UtcDateTime);
+            Assert.Equal(stamp, File.GetLastWriteTimeUtc(path));
+            Assert.Equal(size, new FileInfo(path).Length);
+        }
+
+        if (changeDuringBackup)
+        {
+            CheckRejectedExport(task, UpdatePair);
+        }
+        else
+        {
+            UpdatePair();
+        }
+
+        var second = Run(task, changeDuringBackup ? 2 : 1);
+        Assert.Equal(type, second.BackupType);
         Assert.Equal(RunStatuses.Success, second.Status);
+        Assert.Equal(2, second.FilesProcessed); // The changed attachment and the export.
         Assert.True(second.Verify.ToRecord()?.Ok);
 
         Directory.Move(_temp.Combine("Data"), _temp.Combine("Offline"));
@@ -66,6 +96,48 @@ public sealed class FileContentSelectionTests : IDisposable
                 Assert.Equal("same", File.ReadAllText(Path.Combine(target, "Data", "same.txt")));
                 Assert.Equal(version, Sql(Path.Combine(target, "db", "sqlite", "index.sqlite"), "SELECT id FROM docs"));
             }
+        }
+    }
+
+    private void CheckRejectedExport(TaskDefinition task, Action updatePair)
+    {
+        var index = new AgentDatabase(Database);
+        var before = index.GetBackupState(task.Id);
+        var latest = index.LoadFileState(task.Id, baseFull: false);
+        var baseline = index.LoadFileState(task.Id, baseFull: true);
+        var entries = task.Destinations.ToDictionary(d => d.Id, d => Directory.GetFileSystemEntries(d.Path).Order().ToArray());
+        Assert.NotNull(before.FullRunId);
+        Assert.Equal(before.FullRunId, before.LastRunId);
+
+        // The only planned write is the database. Replace the inherited file after selection,
+        // before SQLite opens its snapshot, without changing the size or timestamp.
+        long? planned = null;
+        var mixed = Run(task, 1, progress: p =>
+        {
+            if (p.Phase == BackupPhases.Copy && planned is null)
+            {
+                planned = p.FilesTotal;
+                updatePair();
+            }
+        });
+        Assert.Equal(1L, planned);
+        Assert.Equal(task.BackupType, mixed.BackupType);
+        Assert.True(Assert.Single(mixed.Databases).Ok);
+        Assert.Equal(1, mixed.FilesProcessed);
+        Assert.Equal(RunStatuses.Error, mixed.Status);
+        Assert.Equal(Messages.MixedSourceChanged, mixed.ErrorMessage);
+        Assert.Empty(mixed.RecoveryReceipts);
+        Assert.Equal(before, index.GetBackupState(task.Id));
+        Assert.Equal(latest, index.LoadFileState(task.Id, baseFull: false));
+        Assert.Equal(baseline, index.LoadFileState(task.Id, baseFull: true));
+        var access = new ArchiveAccess(_platform.Archives, null);
+        foreach (var destination in task.Destinations)
+        {
+            var result = Assert.Single(mixed.Destinations, d => d.DestinationId == destination.Id);
+            Assert.Equal(RunStatuses.Error, result.Status);
+            Assert.Null(result.SetName);
+            Assert.Equal(entries[destination.Id], Directory.GetFileSystemEntries(destination.Path).Order().ToArray());
+            Assert.Equal(before.FullRunId, Assert.Single(SetCatalog.Scan(destination.Path, task.Id, access)).Header.RunId);
         }
     }
 
@@ -512,9 +584,10 @@ public sealed class FileContentSelectionTests : IDisposable
         };
     }
 
-    private BackupResult Run(TaskDefinition task, int day, LocalBackupPlatform? platform = null, CancellationToken? stop = null)
+    private BackupResult Run(TaskDefinition task, int day, LocalBackupPlatform? platform = null, CancellationToken? stop = null,
+        Action<BackupProgress>? progress = null)
     {
-        var engine = new BackupEngine(platform ?? _platform, new AgentDatabase(Database), _log);
+        var engine = new BackupEngine(platform ?? _platform, new AgentDatabase(Database), _log, progress);
         using var gate = new PauseGate();
         return engine.Run(new BackupRequest
         {
