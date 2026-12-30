@@ -38,6 +38,8 @@ How to write it:
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ### Fixed
+- Keep queued templates for a compatible agent when cloud storage or path shortening support changes before delivery.
+- See the last requested template revision and its outcome separately. Retry undelivered requests even after history cleanup.
 - Ignore unchanged agent defaults and show accented cloud account names and apostrophes in template previews.
 - Keep an error or warning visible when two backups have identical start, finish and receipt times.
 - Keep the latest task result and open incidents consistent when the same machine sends multiple reports at once.

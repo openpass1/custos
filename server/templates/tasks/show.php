@@ -125,6 +125,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
 <?php endif ?>
 <?php if (!$application && $templateLink !== null): ?>
     <p class="note"><?= e(t('task.template', ['name' => $templateLink['name'], 'revision' => (int) $templateLink['template_revision']])) ?>
+        <?= badge($templateLink['command_status'] ?? 'unconfirmed') ?>
         <?php if ((int) $templateLink['template_revision'] < (int) $templateLink['revision']): ?><?= badge('warning', t('task.template.outdated', ['revision' => (int) $templateLink['revision']])) ?><?php endif ?>
         <a href="<?= e(url('/templates/' . $templateLink['id'])) ?>"><?= e(t('task.template.open')) ?></a></p>
 <?php endif ?>

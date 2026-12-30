@@ -23,7 +23,8 @@
                             <div class="note"><?= e(task_summary(\Custos\Domain\TaskEdits::decode($tpl['data']))) ?></div></td>
                         <td><?= (int) $tpl['revision'] ?></td>
                         <td><?= (int) $tpl['machines'] ?>
-                            <?php if ((int) $tpl['outdated'] > 0): ?><?= badge('warning', t('templates.outdated', ['n' => (int) $tpl['outdated']])) ?><?php endif ?></td>
+                            <?php if ((int) $tpl['outdated'] > 0): ?><?= badge('warning', t('templates.outdated', ['n' => (int) $tpl['outdated']])) ?><?php endif ?>
+                            <?php if ((int) $tpl['unconfirmed'] > 0): ?><?= badge('warning', t('templates.unconfirmed', ['n' => (int) $tpl['unconfirmed']])) ?><?php endif ?></td>
                         <td class="nowrap"><?= e(fmt_time($tpl['updated_at'])) ?> <span class="note"><?= e($tpl['updated_by']) ?></span></td>
                     </tr>
                 <?php endforeach ?>
