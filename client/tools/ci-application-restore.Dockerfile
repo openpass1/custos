@@ -61,7 +61,7 @@ RUN apt-get -o APT::Update::Error-Mode=any update \
 USER 1000
 
 # Use the same pristine application code on both servers. Never run the Docker entrypoint.
-FROM nextcloud:32.0.5-fpm@sha256:622ed3dd5d63a78c52c6879f98ef2fea9a6313a5e205189fc89b1412c893e732 AS distribution
+FROM nextcloud:32.0.15-fpm@sha256:778fa5d6648d8c47cd42d34b2f4b40a8549ce6d9d7d8c60b31898d3a58cb3c27 AS distribution
 FROM agent AS nextcloud
 USER root
 RUN apt-get -o APT::Update::Error-Mode=any update \
