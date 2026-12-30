@@ -16,6 +16,7 @@ How to write it:
 
 ### Added
 - Review machines, schedule changes and skipped recipients before confirming a template distribution.
+- Compare installed components with the versions listed in a newer Control Panel package.
 
 ### Improved
 - See a warning before signing in over unencrypted HTTP.

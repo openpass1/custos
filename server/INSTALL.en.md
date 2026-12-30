@@ -456,6 +456,15 @@ Stable is the default. Preview also includes published pre-releases. Both skip d
 cancels a queued pre-release update for the panel that has yet to start. Choose which stored packages to deploy
 separately under **For deployment**.
 
+Owners can expand **Updates → Components** to compare installed PHPMailer and Chart.js versions with the
+newer package on the selected channel. Bundled PHP applies only to Windows Setup. The ZIP leaves the system
+PHP version unchanged. Releases without a component inventory show installed versions only. If a request
+fails, check the time of the last successful check.
+
+When two runs share the same start, finish and receipt times down to the second, the Panel keeps the error
+or warning visible and records the last successful backup separately. Upgrading does not reopen historical
+incidents. The next finish report refreshes the task summary. Earlier runs remain in the journal.
+
 <a id="update-monitor-itself"></a>
 
 ### Update the panel
