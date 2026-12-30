@@ -122,6 +122,57 @@ final class InsightsTest extends TestCase
         $this->assertSame([], (array) $this->json('/api/zabbix/status', $token)['tasks']);
     }
 
+    public function testHistoryCleanupKeepsLastReportOnTheWallAndInZabbix(): void
+    {
+        $now = time();
+        $key = $this->agentId . '/' . $this->taskId;
+        $definition = $this->app->board()->tasks[$key]['def'];
+        $definition['schedule'] = ['type' => 'manual'];
+        $this->db()->exec('UPDATE tasks SET data = ?', [json_encode($definition)]);
+        $this->app->settings()->set('history_months', '1');
+        $success = $this->finishedRun('success', $now - 50 * 86400, written: 4096);
+        $abort = $this->finishedRun('aborted', $now - 40 * 86400, written: 13);
+        $zabbix = fn() => $this->json('/api/zabbix/status', ['token' => $this->app->settings()->get('zabbix_token')])['tasks'][$key];
+        $before = $zabbix();
+        $this->assertSame(['aborted', 13, 2], [$before['last_run_status'], $before['last_bytes_written'], $before['status_code']]);
+        $this->assertSame(2, $this->app->maintenance()->cleanup($now)['runs']);
+        $this->assertSame([], $this->db()->column('SELECT id FROM runs'));
+        $wall = $this->json('/wall/live', ['token' => $this->app->settings()->get('wall_token')])['parts']['board'];
+        $this->assertStringContainsString('data-wall-soft="aborted"', $wall);
+        $this->assertStringNotContainsString($abort, $wall);
+        $row = $zabbix();
+        $this->assertSame(['aborted', 13, 'aborted', 1, 2], [$row['last_run_status'], $row['last_bytes_written'],
+            $row['last_attempt_status'], $row['last_attempt_reported'], $row['status_code']]);
+        $this->assertFalse((bool) $this->app->board()->tasks[$key]['last_run_available']);
+        $fresh = $this->finishedRun('aborted', $now - 300, written: 0);
+        $task = $this->app->board()->tasks[$key];
+        $this->assertTrue((bool) $task['last_run_available']);
+        $this->assertSame([$fresh, $success, Time::db($now - 50 * 86400)],
+            [$task['last_run_id'], $task['last_result_run_id'], $task['last_success_at']]);
+        $row = $zabbix();
+        $this->assertSame(['aborted', 0], [$row['last_run_status'], $row['last_bytes_written']]);
+        $this->assertGreaterThanOrEqual(50 * 86400, $row['last_success_age_s']);
+    }
+
+    public function testLateReportCannotReplaceANewerResultAfterHistoryCleanup(): void
+    {
+        $now = time();
+        $this->app->settings()->set('history_months', '1');
+        $error = $this->finishedRun('error', $now - 50 * 86400, written: 700);
+        $abort = $this->finishedRun('aborted', $now - 40 * 86400, written: 13);
+        $this->assertSame(2, $this->app->maintenance()->cleanup($now)['runs']);
+        $this->finishedRun('success', $now - 60 * 86400, written: 100);
+        $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+        $this->assertSame([$abort, $error, Time::db($now - 60 * 86400)],
+            [$task['last_run_id'], $task['last_result_run_id'], $task['last_success_at']]);
+        $this->assertSame([$error], $this->db()->column("SELECT last_run_id FROM problems WHERE kind = 'error' AND closed_at IS NULL"));
+        $newer = $this->finishedRun('success', $now - 45 * 86400, written: 500);
+        $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+        $this->assertSame([$abort, $newer, Time::db($now - 45 * 86400)],
+            [$task['last_run_id'], $task['last_result_run_id'], $task['last_success_at']]);
+        $this->assertSame([], $this->db()->column("SELECT id FROM problems WHERE kind = 'error' AND closed_at IS NULL"));
+    }
+
     public function testMonthlyAgeDoesNotCreateAMissedSlotAndAbortedRunKeepsLastSuccess(): void
     {
         $now = Time::unix('2026-12-28 15:00:00');

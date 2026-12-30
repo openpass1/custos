@@ -304,7 +304,7 @@ final class App
     /** Zabbix and the wall screen: tokens and status data. */
     public function integrations(): Integrations
     {
-        return $this->services[Integrations::class] ??= new Integrations($this->db(), $this->settings());
+        return $this->services[Integrations::class] ??= new Integrations($this->settings());
     }
 
     /** Statuses of all machines and tasks right now (or of one machine). */

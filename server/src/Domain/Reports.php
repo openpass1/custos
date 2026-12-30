@@ -149,7 +149,7 @@ final class Reports
 
         $this->db->transaction(function () use ($agentId, $runId, $taskId, $finishedAt, $fields, $destinations, $log) {
             $existing = $this->ownRun($agentId, $runId, $taskId);
-            if ($existing !== null && $existing['finished_at'] !== null) {
+            if ($existing !== null && $existing['finished']) {
                 return;
             }
             if ($existing === null) {
@@ -295,15 +295,19 @@ final class Reports
         }
     }
 
-    /** Returns the run if it exists and belongs to this agent and task, null if it does not exist. */
+    /** A retained summary also acknowledges retries after the full history row has expired. */
     private function ownRun(string $agentId, string $runId, string $taskId): ?array
     {
         // A.5 may arrive before the first task snapshot. Lock the agent first, like A.6, so that
         // concurrent finishes of distinct runs see each other's committed task and incident updates.
         $this->db->value('SELECT id FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
-        $run = $this->db->one('SELECT agent_id, task_id, started_at, finished_at FROM runs WHERE id = ? FOR UPDATE', [$runId]);
+        $run = $this->db->one('SELECT agent_id, task_id, started_at, finished_at IS NOT NULL AS finished FROM runs WHERE id = ? FOR UPDATE', [$runId]);
         if ($run !== null && ($run['agent_id'] !== $agentId || $run['task_id'] !== $taskId)) {
             throw new InvalidInput("run $runId belongs to another agent or task");
+        }
+        if ($run === null && $this->db->value('SELECT 1 FROM tasks WHERE agent_id = ? AND id = ?
+            AND ? IN (last_run_id, last_result_run_id, last_success_run_id)', [$agentId, $taskId, $runId])) {
+            return ['finished' => true];
         }
         return $run;
     }
