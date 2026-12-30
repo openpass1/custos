@@ -6,6 +6,9 @@ using Custos.Service.Platform;
 
 namespace Custos.Linux.Tests;
 
+// The fixture writes executable scripts and runs them immediately. Keep unrelated process
+// launches out of the interval between creating the file and executing it.
+[Collection(DatabasePathCheckGroup.Name)]
 public sealed class WorkspaceDatabaseCatalogTests
 {
     private static CancellationToken Token => TestContext.Current.CancellationToken;
@@ -151,6 +154,7 @@ public sealed class WorkspaceDatabaseCatalogTests
         using var pg = new Fixture();
         var catalog = pg.Catalog;
         var instance = Assert.Single(catalog.Discover(Token));
+        Assert.True(instance.Ready, instance.Code);
         var server = catalog.Inspect(instance.Id, Token).Server;
         Assert.Throws<WorkspaceDatabaseException>(() => catalog.Trial(server, Token));
         server.Include = [Name];
@@ -173,18 +177,23 @@ public sealed class WorkspaceDatabaseCatalogTests
     {
         using var pg = new Fixture();
         var catalog = pg.Catalog;
-        var server = catalog.Inspect(Assert.Single(catalog.Discover(Token)).Id, Token).Server;
+        var instance = Assert.Single(catalog.Discover(Token));
+        Assert.True(instance.Ready, instance.Code);
+        var server = catalog.Inspect(instance.Id, Token).Server;
         server.Include = [Name];
-        foreach (string script in new[] { "echo truncated", "echo sensitive >&2; exit 3" })
+        // A failure to launch the tool can have the same public code as a failed export.
+        foreach (var (marker, script) in new[] { ("truncated", "echo truncated"), ("failed", "echo sensitive >&2; exit 3") })
         {
-            pg.Script("pg_dump", script);
+            pg.Script("pg_dump", $": > {marker}\n{script}");
             var failure = Assert.Throws<WorkspaceDatabaseException>(() => catalog.Trial(server, Token));
+            Assert.True(File.Exists(Path.Combine(pg.Folder, marker)), $"pg_dump did not reach the {marker} case.");
             Assert.Equal("export_failed", failure.Code);
             Assert.Equal(failure.Code, failure.Message);
             Assert.Null(failure.InnerException);
         }
-        pg.Script("psql", "echo sensitive >&2; exit 3");
+        pg.Script("psql", ": > rejected\necho sensitive >&2; exit 3");
         var rejected = Assert.Single(catalog.Discover(Token));
+        Assert.True(File.Exists(Path.Combine(pg.Folder, "rejected")));
         Assert.False(rejected.Ready);
         Assert.Equal("access_denied", rejected.Code);
         Assert.Equal("access_denied", Assert.Throws<WorkspaceDatabaseException>(() => catalog.Inspect(rejected.Id, Token)).Code);
