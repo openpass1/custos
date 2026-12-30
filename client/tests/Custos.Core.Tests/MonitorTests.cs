@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Custos.Core.Agent;
 using Custos.Core.Backup;
+using Custos.Core.Cloud;
 using Custos.Core.Ipc;
 using Custos.Core.Json;
 using Custos.Core.Model;
@@ -1082,6 +1083,27 @@ public sealed class ServerLinkTests : IDisposable
         public bool Fail { get; set; }
         public byte[] Protect(byte[] data) => Fail ? throw new CryptographicException() : _inner.Protect(data);
         public byte[] Unprotect(byte[] data) => _inner.Unprotect(data);
+    }
+
+    [Fact]
+    public void A_blocked_import_cannot_leave_cloud_app_settings_behind_without_importing_the_task()
+    {
+        string directory = _temp.Combine("blocked-import");
+        var config = new ConfigStore(directory, new XorProtector());
+        config.Load();
+        config.SaveCloudApps(new CloudAppsFile { Dropbox = new CloudApp { ClientId = "local" } });
+        string path = Path.Combine(directory, ConfigStore.CloudAppsFileName);
+        byte[] before = File.ReadAllBytes(path);
+        config.BlockCredentialChanges("identity unavailable");
+
+        var apps = new CloudAppsFile { Gdrive = new CloudApp { ClientId = "from-file" } };
+        var task = new TaskDefinition { Name = "Files", Enabled = false };
+        var error = Assert.Throws<ConfigException>(() => config.Import([task], [], "local", DateTimeOffset.UtcNow, keepIds: true, cloudApps: apps));
+        Assert.Equal("identity unavailable", error.Message);
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Null(config.GetCloudApps().Gdrive);
+        Assert.Empty(config.GetTasks());
     }
 
     [Fact]

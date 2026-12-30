@@ -1182,7 +1182,8 @@ the panel connection is not configured. The settings show the address and last c
 - **If the agent key or binding is unavailable at startup**, the service pauses the Control Panel connection.
   Local jobs can continue if they have access to the data they need. When a Control Panel address is configured,
   run reports stay queued and the Control Panel retains control of updates. The service blocks account changes
-  while the key, binding or `credentials.json` is unavailable. Keep the original files in `config`. Restore the service's
+  while the key, binding or `credentials.json` is unavailable. Importing tasks from a transfer file is also blocked,
+  even when you select no new accounts. Keep the original files in `config`. Restore the service's
   access to `agent.key`, `server.json`, the accounts and the original key store, then restart the service.
   Compare the agent fingerprint with the Control Panel and test restoring an earlier backup to a separate folder.
 - If access to `settings.json` is blocked, the service stops during startup. The backup file could contain older
