@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Commands;
+use Custos\Domain\Reports;
 use Custos\Domain\TaskDiff;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
@@ -114,7 +115,8 @@ final class TasksController extends Controller
         $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
         $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
         $runs = $db->all(
-            'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ? ORDER BY r.started_at DESC LIMIT 20',
+            'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ?
+             ORDER BY ' . Reports::LATEST_SQL . ' LIMIT 20',
             [$task['name'], $agentId, $taskId]
         );
         foreach ($runs as $i => $run) {

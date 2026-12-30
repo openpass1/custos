@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\MachineCopies;
 use Custos\Domain\Packages;
+use Custos\Domain\Reports;
 use Custos\Domain\ServiceSettings;
 use Custos\Domain\Snapshots;
 use Custos\Domain\TaskEdits;
@@ -84,7 +85,7 @@ final class AgentsController extends Controller
         $runs = $db->all(
             'SELECT r.*, t.name AS task_name FROM runs r
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
-             WHERE r.agent_id = ? ORDER BY r.started_at DESC LIMIT 10',
+             WHERE r.agent_id = ? ORDER BY ' . Reports::LATEST_SQL . ' LIMIT 10',
             [$agent['id']]
         );
         foreach ($runs as $i => $run) {
