@@ -43,9 +43,23 @@ $ordered = static function (mixed $value) use (&$ordered): mixed {
     }
     return array_map($ordered, $value);
 };
-$changes = static function (array $before, array $after) use ($ordered): array {
-    $before = $ordered($before);
-    $after = $ordered($after);
+$comparable = static function (array $task) use ($ordered): array {
+    // A.6 writes these TaskDefinition defaults even when the template omitted them.
+    // Fill absent keys for display only. Preserve explicit values, unknown fields and list order.
+    $task += ['db_servers' => []];
+    foreach ((array) ($task['destinations'] ?? []) as $i => $destination) {
+        if (is_array($destination)) {
+            $task['destinations'][$i] += [
+                'object_lock_days' => 0, 'object_lock_mode' => null, 'worm_days' => 0, 'worm_lock_hours' => 0,
+                'part_mb' => 0, 'server_fingerprint' => null,
+            ];
+        }
+    }
+    return $ordered($task);
+};
+$changes = static function (array $before, array $after) use ($comparable): array {
+    $before = $comparable($before);
+    $after = $comparable($after);
     $labels = [];
     foreach ([
         'task_form.section.general' => ['name', 'comment', 'priority', 'profile_sid'],

@@ -38,6 +38,7 @@ How to write it:
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ### Fixed
+- Ignore unchanged agent defaults and show accented cloud account names and apostrophes in template previews.
 - Keep an error or warning visible when two backups have identical start, finish and receipt times.
 - Keep the latest task result and open incidents consistent when the same machine sends multiple reports at once.
 - Stop a queued template if a selected cloud account changes before delivery. Review older queued cloud templates again.
