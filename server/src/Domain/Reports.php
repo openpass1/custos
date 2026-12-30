@@ -271,6 +271,19 @@ final class Reports
                     continue;
                 }
                 $location = $dest !== null ? StorageLocation::inventoryKey($dest) : null;
+                // Older inventories can recheck the bytes without knowing what the manifest omitted.
+                // Keep only a negative finding, and only for the same set at the same configured place.
+                $incomplete = [];
+                if ($location !== null && in_array(null, array_column($d['sets'], 6), true)) {
+                    foreach ($this->db->all(
+                        'SELECT name, set_type, set_time, bytes FROM storage_sets
+                         WHERE agent_id = ? AND task_id = ? AND destination_id = ? AND location_key = ?
+                         AND incomplete = 1 AND set_time IS NOT NULL AND set_type IS NOT NULL AND bytes IS NOT NULL',
+                        [$agentId, $taskId, $d['destination_id'], $location]
+                    ) as $old) {
+                        $incomplete[serialize([$old['name'], $old['set_type'], $old['set_time'], (int) $old['bytes']])] = true;
+                    }
+                }
                 $this->db->exec(
                     'INSERT INTO storage_space (agent_id, task_id, destination_id, kind, path, total_bytes, free_bytes, recorded_at, location_key)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -281,6 +294,9 @@ final class Reports
                     [$agentId, $d['task_id'], $d['destination_id']]
                 );
                 foreach ($d['sets'] as $set) {
+                    if ($set[6] === null && $incomplete !== []) {
+                        $set[6] = $incomplete[serialize([$set[0], $set[1], $set[2], $set[3]])] ?? null;
+                    }
                     $this->db->exec(
                         'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, incomplete, updated_at, location_key)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
