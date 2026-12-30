@@ -58,6 +58,10 @@ internal sealed partial class AgentService
     {
         lock (_queueGate)
         {
+            if (entry.PanelRevision is not null && !PanelRunMatches(entry))
+            {
+                throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+            }
             lock (_lock)
             {
                 if (_current is not null && SameId(_current.Task.Id, entry.TaskId))
@@ -100,8 +104,9 @@ internal sealed partial class AgentService
     {
         lock (_queueGate)
         {
-            if (_queue.Find(taskId) is { PendingSlot: { } pending } entry
-                && (_config.GetTask(taskId) is not { } current || !pending.Matches(current))
+            if (_queue.Find(taskId) is { } entry
+                && ((entry.PanelRevision is not null && !PanelRunMatches(entry))
+                    || (entry.PendingSlot is { } pending && (_config.GetTask(taskId) is not { } current || !pending.Matches(current))))
                 && RemoveQueued(taskId, expected: entry, invalidated: true))
             {
                 Log(LogLineLevels.Warning, Messages.HelperPlanExpired, taskId);
@@ -208,12 +213,20 @@ internal sealed partial class AgentService
 #endif
     }
 
+    private bool PanelRunMatches(QueuedRun queued) => _config.GetTask(queued.TaskId) is { } current
+        && current.Revision == queued.PanelRevision && current.ImportStamp == queued.ImportStamp;
+
     private bool BeginQueued(QueuedRun queued, TaskDefinition task, RunRecord record, ActiveRun active)
     {
         lock (_queueGate)
         {
             if (_stopping.IsCancellationRequested || _queue.Find(task.Id) != queued)
             {
+                return false;
+            }
+            if (queued.PanelRevision is { } revision && (task.Revision != revision || !PanelRunMatches(queued)))
+            {
+                RefuseQueued(queued, Messages.HelperPlanExpired);
                 return false;
             }
             if (queued.PendingSlot is { } pending)

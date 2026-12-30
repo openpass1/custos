@@ -54,11 +54,7 @@ final class ServerKeys
             $pem = @file_get_contents($path);
             $key = $pem === false ? false : openssl_pkey_get_private($pem);
             if ($key === false) {
-                throw new \RuntimeException(match (true) {
-                    $pem !== false => "Server key $path is damaged.",
-                    is_file($path) => "Server key $path cannot be read by this process. The server folder must belong to the site user, the one PHP runs as.",
-                    default => "Server key $path is missing. Run bin/install.php as the site user.",
-                });
+                throw ServerKeyError::reading(is_file($path), $pem !== false);
             }
             $this->private = $key;
         }

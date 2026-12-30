@@ -36,7 +36,7 @@ $taskActions = static function (array $agent, array $task, ?array $check, string
         };
         return '<form method="post" action="' . e(url($taskUrl . '/' . $action)) . '"'
             . ($confirm === null ? '' : ' data-confirm="' . e($confirm) . '"') . '>'
-            . csrf_field() . ($action === 'run' ? application_fields($check) : '')
+            . csrf_field() . task_control_fields($action, $task, $check)
             . '<input type="hidden" name="back" value="' . e($back) . '"><button type="submit" class="' . e($class) . '">'
             . icon($iconName) . e(t('task.action.' . $action)) . '</button></form>';
     };

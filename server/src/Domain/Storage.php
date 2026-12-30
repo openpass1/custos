@@ -32,12 +32,23 @@ final class Storage
      */
     public const CLOSE_FACTOR = 2;
 
-    /** Only an inventory entry for this exact destination and set can contradict a successful write. */
-    public const INCOMPLETE_SQL = <<<'SQL'
-        EXISTS (SELECT 1 FROM storage_sets inv
-            WHERE inv.incomplete = 1 AND inv.agent_id = r.agent_id AND inv.task_id = r.task_id
-              AND inv.destination_id = d.destination_id AND inv.set_time = r.started_at AND inv.name = d.set_name)
-        SQL;
+    /**
+     * Only ignore a contradictory inventory entry if its location is known to differ. For legacy data
+     * either key can be absent. Match before ranking writes, so a failed set still leaves the earlier copy.
+     * Bind one map of agent/task/revision/destination to inventory keys, or use the checked storage_space row.
+     */
+    public static function incompleteSql(bool $space = false): string
+    {
+        $location = $space ? 's.location_key' : <<<'SQL'
+            JSON_UNQUOTE(JSON_EXTRACT(?, CONCAT('$."', inv.agent_id, '/', inv.task_id, '/', t.revision, '/', inv.destination_id, '"')))
+            SQL;
+        return <<<SQL
+            EXISTS (SELECT 1 FROM storage_sets inv
+                WHERE inv.incomplete = 1 AND inv.agent_id = r.agent_id AND inv.task_id = r.task_id
+                  AND inv.destination_id = d.destination_id AND inv.set_time = r.started_at AND inv.name = d.set_name
+                  AND COALESCE(inv.location_key = $location, TRUE))
+            SQL;
+    }
 
     /**
      * A.8 has no run ID. Correlate only the exact destination, set name and manifest start (A.5). A byte check
@@ -235,7 +246,7 @@ final class Storage
         $rows = $this->db->all(
             'SELECT s.*, t.name AS task_name, t.deleted, t.data AS task_data,
                     r.id AS last_run_id, r.started_at AS last_run_at, d.status AS last_destination_status,
-                    ' . Reports::DUMP_FAILED_SQL . ' AS last_dump_failed, ' . self::INCOMPLETE_SQL . ' AS last_set_incomplete
+                    ' . Reports::DUMP_FAILED_SQL . ' AS last_dump_failed, ' . self::incompleteSql(space: true) . ' AS last_set_incomplete
              FROM storage_space s
              JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY task_id, destination_id ORDER BY recorded_at DESC, id DESC) AS row_no
                    FROM storage_space WHERE agent_id = ?) last ON last.id = s.id AND last.row_no = 1
@@ -259,7 +270,8 @@ final class Storage
         $result = [];
         foreach ($rows as $row) {
             // Destinations of deleted tasks, and destinations removed from a task, are no longer reported: skip them.
-            if ($row['task_name'] === null || (int) $row['deleted'] === 1 || self::destination($row) === null) {
+            $destination = self::destination($row);
+            if ($row['task_name'] === null || (int) $row['deleted'] === 1 || $destination === null) {
                 continue;
             }
             $key = $row['task_id'] . '/' . $row['destination_id'];
@@ -267,7 +279,9 @@ final class Storage
             $row['forecast'] = ($forecasts[$key]['location_key'] ?? null) !== $row['location_key']
                 ? null : ($forecasts[$key] ?? null);
             $row['soon'] = $this->soon($row['forecast']['state'] ?? null, $row['forecast']['days_left'] ?? null);
-            $row['sets'] = $sets[$key] ?? [];
+            $location = StorageLocation::inventoryKey($destination);
+            $row['sets'] = array_values(array_filter($sets[$key] ?? [],
+                fn($set) => $set['location_key'] === null || $set['location_key'] === $location));
             $row['bad_sets'] = count(array_filter($row['sets'], fn($s) => $s['verify_ok'] !== null && (int) $s['verify_ok'] === 0));
             $row['failed_writes'] = count(array_filter($row['sets'], fn($s) => $s['write_failed']));
             $result[] = $row;

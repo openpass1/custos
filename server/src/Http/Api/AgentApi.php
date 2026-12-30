@@ -55,6 +55,23 @@ final class AgentApi
 
     public function handle(Request $request): Response
     {
+        try {
+            // Load and cache the key before a heartbeat can mark a command delivered and erase its secrets.
+            $this->app->keys()->privateKey();
+            return $this->signedResponse($request);
+        } catch (\Throwable $e) {
+            // Never send a partial response or leave registration credentials to the PHP exception handler.
+            // As during maintenance, A.11 makes the agent retry an unsigned 5xx.
+            Log::error('API signing: ' . Log::diagnostic($e));
+            $unavailable = (new ApiError(503, 'unavailable', 'Server temporarily unavailable'))->response();
+            $unavailable->headers['Cache-Control'] = 'no-store';
+            $unavailable->headers['Retry-After'] = '60';
+            return $unavailable;
+        }
+    }
+
+    private function signedResponse(Request $request): Response
+    {
         $path = (string) $request->apiPath();
         // The nonce goes into the response signature as the agent sent it; garbage is replaced with "".
         $nonce = (string) $request->header('x-custos-nonce');
@@ -86,7 +103,7 @@ final class AgentApi
      * Signs "{STATUS}\n{TIME}\n{NONCE}\n{sha256hex(body)}" with the server key (A.2), and with the registration
      * key as well when $macKey is set (A.3).
      */
-    private function sign(Response $response, string $nonce, ?string $macKey): Response
+    private function sign(Response $response, string $nonce, #[\SensitiveParameter] ?string $macKey): Response
     {
         if ($response->file !== null) {
             // A package body is checked by its SHA-256 and the signature in the command, not by the answer (A.2, A.10).
@@ -104,7 +121,7 @@ final class AgentApi
         return $response;
     }
 
-    private function dispatch(Request $request, string $path, string $handler, array $params, ?string &$macKey): Response
+    private function dispatch(Request $request, string $path, string $handler, array $params, #[\SensitiveParameter] ?string &$macKey): Response
     {
         $settings = $this->app->settings();
         if ($handler === 'register' && $settings->get('registration_key') !== '') {
@@ -217,7 +234,7 @@ final class AgentApi
     }
 
     /** A.3: the registration key HMAC first, then the agent key signature. */
-    private function register(Request $request, string $body, string $signed, string $signature, string $nonce, ?string &$macKey): Response
+    private function register(Request $request, string $body, string $signed, string $signature, string $nonce, #[\SensitiveParameter] ?string &$macKey): Response
     {
         $key = $this->app->settings()->get('registration_key');
         if ($key === '' || !Crypto::hmacValid($signed, $key, (string) $request->header('x-custos-registration-mac'))) {

@@ -35,7 +35,7 @@ final class StoragePlanningController extends Controller
             WHERE ((c.kind IN ('task.upsert','task.schedule','task.delete','task.enable','task.disable')
                 AND c.status IN ('queued','delivered') AND c.expires_at>?)
             OR (c.kind IN ('task.schedule','task.upsert') AND c.status='done'
-                AND t.revision<=CAST(JSON_VALUE(c.payload,'$.base_revision') AS UNSIGNED)))"
+                AND t.revision<=CAST(JSON_UNQUOTE(JSON_EXTRACT(c.payload,'$.base_revision')) AS UNSIGNED)))"
             . ($exclude ? ' AND c.id NOT IN (' . implode(',', array_fill(0, count($exclude), '?')) . ')' : ''),
             [Time::now(), ...$exclude]);
         return array_fill_keys(array_map(fn($row) => $row['agent_id'] . '/' . $row['task_id'], $rows), true);

@@ -23,9 +23,9 @@ $editable = ordinary_controls($agent) && !TaskEdits::remoteEditOff($agent);
 $canSave = $editable && TaskForm::editError($def, $agent['edition'] ?? '') === null;
 $running = in_array($task['status'], ['running', 'paused'], true);
 // A button that sends a command to the task, with a question first when given.
-$command = function (string $action, string $class, string $iconName, ?string $confirm = null) use ($taskUrl, $check): string {
+$command = function (string $action, string $class, string $iconName, ?string $confirm = null) use ($task, $taskUrl, $check): string {
     return '<form method="post" action="' . e(url($taskUrl . '/' . $action)) . '"' . ($confirm === null ? '' : ' data-confirm="' . e($confirm) . '"') . '>'
-        . csrf_field() . ($action === 'run' ? application_fields($check) : '') . '<button type="submit"' . ($class === '' ? '' : ' class="' . e($class) . '"') . '>' . icon($iconName)
+        . csrf_field() . task_control_fields($action, $task, $check) . '<button type="submit"' . ($class === '' ? '' : ' class="' . e($class) . '"') . '>' . icon($iconName)
         . e(t('task.action.' . $action)) . '</button></form>';
 };
 ?>

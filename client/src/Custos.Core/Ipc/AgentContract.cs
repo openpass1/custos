@@ -310,6 +310,10 @@ public sealed class QueuedRun
     [JsonIgnore]
     public long ImportStamp { get; init; }
 
+    /// <summary>Ordinary panel run, tied to the local definition accepted at delivery.</summary>
+    [JsonIgnore]
+    public int? PanelRevision { get; init; }
+
     /// <summary>Local record used to cancel or atomically start this exact queued slot.</summary>
     [JsonIgnore]
     public Storage.ScheduledRun? PendingSlot { get; init; }

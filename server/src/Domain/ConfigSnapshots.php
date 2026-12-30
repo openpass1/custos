@@ -89,6 +89,11 @@ final class ConfigSnapshots
                 if (isset($known[$id])) {
                     $old = $known[$id];
                     $task = self::retainProtection($old, $task);
+                    // A fresh installation can restart its revision counter and reuse a task id for different paths.
+                    if (!$hadConfig && ($old['deleted'] || (int) $old['revision'] !== $task['revision']
+                        || !self::sameDefinition(json_decode($old['data']), json_decode($task['data'])))) {
+                        $this->cancelTaskCommands($agentId, $id, $now);
+                    }
                     $this->db->exec(
                         'UPDATE tasks SET revision = ?, name = ?, enabled = ?, data = ?, updated_at = ?, updated_by = ?, deleted = 0, deleted_at = NULL
                          WHERE agent_id = ? AND id = ?',
@@ -127,8 +132,12 @@ final class ConfigSnapshots
                         'UPDATE tasks SET deleted = 1, deleted_at = ? WHERE agent_id = ? AND id = ? AND deleted = 0',
                         [$now, $agentId, $id]
                     );
-                    if ($deleted > 0 && $hadConfig) {
-                        $this->notices->add('task.deleted', $agentId, $id, ['name' => $known[$id]['name'] ?? $id]);
+                    if ($deleted > 0) {
+                        // A pending edit of an existing task must not recreate it after a local deletion.
+                        $this->cancelTaskCommands($agentId, $id, $now);
+                        if ($hadConfig) {
+                            $this->notices->add('task.deleted', $agentId, $id, ['name' => $known[$id]['name'] ?? $id]);
+                        }
                     }
                 }
             }
@@ -161,6 +170,36 @@ final class ConfigSnapshots
             }
             $this->monitor->sweep($agentId, $unix);
         });
+    }
+
+    /** Ignore JSON object key order, but preserve list order, types and unknown fields. */
+    private static function sameDefinition(mixed $old, mixed $new): bool
+    {
+        if (gettype($old) !== gettype($new)) {
+            return false;
+        }
+        if (!is_array($old) && !is_object($old)) {
+            return $old === $new;
+        }
+        $fields = (array) $new;
+        if (count((array) $old) !== count($fields)) {
+            return false;
+        }
+        foreach ($old as $key => $value) {
+            if (!array_key_exists($key, $fields) || !self::sameDefinition($value, $fields[$key])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** The caller holds the agent and task locks used when queuing and delivering commands. */
+    private function cancelTaskCommands(string $agentId, string $taskId, string $now): void
+    {
+        $kinds = [...Commands::REVISION_CONTROLS, 'task.upsert'];
+        $marks = implode(',', array_fill(0, count($kinds), '?'));
+        $this->db->exec("UPDATE commands SET status = 'cancelled', result_at = ?, payload = JSON_REMOVE(payload, '$.secrets')
+            WHERE agent_id = ? AND task_id = ? AND status = 'queued' AND kind IN ($marks)", [$now, $agentId, $taskId, ...$kinds]);
     }
 
     /** @return array{id: string, revision: int, name: string, enabled: bool, updated_at: ?string, updated_by: ?string, data: string} */

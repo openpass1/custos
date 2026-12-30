@@ -22,11 +22,21 @@ final class MachineCopies
         foreach ($storages as $row) {
             $inventory[$row['task_id']][$row['destination_id']] = $row;
         }
+        $locations = $configured = [];
+        foreach ($tasks as $task) {
+            foreach ((array) ($task['def']['destinations'] ?? []) as $d) {
+                if (is_string($d['id'] ?? null) && preg_match(WorkspaceProtocol::UUID, strtolower($d['id']))) {
+                    $id = strtolower($d['id']);
+                    $configured[$task['id']][$id] = $d['kind'] ?? null;
+                    $locations[$agentId . '/' . $task['id'] . '/' . $task['revision'] . '/' . $id] = StorageLocation::inventoryKey($d);
+                }
+            }
+        }
 
         // Include only this revision. An unchanged destination ID can now refer to another machine or folder.
         // Keep the latest attempt even if it failed, and the latest actual write even if a sibling failed.
         $dump = Reports::DUMP_FAILED_SQL;
-        $incomplete = Storage::INCOMPLETE_SQL;
+        $incomplete = Storage::incompleteSql();
         // A protected database task uses set_name for the destination's position, not a set name.
         $databaseIds = array_column(array_filter($tasks, Workspace::databaseTask(...)), 'id');
         $database = $databaseIds ? 'r.task_id IN (' . implode(',', array_fill(0, count($databaseIds), '?')) . ')' : 'FALSE';
@@ -45,7 +55,8 @@ final class MachineCopies
                              finished_at DESC, id DESC) AS rn,
                     SUM(status = 'error') OVER (PARTITION BY task_id, destination_id) AS errors
                 FROM reports
-            ) SELECT * FROM ranked WHERE latest OR rn = 1", [...$databaseIds, $agentId]);
+            ) SELECT * FROM ranked WHERE latest OR rn = 1",
+            [...$databaseIds, json_encode($locations, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), $agentId]);
         $writes = $last = $errors = $positions = [];
         foreach ($rows as $row) {
             $taskId = $row['task_id'];
@@ -69,12 +80,7 @@ final class MachineCopies
             $application = isset($task['def']['application']);
             $databaseTask = Workspace::databaseTask($task);
             $checks = array_column($task['application_check']['destinations'] ?? [], null, 'destination_id');
-            $targets = [];
-            foreach ((array) ($task['def']['destinations'] ?? []) as $d) {
-                if (is_string($d['id'] ?? null) && preg_match(WorkspaceProtocol::UUID, strtolower($d['id']))) {
-                    $targets[strtolower($d['id'])] = $d['kind'] ?? null;
-                }
-            }
+            $targets = $configured[$taskId] ?? [];
             // Profiles list their destinations only in A.4. Protected database and Helper snapshots omit paths.
             if ($application || Workspace::protectedTask($task)) {
                 foreach (array_keys($application ? $checks : ($errors[$taskId] ?? [])) as $id) {

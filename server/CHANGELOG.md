@@ -34,6 +34,11 @@ How to write it:
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ### Fixed
+- Check database snapshot integrity before rollback and keep the site in maintenance mode after an interrupted manual rollback.
+- Preserve the original Panel identity on reinstalls by requiring an explicit choice after permanent key loss.
+- Detect outdated task controls, stale editing forms and changed definitions after agent re-registration.
+- Match inventory checks to the configured destination even when a task moves to another storage location.
+- With --https, issue the connection string only after certificate setup and a matching site address.
 - Restore database snapshots containing problem history, including snapshots created by earlier Panel versions.
 - The wall reports an incomplete write when the matching backup set has known omissions.
 - Keep proxy passwords, tokens and sensitive error details out of notification history and diagnostic messages.

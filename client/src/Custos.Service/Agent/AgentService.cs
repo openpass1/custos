@@ -509,7 +509,8 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
         return result;
     }
 
-    public OkResult DeleteTask(string taskId, string user, bool allowApplication = false, bool allowWorkspaceDatabase = false)
+    public OkResult DeleteTask(string taskId, string user, bool allowApplication = false, bool allowWorkspaceDatabase = false,
+        ServerTaskRevision? panelRevision = null)
     {
         TaskDefinition removed;
         lock (_queueGate)
@@ -524,7 +525,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
 
             try
             {
-                removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase: allowWorkspaceDatabase)
+                removed = _config.DeleteTask(taskId, allowApplication, allowWorkspaceDatabase, panelRevision)
                     ?? throw NotFound();
             }
             catch (ConfigException ex)
@@ -1212,7 +1213,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
     /// <returns>Null if queued, otherwise why not, in words.</returns>
     private string? Enqueue(TaskDefinition task, string trigger, DateTimeOffset? scheduledFor, string? requestedBy, bool quiet = false,
         ApplicationCommandReference? applicationCommand = null, bool individualAdmin = false, string? helperOperator = null,
-        bool databaseCommand = false, ScheduledRun? recovered = null)
+        bool databaseCommand = false, ScheduledRun? recovered = null, int? panelRevision = null)
     {
         bool database = ConfigStore.IsWorkspaceDatabaseTask(task);
         if (database && (!CustosEdition.IsLinux || task.WorkspaceDatabaseId is null
@@ -1237,6 +1238,7 @@ internal sealed partial class AgentService(ServiceInfo info, AgentEvents events,
             QueuedAt = queuedAt,
             PendingSlot = recovered ?? (scheduledFor is { } slot ? ScheduledRun.For(task, trigger, slot, queuedAt) : null),
             ImportStamp = task.ImportStamp,
+            PanelRevision = panelRevision,
             ApplicationCommand = applicationCommand,
             HelperPermission = HelperStamp(task),
             DatabasePermission = task.WorkspaceDatabaseId is { } permit ? (task.Revision, permit) : null,

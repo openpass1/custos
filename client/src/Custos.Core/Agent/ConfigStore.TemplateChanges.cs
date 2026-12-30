@@ -34,7 +34,7 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             var (existing, copy, history) = PrepareTemplateChange(template, version, choice, expectedConfigRevision);
-            copy.Revision = checked(existing.Revision + 1);
+            copy.Revision = NextTaskRevision(existing.Revision);
             copy.ImportStamp = checked(_tasks.ConfigRevision + 1);
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;

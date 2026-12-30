@@ -423,11 +423,11 @@ Do not share the link publicly. If it got to the wrong place, press "Generate a 
 | Home shows a red message "Background jobs (cron) …" | Cron does not work: check step 12. By hand: `php8.4 bin/cron.php --verbose` in the `server` folder must print a `{ ... }` block without errors. |
 | Telegram test: `Telegram is not reachable` | The server cannot reach `api.telegram.org`. If your provider blocks it, enter a proxy in the "Proxy" field, for example `socks5h://192.0.2.1:1080`. |
 | Telegram test: `HTTP 401` | Wrong token: copy it from the `@BotFather` message again. |
-| Telegram test: `HTTP 400 Bad Request: chat not found` | Wrong Chat ID, or the bot is not in the group (items 2–3 of part 9). |
-| Telegram test: `HTTP 403` | The bot was removed from the group or blocked in the personal chat. Add it again. |
-| Test email: `Could not connect to SMTP host`, `SMTP connect() failed` or `Could not authenticate` | Check the server, port and encryption (587 is STARTTLS, 465 is SSL), login and password. Many mail services require an "app password" instead of the normal one. |
-| The page says "Internal server error", and the log in `var/log` has `Server key ... is missing` | First [restore the original keys, configuration and database](RECOVERY.en.md) from the same backup. Only if the keys are lost permanently, create a new pair with `php8.4 bin/install.php` and register every agent again. |
-| Error 500, or `Permission denied` for the `var` folder or `Server key ... cannot be read` in the log | The files were unpacked or the installation was run as root. As root run `chown -R custos:custos /home/custos/htdocs/custos.lan` and check again. |
+| Telegram test with `Telegram answered HTTP 400` | Check the Chat ID and whether the bot has been added to the group. Telegram may also reject an invalid request. |
+| Telegram test with `Telegram answered HTTP 403` | Check whether the bot can post in the target chat and whether it is blocked. |
+| Test email: `Could not connect to SMTP host`, `SMTP delivery failed` or `Could not authenticate` | Check the server, port and encryption (587 is STARTTLS, 465 is SSL), login and password. Many mail services require an "app password" instead of the normal one. |
+| The page says "Internal server error", and the log in `var/log` has `Server key is missing` or `Server key is damaged` | First [restore the original keys, configuration and database](RECOVERY.en.md) from the same backup. Only after permanent key loss, move any damaged key to protected storage, create a new pair with `php8.4 bin/install.php --replace-lost-key` and register every agent again. |
+| Error 500, or `Permission denied` for the `var` folder or `Server key cannot be read` in the log | The files were unpacked or the installation was run as root. As root run `chown -R custos:custos /home/custos/htdocs/custos.lan` and check again. |
 | Zabbix: the item "CUSTOS: status data" is not supported, the error has `401` | The `{$CUSTOS.TOKEN}` macro is wrong (or the token was generated again). Copy the token from the page "Zabbix and wall screen" again. |
 | Zabbix: the error has `403` and `ip_not_allowed` | The Zabbix server address is not in "Allowed from". Add it (the address is in the answer) or clear the field. |
 | Zabbix: the error has `Couldn't resolve host` or `Connection refused` | The Zabbix server cannot reach the site: check `{$CUSTOS.URL}` and step 20. |
@@ -567,7 +567,7 @@ The script asks for the site address (it suggests `http://server-IP`) and the lo
 
 - Running it again is safe: settings, keys, the database and users stay.
 - Updating: with "Update the control panel to …" under Updates, or `sudo bash install.sh --update`. The script downloads the newest release, checks its SHA-256 and installs it with `bin/update.php`, like the button of the site: if anything fails, the old version comes back by itself. Without access to GitHub: `sudo bash install.sh --update --package=custos-server-1.5.2.zip`.
-- HTTPS: if the site has a public name that points to this server, add `--https`. The Let's Encrypt certificate renews by itself.
+- For a site with a matching DNS name, use `--https`. The installer requests a certificate before giving out a connection string. If this fails, restrict access to the site, check DNS and nginx, and retry. Existing HTTP listeners can still be active. Check certificate trust and renewal (`certbot renew --dry-run`) before connecting agents.
 - If the server cannot reach GitHub, download the package (step 1), put it next to the script and run `sudo bash install.sh --package=custos-server-1.5.2.zip` (with the name of your file).
 - All options: `bash install.sh --help`.
 

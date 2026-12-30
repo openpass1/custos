@@ -76,6 +76,7 @@ public sealed partial class ConfigStore
         {
             var copy = PrepareTemplateTask(template, task, expectedConfigRevision);
             copy.Revision = 1;
+            copy.ImportStamp = checked(_tasks.ConfigRevision + 1);
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
             var link = new TemplateTaskLink(template.Definition.Id, template.Publisher, template.Digest,

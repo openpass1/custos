@@ -577,6 +577,26 @@ internal sealed partial class AgentService : IMonitorHost
         }
     }
 
+    // Missing is distinct from a malformed revision. Only a new upsert can name revision zero.
+    private static bool ReadBaseRevision(JsonElement payload, out int? revision, bool allowZero = false)
+    {
+        revision = null;
+        foreach (var field in payload.EnumerateObject())
+        {
+            if (!field.NameEquals("base_revision"))
+            {
+                continue;
+            }
+            if (revision.HasValue || field.Value.ValueKind != JsonValueKind.Number || !field.Value.TryGetInt32(out int value)
+                || value < (allowZero ? 0 : 1))
+            {
+                return false;
+            }
+            revision = value;
+        }
+        return true;
+    }
+
     private CommandOutcome RemoteRun(MonitorCommand command)
     {
         if (TaskOf(command) is not { } task)
@@ -602,8 +622,18 @@ internal sealed partial class AgentService : IMonitorHost
             return new CommandOutcome(CommandStatuses.Rejected, null);
         }
 
-        string? refused = Enqueue(task, RunTriggers.Remote, null, ServerUser);
-        return CommandOutcome.Done(refused);
+        if (!ReadBaseRevision(command.Payload, out var revision) || !new ServerTaskRevision(revision).Matches(task))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
+        try
+        {
+            return CommandOutcome.Done(Enqueue(task, RunTriggers.Remote, null, ServerUser, panelRevision: task.Revision));
+        }
+        catch (ConfigException ex) when (ex.IsConflict)
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
     }
 
     private CommandOutcome RemoteStop(MonitorCommand command)
@@ -646,14 +676,18 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id"));
         }
 
+        if (!ReadBaseRevision(command.Payload, out var revision))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
         TaskChange? change;
         try
         {
-            change = _config.SetEnabled(taskId, enabled, "server:site", DateTimeOffset.UtcNow);
+            change = _config.SetEnabled(taskId, enabled, "server:site", DateTimeOffset.UtcNow, new(revision));
         }
         catch (ConfigException ex)
         {
-            return CommandOutcome.Failed(ex.Message);
+            return ex.IsConflict ? CommandOutcome.Rejected(ServerTaskRevision.Conflict) : CommandOutcome.Failed(ex.Message);
         }
 
         if (change is null)
@@ -678,7 +712,7 @@ internal sealed partial class AgentService : IMonitorHost
         var payload = command.Payload;
         if (payload.ValueKind != JsonValueKind.Object
             || Text(payload, "task_id") is not { } id
-            || !payload.TryGetProperty("base_revision", out var revision) || !revision.TryGetInt32(out int expected)
+            || !ReadBaseRevision(payload, out var revision) || revision is not { } expected
             || !payload.TryGetProperty("times", out var times) || times.ValueKind != JsonValueKind.Array)
         {
             return CommandOutcome.Failed(Messages.Format(Messages.MonitorPayloadMissing, "task_id, base_revision, times"));
@@ -751,12 +785,11 @@ internal sealed partial class AgentService : IMonitorHost
             return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "require_base_revision"));
         }
         bool strict = check.ValueKind == JsonValueKind.True;
-        int baseRevision = 0;
-        if ((!payload.TryGetProperty("base_revision", out var revision) || revision.ValueKind != JsonValueKind.Number
-                || !revision.TryGetInt32(out baseRevision) || baseRevision < 0 || baseRevision == int.MaxValue) && strict)
+        if (!ReadBaseRevision(payload, out var revision, allowZero: true) || revision == int.MaxValue || (strict && revision is null))
         {
             return CommandOutcome.Rejected(Messages.Format(Messages.MonitorPayloadMissing, "base_revision"));
         }
+        int baseRevision = revision ?? 0;
         var credentials = new List<ServerCredential>();
         if (payload.TryGetProperty("secrets", out var secrets) && secrets.ValueKind == JsonValueKind.Object)
         {
@@ -783,9 +816,9 @@ internal sealed partial class AgentService : IMonitorHost
         {
             change = _config.UpsertFromServer(taskJson, baseRevision, credentials, DateTimeOffset.UtcNow, strict);
         }
-        catch (ConfigException ex) when (strict && ex.IsConflict)
+        catch (ConfigException ex) when (ex.IsConflict)
         {
-            return CommandOutcome.Rejected("task_revision_conflict");
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
         }
         catch (ConfigException ex)
         {
@@ -843,9 +876,19 @@ internal sealed partial class AgentService : IMonitorHost
             }
         }
 
+        if (!ReadBaseRevision(command.Payload, out var revision))
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+        }
+        // CanDeleteWorkspaceDatabase already checked its dedicated task_revision. Preserve it until the write.
+        var panelRevision = new ServerTaskRevision(database ? task.Revision : revision);
         try
         {
-            DeleteTask(taskId, ServerUser, allowWorkspaceDatabase: database);
+            DeleteTask(taskId, ServerUser, allowWorkspaceDatabase: database, panelRevision: panelRevision);
+        }
+        catch (AgentRequestException ex) when (ex.Code == PipeProtocol.Errors.Conflict && ex.Message == ServerTaskRevision.Conflict)
+        {
+            return CommandOutcome.Rejected(ServerTaskRevision.Conflict);
         }
         catch (AgentRequestException ex)
         {

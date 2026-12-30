@@ -31,6 +31,7 @@ $taskUrl = $isNew ? null : '/agents/' . $agent['id'] . '/tasks/' . $task['id'];
 
 <form method="post" action="<?= e(url($action)) ?>" class="editor-form" autocomplete="off">
     <?= csrf_field() ?>
+    <?php if (!$isNew): ?><input type="hidden" name="_base_revision" value="<?= (int) $task['revision'] ?>"><?php endif ?>
     <?php if ($base !== null): ?><input type="hidden" name="_base" value="<?= e($base) ?>"><?php endif ?>
     <?php $templateMode = false; include __DIR__ . '/_form.php'; ?>
     <?php if (!$readOnly): ?>

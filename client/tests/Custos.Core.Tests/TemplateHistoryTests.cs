@@ -127,6 +127,45 @@ public sealed class TemplateHistoryTests : IDisposable
     }
 
     [Fact]
+    public void Panel_commands_cannot_change_a_replaced_template_even_after_local_edits_and_restart()
+    {
+        var draft = Draft();
+        var first = Install(Sign(draft));
+        var next = Sign(draft with { Revision = 2, Filters = draft.Filters with { Include = ["*.csv"] } });
+        var replaced = Save(next, new(first.Id, first.Revision, false, true));
+        var edited = Edit(replaced);
+        Assert.Equal(replaced.ImportStamp, edited.ImportStamp);
+        _store = Open();
+        var installed = _store.GetTask(first.Id)!;
+        Assert.Null(Read().ImportedTaskIds); // The template link itself is durable.
+        Assert.NotEqual(0, installed.ImportStamp);
+        var before = _store.ConfigRevision;
+        var payload = JsonSerializer.SerializeToElement(first, ConfigJsonContext.Default.TaskDefinition);
+        var secret = new ServerCredential(Guid.NewGuid().ToString(), CredentialKinds.Db, "user", null, "private");
+        foreach (int? revision in new int?[] { null, 0, first.Revision, replaced.Revision, edited.Revision + 1 })
+        {
+            var stale = new ServerTaskRevision(revision);
+            Assert.False(stale.Matches(installed));
+            Assert.True(Assert.Throws<ConfigException>(() => _store.SetEnabled(first.Id, true, "server:a", Now, stale)).IsConflict);
+            Assert.True(Assert.Throws<ConfigException>(() => _store.SetEnabled(first.Id, false, "server:a", Now, stale)).IsConflict);
+            Assert.True(Assert.Throws<ConfigException>(() => _store.DeleteTask(first.Id, panelRevision: stale)).IsConflict);
+            Assert.True(Assert.Throws<ConfigException>(() => _store.UpsertFromServer(payload, revision ?? 0, [secret], Now)).IsConflict);
+        }
+        Assert.Empty(_store.GetCredentials());
+        Assert.Equal(before, _store.ConfigRevision);
+        Assert.False(_store.GetTask(first.Id)!.Enabled);
+        Assert.Equal("*.csv", Assert.Single(_store.GetTask(first.Id)!.Filters.Include));
+
+        payload = JsonSerializer.SerializeToElement(installed, ConfigJsonContext.Default.TaskDefinition);
+        var saved = _store.UpsertFromServer(payload, installed.Revision, [], Now).Saved;
+        Assert.Equal(installed.ImportStamp, saved.ImportStamp);
+        var enabled = _store.SetEnabled(first.Id, true, "server:a", Now, new(saved.Revision))!.Saved;
+        Assert.True(enabled.Enabled);
+        Assert.Equal(enabled.Id, _store.DeleteTask(enabled.Id, panelRevision: new ServerTaskRevision(enabled.Revision))!.Id);
+        Assert.Empty(Read().TemplateLinks ?? []);
+    }
+
+    [Fact]
     public void Local_identity_encryption_and_later_edits_survive_update_and_one_shot_rollback()
     {
         var draft = Draft();

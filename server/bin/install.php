@@ -6,6 +6,7 @@
 //   php bin/install.php                       asks for the first administrator's login and password
 //   php bin/install.php --admin-login=admin   takes the password from the CUSTOS_ADMIN_PASSWORD environment variable
 //   php bin/install.php --language=en         sets the default language of the site (ru or en; Settings change it later)
+//   php bin/install.php --replace-lost-key   create a new identity after permanent key loss (agents must reconnect)
 //   php bin/install.php --cron-added          leaves out the cron hint (install.sh writes the cron job itself)
 
 declare(strict_types=1);
@@ -73,6 +74,13 @@ Cli::ok('Folder ' . $app->config->varDir() . ' is ready');
 
 // 5. Server keys (A.2).
 $keys = $app->keys();
+// Rerunning Setup on a partially restored site must not silently change its identity.
+if (!$keys->exists() && ($options['replace-lost-key'] ?? false) !== true
+    && (is_file($app->config->keysDir() . '/server.pub') || $app->users()->count() > 0
+        || $db->value('SELECT 1 FROM agents LIMIT 1') !== null)) {
+    Cli::fail('Server key is missing. Restore the original key as described in RECOVERY.md. '
+        . 'Only after permanent loss, run bin/install.php --replace-lost-key and register every agent again.');
+}
 try {
     $created = $keys->create();
     $keys->privateKey();

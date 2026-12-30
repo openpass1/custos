@@ -653,6 +653,10 @@ final class FakeAgent
         [$status, $message] = match (true) {
             $expires < time() => ['rejected', 'expired'],
             in_array($kind, $edits, true) && !$remoteEdit => ['rejected', 'remote editing is turned off on this machine'],
+            in_array($kind, ['task.run', 'task.enable', 'task.disable', 'task.delete'], true)
+                && array_key_exists('base_revision', $payload)
+                && (!is_int($payload['base_revision']) || $payload['base_revision'] < 1
+                    || $payload['base_revision'] !== ($this->task($taskId)['revision'] ?? null)) => ['rejected', 'task_revision_conflict'],
             $kind === 'task.run' => $this->task($taskId) === null ? ['failed', 'unknown task'] : $this->commandRun($taskId),
             $kind === 'task.stop' => $this->commandStop($taskId),
             $kind === 'task.pause' => $this->commandPause($taskId),
