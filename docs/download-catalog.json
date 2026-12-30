@@ -303,5 +303,203 @@
         }
       ]
     }
-  ]
+  ],
+  "preview": {
+    "tag": "client-v2.0.0",
+    "draft": false,
+    "prerelease": true,
+    "groups": [
+      {
+        "id": "windows",
+        "label": {
+          "ru": "Windows",
+          "en": "Windows"
+        },
+        "variants": [
+          {
+            "id": "windows-x64",
+            "label": {
+              "ru": "Windows x64",
+              "en": "Windows x64"
+            },
+            "version": "2.0.0",
+            "tag": "client-v2.0.0",
+            "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v2.0.0",
+            "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/SHA256SUMS.txt",
+            "publishedAt": "2026-12-21T07:29:03Z",
+            "guideUrl": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.md#windows",
+            "guides": {
+              "ru": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.ru.md#windows",
+              "en": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.md#windows"
+            },
+            "files": [
+              {
+                "id": "windows-x64-exe",
+                "label": {
+                  "ru": "Windows x64 · EXE",
+                  "en": "Windows x64 · EXE"
+                },
+                "name": "CUSTOS-Setup-2.0.0.exe",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/CUSTOS-Setup-2.0.0.exe",
+                "sha256": "2a0a8ee92e949f2326fe6df7f46923637bfcc5fc9271d85dbf316efc1ec555b0",
+                "size": 71084786
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "macos",
+        "label": {
+          "ru": "macOS",
+          "en": "macOS"
+        },
+        "variants": [
+          {
+            "id": "macos-universal",
+            "label": {
+              "ru": "macOS 15+",
+              "en": "macOS 15+"
+            },
+            "version": "2.0.0",
+            "tag": "client-v2.0.0",
+            "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v2.0.0",
+            "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/SHA256SUMS.txt",
+            "publishedAt": "2026-12-21T07:29:03Z",
+            "guideUrl": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.md#macos",
+            "guides": {
+              "ru": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.ru.md#macos",
+              "en": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.md#macos"
+            },
+            "files": [
+              {
+                "id": "macos-pkg",
+                "label": {
+                  "ru": "Apple silicon и Intel · PKG",
+                  "en": "Apple silicon & Intel · PKG"
+                },
+                "name": "Custos-2.0.0.pkg",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/Custos-2.0.0.pkg",
+                "sha256": "0d89a58eb1dea7af189895eca11d45d064323c99788a9d949fc030d069b872ff",
+                "size": 176943389
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "linux",
+        "label": {
+          "ru": "Linux",
+          "en": "Linux"
+        },
+        "variants": [
+          {
+            "id": "linux-desktop",
+            "label": {
+              "ru": "Linux Desktop",
+              "en": "Linux Desktop"
+            },
+            "version": "2.0.0",
+            "tag": "client-v2.0.0",
+            "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v2.0.0",
+            "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/SHA256SUMS.txt",
+            "publishedAt": "2026-12-21T07:29:03Z",
+            "guideUrl": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/linux/desktop/README.md",
+            "guides": {
+              "ru": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/linux/desktop/README.ru.md",
+              "en": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/linux/desktop/README.md"
+            },
+            "files": [
+              {
+                "id": "linux-deb-x64",
+                "label": {
+                  "ru": "DEB · x64",
+                  "en": "DEB · x64"
+                },
+                "name": "custos-desktop_2.0.0_amd64.deb",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/custos-desktop_2.0.0_amd64.deb",
+                "sha256": "d35412f34316abc6ccd4947c41d41b3b04552d660e86c67bb3dce9faf3c38d6f",
+                "size": 110697192
+              },
+              {
+                "id": "linux-deb-arm64",
+                "label": {
+                  "ru": "DEB · ARM64",
+                  "en": "DEB · ARM64"
+                },
+                "name": "custos-desktop_2.0.0_arm64.deb",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/custos-desktop_2.0.0_arm64.deb",
+                "sha256": "0387d52df7e4bb6e6e1b4c925dc9d590199446c171f280293cd92835fc36a08f",
+                "size": 103667264
+              },
+              {
+                "id": "linux-rpm-x64",
+                "label": {
+                  "ru": "RPM · x64",
+                  "en": "RPM · x64"
+                },
+                "name": "custos-desktop-2.0.0-1.x86_64.rpm",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/custos-desktop-2.0.0-1.x86_64.rpm",
+                "sha256": "e79bd76774fa14177d565d47f6ae7f272e73f8741cb9046758ac3aba59c15ce5",
+                "size": 129098678
+              },
+              {
+                "id": "linux-rpm-arm64",
+                "label": {
+                  "ru": "RPM · ARM64",
+                  "en": "RPM · ARM64"
+                },
+                "name": "custos-desktop-2.0.0-1.aarch64.rpm",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/custos-desktop-2.0.0-1.aarch64.rpm",
+                "sha256": "7489eeb737f2dcd796b0e5d10e88822541ad005fe4e75aacbaef86ea798dc883",
+                "size": 122662652
+              }
+            ]
+          },
+          {
+            "id": "linux-headless",
+            "label": {
+              "ru": "Linux без интерфейса",
+              "en": "Linux headless"
+            },
+            "version": "2.0.0",
+            "tag": "client-v2.0.0",
+            "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-v2.0.0",
+            "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/SHA256SUMS.txt",
+            "publishedAt": "2026-12-21T07:29:03Z",
+            "guideUrl": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.md#custos-for-linux",
+            "guides": {
+              "ru": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.ru.md#custos-для-linux",
+              "en": "https://github.com/openpass1/custos/blob/client-v2.0.0/client/README.md#custos-for-linux"
+            },
+            "files": [
+              {
+                "id": "linux-headless-x64",
+                "label": {
+                  "ru": "TAR.GZ · x64",
+                  "en": "TAR.GZ · x64"
+                },
+                "name": "custos-linux-x64.tar.gz",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/custos-linux-x64.tar.gz",
+                "sha256": "8eb7aa316a135c15dc80e9003376cd5098b19a83115c1584b1939b76d3e2a4e7",
+                "size": 76658948
+              },
+              {
+                "id": "linux-headless-arm64",
+                "label": {
+                  "ru": "TAR.GZ · ARM64",
+                  "en": "TAR.GZ · ARM64"
+                },
+                "name": "custos-linux-arm64.tar.gz",
+                "url": "https://github.com/openpass1/custos/releases/download/client-v2.0.0/custos-linux-arm64.tar.gz",
+                "sha256": "3a99a5555214b665ac1dbbd58d02c6fffc13530d64e3d486fc243cbaa0e16a62",
+                "size": 72523669
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
 }
