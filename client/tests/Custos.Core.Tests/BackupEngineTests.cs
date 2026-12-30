@@ -641,6 +641,75 @@ public sealed class BackupEngineTests : IDisposable
         Assert.False(File.Exists(Path.Combine(target, "Data", "sub", "b.txt")));
     }
 
+    [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    [InlineData(ArchiveFormats.SevenZip)]
+    public void Each_detached_destination_reports_only_the_second_date_as_incomplete(string format)
+    {
+        SevenZipCheck.SkipUnlessAvailable(format);
+        var task = NewTask(BackupTypes.Incremental, _temp.Combine("First"), _temp.Combine("Second"));
+        task.Archive.Format = format;
+        task.Verify.EveryRuns = 1;
+        _temp.WriteFile("Data/stable.txt", "unchanged", Modified);
+        var first = Run(task, Start);
+        Assert.Equal(BackupTypes.Full, first.BackupType);
+        Assert.Equal(RunStatuses.Success, first.Status);
+
+        // Same length and timestamp as "alpha". Only stable.txt should be inherited from the full set.
+        _temp.WriteFile("Data/a.txt", "bravo", Modified);
+        var engine = new BackupEngine(new DeniedSource(), _store, _log);
+        using var gate = new PauseGate();
+        var token = TestContext.Current.CancellationToken;
+        var second = engine.Run(Request(task, Start.AddDays(1), TaskDefinition.NewId()), gate, token);
+        Assert.Equal(BackupTypes.Incremental, second.BackupType);
+        Assert.Equal(RunStatuses.Warning, second.Status);
+        Assert.Equal(1, second.FilesProcessed);
+        Assert.True(second.Verify.ToRecord()?.Ok);
+        Assert.Empty(second.RecoveryReceipts);
+
+        // Remove all original paths. Each recipient sees just one drive and has no task or backup history.
+        Directory.Move(_source, _temp.Combine("Offline"));
+        using var detached = new TempFolder();
+        foreach (var destination in task.Destinations)
+        {
+            Directory.Move(destination.Path, detached.Combine(destination.Id));
+        }
+        foreach (var destination in task.Destinations)
+        {
+            using var recipient = new TempFolder();
+            string drive = recipient.Combine("Drive");
+            Directory.Move(detached.Combine(destination.Id), drive);
+            var access = new ArchiveAccess(new LocalBackupPlatform().Archives, null);
+            var sets = SetCatalog.Scan(drive, taskId: null, access);
+            Assert.Equal(2, sets.Count);
+            foreach (var (date, content, incomplete) in new[] { (Start, "alpha", false), (Start.AddDays(1), "bravo", true) })
+            {
+                var set = Assert.Single(sets, s => s.Header.StartedAt == date);
+                Assert.Equal(incomplete, SetCatalog.IsIncomplete(set.Header));
+                string target = recipient.Combine(content);
+                var request = new RestoreRequest { Sets = sets, Set = set, TargetFolder = target, Access = access };
+                var restore = new RestoreEngine(new TestLog());
+                Assert.Equal(incomplete, restore.Preview(request, token).SourceIncomplete);
+                var result = restore.Run(request, token);
+                Assert.Equal(incomplete, result.SourceIncomplete);
+                Assert.Equal(incomplete ? RunStatuses.Warning : RunStatuses.Success, result.Status);
+                Assert.Equal(incomplete ? 2 : 3, result.FilesRestored);
+                Assert.Equal(content, File.ReadAllText(Path.Combine(target, "Data", "a.txt")));
+                Assert.Equal("unchanged", File.ReadAllText(Path.Combine(target, "Data", "stable.txt")));
+                string denied = Path.Combine(target, "Data", "sub", "b.txt");
+                if (incomplete)
+                {
+                    Assert.False(File.Exists(denied));
+                }
+                else
+                {
+                    Assert.Equal("beta", File.ReadAllText(denied));
+                }
+            }
+        }
+    }
+
     [Fact]
     public void Filters_leave_out_matching_files_and_folders()
     {

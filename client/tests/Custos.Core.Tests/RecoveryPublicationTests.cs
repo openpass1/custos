@@ -227,6 +227,82 @@ public sealed class RecoveryPublicationTests : IDisposable
     }
 
     [Theory]
+    [InlineData(ArchiveFormats.None)]
+    [InlineData(ArchiveFormats.Zip)]
+    public void Retrying_an_interrupted_second_destination_keeps_each_receipt_chain_restorable(string format)
+    {
+        var task = NewTask(format);
+        task.BackupType = BackupTypes.Incremental;
+        var first = task.Destinations[0];
+        var second = new TaskDestination { Path = _temp.Combine("Second") };
+        task.Destinations.Add(second);
+        _temp.WriteFile("alpha/unchanged.txt", "inherited", Modified);
+        var full = Run(task);
+        Assert.Equal(RunStatuses.Success, full.Status);
+
+        // The size and timestamp alone cannot distinguish the two versions.
+        _temp.WriteFile("alpha/a.txt", "later", Modified);
+        _platform.WrapStore = store => store.Root != second.Path ? store : new GuardedStore(store)
+        {
+            Writing = path =>
+            {
+                if (Path.GetFileName(path) == SetManifest.FileName || path.EndsWith(".zip", StringComparison.Ordinal))
+                {
+                    throw new IOException("Second destination interrupted.");
+                }
+            },
+        };
+        var interrupted = Run(task, "interrupted", 24);
+        Assert.Equal(RunStatuses.Error, interrupted.Status);
+        var saved = Assert.Single(interrupted.RecoveryReceipts);
+        Assert.Equal(first.Id, saved.DestinationId);
+        Assert.Equal("interrupted", saved.RunId);
+        _platform.WrapStore = null;
+        var retry = Run(task, "retry", 25);
+        Assert.Equal(RunStatuses.Success, retry.Status);
+        Assert.Equal(BackupTypes.Incremental, retry.BackupType);
+        Assert.Equal(2, retry.RecoveryReceipts.Count);
+
+        // Move both media away from the configured paths. Neither export can depend on the other one.
+        using var receiver = new TempFolder(physicalRoot: true);
+        Directory.Move(_temp.Combine("alpha"), _temp.Combine("Offline"));
+        foreach (var destination in task.Destinations)
+        {
+            Directory.Move(destination.Path, receiver.Combine(destination.Id));
+        }
+        var access = new ArchiveAccess(_platform.Archives, null);
+        var token = TestContext.Current.CancellationToken;
+        foreach (var destination in task.Destinations)
+        {
+            var sets = SetCatalog.Scan(receiver.Combine(destination.Id), null, access);
+            Assert.Equal(destination == first ? 3 : 2, sets.Count);
+            var parent = Assert.Single(full.RecoveryReceipts, item => item.DestinationId == destination.Id);
+            Assert.Equal("first", parent.RunId);
+            var retried = Assert.Single(retry.RecoveryReceipts, item => item.DestinationId == destination.Id);
+            Assert.Equal("retry", retried.RunId);
+            RecoveryReceipt[] children = destination == first ? [saved, retried] : [retried];
+            foreach (var item in children)
+            {
+                Assert.Equal(parent.RunId, item.PreviousRunId);
+                var set = Assert.Single(sets, set => set.Header.RunId == item.RunId);
+                Assert.Equal(1, set.Header.SetFileCount);
+                var target = Directory.CreateDirectory(receiver.Combine(destination.Id + "-" + item.RunId)).FullName;
+                var request = new RestoreRequest
+                {
+                    Sets = sets, Set = set, TargetFolder = target, Access = access,
+                    Receipt = RecoveryFile.Read(RecoveryFile.Write(new RecoveryBundle(1, [parent, item]))),
+                };
+                var engine = new RestoreEngine(new TestLog());
+                Assert.True(engine.Preview(request, token).ManifestVerified);
+                Assert.Empty(Directory.GetFileSystemEntries(target));
+                Assert.Equal(RunStatuses.Success, engine.Run(request, token).Status);
+                Assert.Equal("later", File.ReadAllText(Path.Combine(target, "alpha", "a.txt")));
+                Assert.Equal("inherited", File.ReadAllText(Path.Combine(target, "alpha", "unchanged.txt")));
+            }
+        }
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void A_cancelled_or_failed_stored_check_withholds_the_receipt_even_after_publication(bool cancel)
