@@ -111,3 +111,13 @@ checks a fresh login and accepts a signed report from the original simulated age
 snapshots containing generated columns. Rehearse the SQL import above separately with the actual backup tools.
 [Rollback over SSH](INSTALL.en.md#update-monitor-itself) on the same server normally saves only tables
 affected by migrations and leaves the configuration and keys in place.
+
+Before rollback, the panel checks the database snapshot structure and compares its SHA-256 with the update
+journal or `backup.json`. For older snapshots without a checksum it can detect a truncated gzip stream,
+but a whole record lost before recompression may go undetected. Restoring old snapshots that contain
+generated columns requires the `CREATE TEMPORARY TABLES` privilege.
+
+If verification fails before a manual rollback, the current installation stays in place. If automatic recovery
+fails after migration, the panel stays in maintenance mode. Stop cron, preserve a copy of `var/update/`
+and `server/.update/` if present, and recover a consistent set using the instructions above. Leave maintenance
+mode enabled until you have verified that the application files match the database version.

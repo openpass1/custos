@@ -74,6 +74,9 @@ $message = static fn(UpdateError $e): string => $lang->get($e->key, $e->params);
 if ($updater->pending() === 'interrupted') {
     Cli::warn('The previous update was interrupted: putting the old version back.');
     $updater->recover();
+    if ($updater->pending() === 'interrupted') {
+        Cli::fail('Recovery is incomplete. Check the update journal and backup before continuing.');
+    }
 }
 
 if (isset($options['rollback'])) {

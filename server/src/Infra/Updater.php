@@ -87,11 +87,16 @@ final class Updater
         if (!is_dir($dir) && !@mkdir($dir, 0750, true) && !is_dir($dir)) {
             throw new \RuntimeException("cannot create $dir");
         }
-        $tmp = $dir . '/state.json.' . getmypid();
-        $json = json_encode($state, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE);
-        if (@file_put_contents($tmp, $json) === false || !@rename($tmp, $dir . '/state.json')) {
+        self::writeJson($dir . '/state.json', $state, JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    private static function writeJson(string $file, array $data, int $flags = 0): void
+    {
+        $tmp = $file . '.' . getmypid();
+        $json = json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR | $flags);
+        if (@file_put_contents($tmp, $json) !== strlen($json) || !@rename($tmp, $file)) {
             @unlink($tmp);
-            throw new \RuntimeException("cannot write $dir/state.json");
+            throw new \RuntimeException("cannot write $file");
         }
     }
 
@@ -111,13 +116,10 @@ final class Updater
     public function pending(): ?string
     {
         $state = self::readState($this->varDir);
-        if (($state['status'] ?? null) === 'queued') {
-            return 'queued';
-        }
         if (($state['status'] ?? null) === 'running' || is_file(self::maintenanceFile($this->varDir))) {
             return 'interrupted';
         }
-        return null;
+        return ($state['status'] ?? null) === 'queued' ? 'queued' : null;
     }
 
     /** A new state of an update, before it is saved. */
@@ -174,10 +176,30 @@ final class Updater
     public function recover(): bool
     {
         $state = self::readState($this->varDir);
+        $maintenance = self::maintenanceFile($this->varDir);
         if (($state['status'] ?? null) !== 'running') {
-            // Only the maintenance page is left over.
-            @unlink(self::maintenanceFile($this->varDir));
-            return true;
+            if (!is_file($maintenance)) {
+                return true;
+            }
+            // A missing or unreadable journal gives no evidence that the site is consistent.
+            if (isset($state['rollback_error']) || (empty($state['rolled_back'])
+                && !in_array($state['status'] ?? null, ['done', 'rolled_back'], true))) {
+                return false;
+            }
+            return @unlink($maintenance);
+        }
+        if (($state['source'] ?? null) === 'rollback') {
+            // A manual rollback moves files between backup/ and rolled-back/. The update journal
+            // describes backup.new/ and cannot safely undo this operation.
+            $state['status'] = 'failed';
+            $state['finished_at'] = Time::now();
+            $state['error'] = ['key' => 'site.error.interrupted', 'params' => []];
+            $state['rollback_error'] = ['key' => 'site.error.rollback', 'params' => ['reason' => 'Interrupted manual rollback.']];
+            self::writeState($this->varDir, $state);
+            return false;
+        }
+        if (!is_array($state['journal'] ?? null) || !in_array($state['source'] ?? null, ['cli', 'github', 'file'], true)) {
+            return false;
         }
         $this->state = $state;
         $this->fail(new UpdateError('site.error.interrupted'));
@@ -240,17 +262,16 @@ final class Updater
 
             if ($pending !== []) {
                 $this->step('backup', ['tables' => count($tables)]);
-                $snapshot = new DbSnapshot($this->pdo());
-                $before = $snapshot->tables();
-                $copied = $snapshot->dump($tables, $backup . '/database.sql.gz');
-                $this->state['journal']['dump'] = ['file' => 'database.sql.gz', 'tables_before' => $before, 'tables' => $copied];
+                $this->state['journal']['dump'] = (new DbSnapshot($this->pdo()))->backup($tables, $backup . '/database.sql.gz');
                 $this->save();
             }
 
             $this->step('files');
+            $this->checkBackupFile($backup);
             $this->swap($stage, $backup, $info);
 
             $this->step('database', ['n' => count($pending)]);
+            $this->checkBackupFile($backup);
             $this->state['journal']['migrating'] = true;
             $this->save();
             [$code, $output] = $this->child([$this->root . '/bin/migrate.php']);
@@ -387,8 +408,18 @@ final class Updater
         @touch(self::opcacheFile($this->varDir));
     }
 
+    /** A disk failure after making the copy must not start a swap or publish a broken rollback. */
+    private function checkBackupFile(string $backup): void
+    {
+        $dump = $this->state['journal']['dump'] ?? null;
+        if ($dump !== null && @hash_file('sha256', $backup . '/' . $dump['file']) !== $dump['sha256']) {
+            throw new \RuntimeException('Database copy checksum mismatch.');
+        }
+    }
+
     private function finish(string $stage, string $backup, array $info): void
     {
+        $this->checkBackupFile($backup);
         $journal = $this->state['journal'];
         $meta = [
             'version' => $this->state['from'],
@@ -399,8 +430,8 @@ final class Updater
             'config' => $journal['config'] ?? [],
             'dump' => $journal['dump'] ?? null,
         ];
-        file_put_contents($backup . '/backup.json', json_encode($meta, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
-        file_put_contents($this->stateDir . '/installed.json', json_encode(['version' => $info['version'], 'public' => $info['public']], JSON_UNESCAPED_SLASHES));
+        self::writeJson($backup . '/backup.json', $meta);
+        self::writeJson($this->stateDir . '/installed.json', ['version' => $info['version'], 'public' => $info['public']]);
         @unlink(self::maintenanceFile($this->varDir));
         $this->state['status'] = 'done';
         $this->state['finished_at'] = Time::now();
@@ -457,7 +488,9 @@ final class Updater
         } catch (\Throwable $s) {
             Log::error('site update: ' . Log::diagnostic($s));
         }
-        $this->notice('site.update_failed', ['to' => (string) ($this->state['to'] ?? '')]);
+        if (!isset($this->state['rollback_error'])) {
+            $this->notice('site.update_failed', ['to' => (string) ($this->state['to'] ?? '')]);
+        }
     }
 
     /** Reverses the journal of the run: files, settings example, tables; then removes the maintenance page. */
@@ -465,6 +498,7 @@ final class Updater
     {
         $journal = $this->state['journal'] ?? [];
         $backup = $this->work('backup.new');
+        $restore = !empty($journal['migrating']) ? $this->prepareRollback($backup, $journal['dump'] ?? null) : null;
         $failed = $this->work('failed');
         self::removeTree($failed);
         if (!empty($journal['placed']) || !empty($journal['moved'])) {
@@ -484,8 +518,8 @@ final class Updater
         foreach ($journal['config'] ?? [] as $file) {
             @copy($backup . '/config/' . $file, $this->root . '/config/' . $file);
         }
-        if (!empty($journal['dump']) && !empty($journal['migrating'])) {
-            (new DbSnapshot($this->pdo()))->restore($backup . '/' . $journal['dump']['file'], $journal['dump']['tables_before']);
+        if ($restore !== null) {
+            $restore();
         }
         if (!empty($journal['placed']) || !empty($journal['moved'])) {
             @touch(self::opcacheFile($this->varDir));
@@ -506,21 +540,43 @@ final class Updater
         return is_array($meta) && isset($meta['version'], $meta['to']) ? $meta : null;
     }
 
+    /** Verify both the journal used after interruption and the kept backup before moving any files. */
+    private function prepareRollback(string $backup, mixed $dump): ?\Closure
+    {
+        $file = $backup . '/database.sql.gz';
+        if ($dump === null && !file_exists($file)) {
+            return null; // No migrations.
+        }
+        $names = static fn(mixed $list): bool => is_array($list) && array_is_list($list)
+            && array_filter($list, 'is_string') === $list && !in_array('', $list, true);
+        if (!is_array($dump) || ($dump['file'] ?? null) !== 'database.sql.gz'
+            || !$names($dump['tables_before'] ?? null) || !$names($dump['tables'] ?? null)
+            || (array_key_exists('sha256', $dump) && !is_string($dump['sha256']))) {
+            throw new UpdateError('site.error.rollback', ['reason' => 'Invalid database copy metadata.']);
+        }
+        try {
+            return (new DbSnapshot($this->pdo()))->prepareRestore($file, $dump['tables_before'], $dump['tables'], $dump['sha256'] ?? null);
+        } catch (\Throwable $e) {
+            throw new UpdateError('site.error.rollback', ['reason' => 'Cannot verify the database copy.'], '', $e);
+        }
+    }
+
     /** Returns to the version before the last update (bin/update.php --rollback). */
     public function rollback(string $by): bool
     {
         $meta = $this->backupInfo();
         $installed = $this->installedVersion();
+        if ($meta === null) {
+            throw new UpdateError('site.error.no_backup');
+        }
+        if ($meta['to'] !== $installed) {
+            throw new UpdateError('site.error.backup_other', ['backup' => $meta['to'], 'installed' => $installed]);
+        }
+        $backup = $this->work('backup');
+        $restore = $this->prepareRollback($backup, $meta['dump'] ?? null);
         $this->state = self::newState('rollback', $by, ['status' => 'running', 'from' => $installed, 'to' => $meta['version'] ?? null, 'started_at' => Time::now()]);
         try {
-            if ($meta === null) {
-                throw new UpdateError('site.error.no_backup');
-            }
-            if ($meta['to'] !== $installed) {
-                throw new UpdateError('site.error.backup_other', ['backup' => $meta['to'], 'installed' => $installed]);
-            }
             $this->save();
-            $backup = $this->work('backup');
             $this->step('maintenance');
             $this->maintenanceOn((string) $meta['version']);
 
@@ -543,9 +599,9 @@ final class Updater
                 @copy($backup . '/config/' . $file, $this->root . '/config/' . $file);
             }
             @touch(self::opcacheFile($this->varDir));
-            if (!empty($meta['dump'])) {
+            if ($restore !== null) {
                 $this->step('database', ['n' => 0]);
-                (new DbSnapshot($this->pdo()))->restore($backup . '/' . $meta['dump']['file'], $meta['dump']['tables_before']);
+                $restore();
             }
             @unlink(self::maintenanceFile($this->varDir));
             @unlink($this->stateDir . '/installed.json');
@@ -814,7 +870,8 @@ final class Updater
     private function maintenanceOn(string $version): void
     {
         self::makeDir($this->stateDir);
-        if (@file_put_contents(self::maintenanceFile($this->varDir), json_encode(['version' => $version, 'since' => time()])) === false) {
+        $json = json_encode(['version' => $version, 'since' => time()], JSON_THROW_ON_ERROR);
+        if (@file_put_contents(self::maintenanceFile($this->varDir), $json) !== strlen($json)) {
             throw new UpdateError('site.error.files', ['reason' => 'cannot write ' . self::maintenanceFile($this->varDir)]);
         }
         $this->state['journal']['maintenance'] = true;
