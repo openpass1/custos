@@ -141,7 +141,7 @@ public sealed class TemplateConfigTests : IDisposable
         Assert.Equal(record, Assert.Single(ReadTasks().TemplateLinks!));
         change.Saved.Name = "Edited";
         var edited = _store.SaveTask(change.Saved, change.Saved.Revision, Author, Now).Saved;
-        _store.SetEnabled(edited.Id, true, Author, Now);
+        _store.SetEnabled(edited.Id, true, Author, Now, new(edited.Revision));
         _store.SaveSettings(_store.GetSettings());
         var reloaded = Open();
         Assert.Empty(reloaded.Problems);

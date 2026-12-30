@@ -30,6 +30,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 - Detect file changes that preserve both size and modification time when selecting local and network files.
 - Stop publication of separate backup sets when files change during a combined database and file backup.
 - Keep local changes when a Control Panel template arrives with an outdated task revision.
+- Reject outdated Control Panel commands after a task is replaced by an import or a newer template.
 - macOS: Keep the installed agent when a package cannot safely reuse protected configuration files.
 - Linux: Reconnecting, switching or resetting a Control Panel connection now stops if the binding changed during confirmation.
 - Linux: If an application backup fails on one disk, only copies that reached their final location are marked as verified.

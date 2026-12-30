@@ -171,9 +171,21 @@ public sealed partial class ConfigStore
                 _problems.Add(Messages.CredentialFileUnavailable);
             }
             bool repairCobianMasks = !_tasks.CobianMasksRepaired && !CustosEdition.IsMac && !CustosEdition.IsLinux;
+            var imported = new HashSet<string>(_tasks.ImportedTaskIds ?? [], StringComparer.OrdinalIgnoreCase);
+            foreach (var link in _tasks.TemplateLinks ?? [])
+            {
+                if (link?.TaskId is { } id)
+                {
+                    imported.Add(id);
+                }
+            }
             foreach (var task in _tasks.Tasks)
             {
                 Normalize(task);
+                if (imported.Contains(task.Id))
+                {
+                    task.ImportStamp = Math.Max(1, _tasks.ConfigRevision);
+                }
                 if (repairCobianMasks)
                 {
                     RepairImportedMasks(task.Filters.Include);
@@ -349,6 +361,15 @@ public sealed partial class ConfigStore
         return (copy, existing);
     }
 
+    private static int NextTaskRevision(long previous)
+    {
+        if (previous is < 0 or >= int.MaxValue)
+        {
+            throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+        }
+        return (int)previous + 1;
+    }
+
     private TaskChange SaveTaskCore(TaskDefinition task, int? baseRevision, string updatedBy, DateTimeOffset now, TaskAuthority authority,
         Action<TaskDefinition>? beforeWrite = null)
     {
@@ -357,7 +378,7 @@ public sealed partial class ConfigStore
         {
             var (copy, existing) = PrepareTask(task, baseRevision, authority);
             copy.ImportStamp = existing?.ImportStamp ?? 0;
-            copy.Revision = (existing?.Revision ?? 0) + 1;
+            copy.Revision = NextTaskRevision(existing?.Revision ?? 0);
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
             var tasks = new List<TaskDefinition>(_tasks.Tasks);
@@ -387,7 +408,8 @@ public sealed partial class ConfigStore
 
     /// <summary>Removes a task. Its copies in the destinations stay where they are.</summary>
     /// <returns>The removed task, or null if there was none.</returns>
-    public TaskDefinition? DeleteTask(string taskId, bool allowApplication = false, bool allowWorkspaceDatabase = false)
+    public TaskDefinition? DeleteTask(string taskId, bool allowApplication = false, bool allowWorkspaceDatabase = false,
+        ServerTaskRevision? panelRevision = null)
     {
         lock (_lock)
         {
@@ -402,9 +424,10 @@ public sealed partial class ConfigStore
             {
                 throw ProtectedTaskError(existing);
             }
+            panelRevision?.RequireMatch(existing);
             WriteTasks([.. _tasks.Tasks.Where(t => !ReferenceEquals(t, existing))],
                 _tasks.TemplateLinks?.Where(link => link is not null && !string.Equals(link.TaskId, existing.Id, StringComparison.OrdinalIgnoreCase)).ToList(),
-                WithoutTemplateHistory(existing.Id));
+                WithoutTemplateHistory(existing.Id), deleted: existing);
             return existing.Clone();
         }
     }
@@ -492,8 +515,11 @@ public sealed partial class ConfigStore
                 }
 
                 imported.Add(copy.Id);
-                copy.ImportStamp = _tasks.ConfigRevision + 1;
-                copy.Revision = (previous?.Revision ?? 0) + 1;
+                // Re-import after deletion must not reuse revision one of the same ID. Do not trust the file's counter.
+                long floor = keepIds && previous is null ? Math.Max(_tasks.ConfigRevision,
+                    _tasks.DeletedTaskRevisions?.GetValueOrDefault(copy.Id.ToLowerInvariant()) ?? 0) : 0;
+                copy.Revision = NextTaskRevision(previous?.Revision ?? floor);
+                copy.ImportStamp = checked(_tasks.ConfigRevision + 1);
                 copy.UpdatedAt = Truncate(now);
                 copy.UpdatedBy = updatedBy;
                 if (previous is not null)
@@ -1258,13 +1284,29 @@ public sealed partial class ConfigStore
     }
 
     private void WriteTasks(List<TaskDefinition> tasks, List<TemplateTaskLink>? templateLinks = null,
-        Dictionary<string, ProtectedTemplateHistory>? templateHistory = null)
+        Dictionary<string, ProtectedTemplateHistory>? templateHistory = null, TaskDefinition? deleted = null)
     {
+        templateLinks ??= _tasks.TemplateLinks;
+        var imported = tasks.Where(t => t.ImportStamp != 0).Select(t => t.Id)
+            .Except((templateLinks ?? []).OfType<TemplateTaskLink>().Select(link => link.TaskId), StringComparer.OrdinalIgnoreCase).ToList();
+        long revision = checked(_tasks.ConfigRevision + 1);
+        // A panel edit can advance a single task past the local counter. Keep only those exceptional IDs
+        // until the counter catches up. A high revision on one task must not block importing unrelated tasks.
+        var removed = _tasks.DeletedTaskRevisions?.Where(item => item.Value > revision)
+            .ToDictionary(item => item.Key, item => item.Value, StringComparer.Ordinal)
+            ?? new Dictionary<string, int>(StringComparer.Ordinal);
+        if (deleted is not null && deleted.Revision > revision)
+        {
+            string key = deleted.Id.ToLowerInvariant();
+            removed[key] = Math.Max(removed.GetValueOrDefault(key), deleted.Revision);
+        }
         var file = new TasksFile
         {
-            ConfigRevision = _tasks.ConfigRevision + 1,
+            ConfigRevision = revision,
             Tasks = tasks,
-            TemplateLinks = templateLinks ?? _tasks.TemplateLinks,
+            ImportedTaskIds = imported.Count == 0 ? null : imported,
+            DeletedTaskRevisions = removed.Count == 0 ? null : removed,
+            TemplateLinks = templateLinks,
             TemplateHistory = templateHistory ?? _tasks.TemplateHistory,
             CobianMasksRepaired = _tasks.CobianMasksRepaired,
             ExtensionData = _tasks.ExtensionData,

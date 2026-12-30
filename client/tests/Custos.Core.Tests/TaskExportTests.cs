@@ -4,7 +4,9 @@ using System.Text.Json.Nodes;
 using Custos.Core.Agent;
 using Custos.Core.Cloud;
 using Custos.Core.Ipc;
+using Custos.Core.Json;
 using Custos.Core.Model;
+using Custos.Core.Monitor;
 using Custos.Core.Transfer;
 
 namespace Custos.Core.Tests;
@@ -623,6 +625,57 @@ public sealed class TaskExportTests : IDisposable
         Assert.DoesNotContain("import_stamp", Encoding.UTF8.GetString(TaskExport.Serialize(Export(null))), StringComparison.Ordinal);
         var wire = JsonSerializer.Serialize(new AgentSnapshot { Tasks = [edited], Queue = [queued] }, IpcJsonContext.Default.AgentSnapshot);
         Assert.DoesNotContain("import_stamp", wire, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Reimport_after_deletion_does_not_reuse_the_revision_or_send_the_local_import_marker()
+    {
+        var task = new TaskDefinition { Name = "Files", Enabled = false };
+        var payload = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        var first = _new.UpsertFromServer(payload, 47, [], Now).Saved;
+        string path = _temp.Combine("new", ConfigStore.TasksFileName);
+        Assert.DoesNotContain("imported_task_ids", File.ReadAllText(path), StringComparison.Ordinal);
+        Assert.NotNull(_new.DeleteTask(first.Id));
+        _new.Load();
+        var replaced = Assert.Single(_new.Import([task], [], "local:b", Now, keepIds: true)).Saved;
+        Assert.Equal(first.Id, replaced.Id);
+        Assert.True(replaced.Revision > first.Revision);
+        _new.SaveSettings(_new.GetSettings());
+        _new.Load();
+        var reloaded = _new.GetTask(first.Id)!;
+        Assert.False(new ServerTaskRevision(null).Matches(reloaded));
+        Assert.False(new ServerTaskRevision(first.Revision).Matches(reloaded));
+        Assert.True(new ServerTaskRevision(replaced.Revision).Matches(reloaded));
+        Assert.True(Assert.Throws<ConfigException>(() => _new.UpsertFromServer(payload, first.Revision, [], Now)).IsConflict);
+        Assert.Contains("imported_task_ids", File.ReadAllText(path), StringComparison.Ordinal);
+        var wire = JsonSerializer.Serialize(new AgentSnapshot { Tasks = [reloaded] }, IpcJsonContext.Default.AgentSnapshot);
+        var export = JsonSerializer.Serialize(Assert.Single(_new.GetExportSelection([first.Id], false).Tasks),
+            ConfigJsonContext.Default.TaskDefinition);
+        foreach (string output in new[] { wire, export, Encoding.UTF8.GetString(_new.BuildSnapshot(new LinkState())) })
+        {
+            Assert.DoesNotContain("imported_task_ids", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("deleted_task_revisions", output, StringComparison.Ordinal);
+            Assert.DoesNotContain("import_stamp", output, StringComparison.Ordinal);
+        }
+        Assert.NotNull(_new.DeleteTask(first.Id));
+        Assert.DoesNotContain("imported_task_ids", File.ReadAllText(path), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Reimport_cannot_wrap_to_an_old_revision()
+    {
+        var task = new TaskDefinition { Name = "Files", Enabled = false };
+        var payload = JsonSerializer.SerializeToElement(task, ConfigJsonContext.Default.TaskDefinition);
+        var last = _new.UpsertFromServer(payload, int.MaxValue - 1, [], Now).Saved;
+        Assert.Equal(int.MaxValue, last.Revision);
+        Assert.True(Assert.Throws<ConfigException>(() => _new.Import([task], [], "local:b", Now, keepIds: true)).IsConflict);
+        Assert.NotNull(_new.DeleteTask(last.Id));
+        _new.Load();
+        task.Id = task.Id.ToUpperInvariant();
+        Assert.True(Assert.Throws<ConfigException>(() => _new.Import([task], [], "local:b", Now, keepIds: true)).IsConflict);
+        Assert.Empty(_new.GetTasks());
+        var other = new TaskDefinition { Name = "Other", Enabled = false };
+        Assert.Single(_new.Import([other], [], "local:b", Now, keepIds: true));
     }
 
     [Fact]

@@ -17,6 +17,26 @@ public sealed record ServerTaskChange(TaskDefinition Saved, TaskDefinition? Prev
 /// <summary>An account sent with <c>task.upsert</c>, its secret already decrypted (A.4).</summary>
 public sealed record ServerCredential(string Id, string Kind, string User, string? Domain, string Secret);
 
+/// <summary>Older panels omit the revision. Their commands cannot authorize an imported replacement.</summary>
+public readonly record struct ServerTaskRevision(int? Value)
+{
+    public const string Conflict = "task_revision_conflict";
+
+    public bool Matches(TaskDefinition task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return Value is { } revision ? revision > 0 && task.Revision == revision : task.ImportStamp == 0;
+    }
+
+    internal void RequireMatch(TaskDefinition task)
+    {
+        if (!Matches(task))
+        {
+            throw new ConfigException(Conflict) { IsConflict = true };
+        }
+    }
+}
+
 /// <summary>Changes that come from the monitoring server and the configuration snapshot (A.4, A.6).</summary>
 public sealed partial class ConfigStore
 {
@@ -238,7 +258,7 @@ public sealed partial class ConfigStore
 
     /// <summary>
     /// <c>task.upsert</c> (A.4): creates or replaces a task with the accounts that came with it. The last edit wins: a
-    /// task changed here meanwhile is returned as overwritten. Template deployments require an exact revision instead.
+    /// task changed here meanwhile is returned as overwritten. Template deployments and imported tasks require an exact revision.
     /// </summary>
     /// <exception cref="ConfigException">The task or an account is not valid.</exception>
     public ServerTaskChange UpsertFromServer(JsonElement taskJson, int baseRevision, IReadOnlyList<ServerCredential> credentials,
@@ -268,9 +288,13 @@ public sealed partial class ConfigStore
             var existing = Find(task.Id);
             // The heartbeat used to deliver a template can race a local save. Check the same task
             // under the writer lock, before storing credentials or changing the configuration.
-            if (requireBaseRevision && (existing is null ? baseRevision != 0 : baseRevision <= 0 || existing.Revision != baseRevision))
+            if (requireBaseRevision && existing is null && baseRevision != 0)
             {
-                throw new ConfigException("task_revision_conflict") { IsConflict = true };
+                throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+            }
+            if (existing is not null && (requireBaseRevision || existing.ImportStamp != 0))
+            {
+                new ServerTaskRevision(baseRevision).RequireMatch(existing);
             }
             if (_tasks.Tasks.Any(t => t.Application?.CredentialId is { } credentialId && UsesCredential(task, credentialId))
                 || !KeepsSnapshotAccounts(task, existing))
@@ -316,7 +340,7 @@ public sealed partial class ConfigStore
                     if (current.Kind != credential.Kind || current.User != credential.User ||
                         (current.Domain ?? string.Empty) != (credential.Domain ?? string.Empty))
                     {
-                        throw new ConfigException("task_revision_conflict") { IsConflict = true };
+                        throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
                     }
                 }
                 var protectedCredential = Protect(credential, input.Secret);
@@ -336,7 +360,7 @@ public sealed partial class ConfigStore
             Validate(task, AccountKinds(stored));
             bool conflict = existing is not null && existing.Revision != baseRevision;
             task.ImportStamp = existing?.ImportStamp ?? 0;
-            task.Revision = Math.Max(existing?.Revision ?? 0, baseRevision) + 1;
+            task.Revision = NextTaskRevision(Math.Max(existing?.Revision ?? 0, baseRevision));
             task.UpdatedAt = Truncate(now);
             task.UpdatedBy = ServerAuthor(task.UpdatedBy);
 
@@ -365,7 +389,7 @@ public sealed partial class ConfigStore
     /// <summary><c>task.enable</c> and <c>task.disable</c> (A.4): a new revision with the other state.</summary>
     /// <returns>The change, or null when the task is already so.</returns>
     /// <exception cref="ConfigException">No such task, or the task cannot be enabled.</exception>
-    public TaskChange? SetEnabled(string taskId, bool enabled, string updatedBy, DateTimeOffset now)
+    public TaskChange? SetEnabled(string taskId, bool enabled, string updatedBy, DateTimeOffset now, ServerTaskRevision revision = default)
     {
         lock (_lock)
         {
@@ -374,6 +398,7 @@ public sealed partial class ConfigStore
             {
                 throw ProtectedTaskError(existing);
             }
+            revision.RequireMatch(existing);
             if (existing.Enabled == enabled)
             {
                 return null;
@@ -386,7 +411,7 @@ public sealed partial class ConfigStore
                 Validate(copy);
             }
 
-            copy.Revision = existing.Revision + 1;
+            copy.Revision = NextTaskRevision(existing.Revision);
             copy.UpdatedAt = Truncate(now);
             copy.UpdatedBy = updatedBy;
             var tasks = new List<TaskDefinition>(_tasks.Tasks);

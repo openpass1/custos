@@ -31,6 +31,14 @@ public sealed class TasksFile
 
     public List<TaskDefinition> Tasks { get; set; } = [];
 
+    /// <summary>File imports that require revision-bound commands even after restart. Never sent to a panel.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<string>? ImportedTaskIds { get; set; }
+
+    /// <summary>Deleted IDs whose panel-assigned revision still exceeds the local configuration counter.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, int>? DeletedTaskRevisions { get; set; }
+
     /// <summary>Local installation records, never part of a task, an export or a Monitor snapshot.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public List<TemplateTaskLink>? TemplateLinks { get; set; }

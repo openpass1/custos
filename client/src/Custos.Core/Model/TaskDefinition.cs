@@ -29,7 +29,7 @@ public sealed class TaskDefinition
 
     public int Revision { get; set; }
 
-    /// <summary>Local queue guard. Changes only on import and lives as long as the queue.</summary>
+    /// <summary>Local queue guard. Regenerated on import or startup. Only the imported IDs persist locally.</summary>
     [JsonIgnore]
     public long ImportStamp { get; internal set; }
 
