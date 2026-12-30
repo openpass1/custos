@@ -47,6 +47,28 @@ final class UpdatesController extends Controller
         ];
     }
 
+    /** @return array<string, string> Component versions for the package this installation can use. */
+    private function componentTargets(?array $release, ?string $installerUrl): array
+    {
+        $versions = $release['components'] ?? null;
+        if (!is_array($versions) || ($release['tag'] ?? '') !== 'server-v' . $release['version']) {
+            return [];
+        }
+        $setup = $this->app->siteUpdate()->installerManaged;
+        if ($setup && $installerUrl === null) {
+            return [];
+        }
+        // The ZIP never replaces the web server's PHP runtime.
+        $targets = [];
+        foreach ($setup ? ['PHP', 'PHPMailer', 'Chart.js'] : ['PHPMailer', 'Chart.js'] as $name) {
+            if (!is_string($versions[$name] ?? null) || !preg_match('/^[0-9]{1,6}(?:\.[0-9]{1,6}){2}$/D', $versions[$name])) {
+                return [];
+            }
+            $targets[$name] = $versions[$name];
+        }
+        return $targets;
+    }
+
     public function index(): Response
     {
         $packages = $this->app->packages();
@@ -87,6 +109,7 @@ final class UpdatesController extends Controller
             'releasesCheckedAt' => $settings->get('releases_checked_at'),
             'releasesSuccessAt' => $releases->lastSuccessfulCheck(),
             'componentVersions' => $this->componentVersions(),
+            'componentTargets' => $this->componentTargets($siteNewer, $installerUrl),
             'releasesError' => $this->checkError(GitHubCheck::Custos),
             'releasesNextAt' => GitHubCheck::Custos->nextAt($settings),
             'siteLatest' => $releases->latest('server'),

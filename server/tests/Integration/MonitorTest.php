@@ -215,6 +215,66 @@ final class MonitorTest extends TestCase
         $this->assertSame(6, (int) $this->db()->value("SELECT COUNT(*) FROM notifications WHERE status = 'sent' AND problem_count = 1"));
     }
 
+    public function testTiedSuccessCannotHideAnErrorInEitherDeliveryOrder(): void
+    {
+        $this->sendTask(['type' => 'manual']);
+        $at = time() - 600;
+        foreach ([['error', 'success'], ['success', 'error']] as $i => $order) {
+            $at += 120;
+            // Deliberately give the error the lower UUID and pin both receipts to the same second.
+            $error = "10000000-0000-4000-8000-00000000000$i";
+            $success = "f0000000-0000-4000-8000-00000000000$i";
+            foreach ($order as $status) {
+                $this->finishedRun($status, $at, runId: $status === 'error' ? $error : $success, receivedAt: $at);
+            }
+            $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+            $this->assertSame($error, $task['last_run_id']);
+            $this->assertSame($error, $task['last_result_run_id']);
+            $this->assertSame(Time::db($at), $task['last_success_at']);
+            $this->assertSame([$error], array_column($this->problems(), 'last_run_id'));
+            $this->assertSame('error', $this->taskStatus());
+            $this->assertSame('error', $this->app->board(forPanel: false)->task($this->agentId, $this->taskId)['status']);
+
+            $later = $this->finishedRun('success', $at + 30);
+            $this->assertSame([], $this->problems());
+            $this->assertSame('ok', $this->taskStatus());
+            $this->assertSame($later, $this->db()->value('SELECT closed_run_id FROM problems WHERE first_run_id = ?', [$error]));
+        }
+    }
+
+    public function testTiedWarningSurvivesButAnUnambiguouslyLaterResultWins(): void
+    {
+        $this->sendTask(['type' => 'manual']);
+        $at = time() - 150;
+        $warning = $this->finishedRun('warning', $at, runId: '10000000-0000-4000-8000-000000000001', receivedAt: $at);
+        $this->finishedRun('success', $at, runId: 'f0000000-0000-4000-8000-000000000002', receivedAt: $at);
+        $this->assertSame('warning', $this->taskStatus());
+        $this->assertSame($warning, $this->app->tasks()->find($this->agentId, $this->taskId)['last_result_run_id']);
+        $this->finishedRun('aborted', $at + 30);
+        $this->assertSame('warning', $this->taskStatus());
+        $this->finishedRun('success', $at + 60);
+        $this->assertSame('ok', $this->taskStatus());
+    }
+
+    public function testTiedAbortKeepsSuccessAndADistinctReceiptTakesPriorityOverSeverity(): void
+    {
+        $this->sendTask(['type' => 'manual']);
+        $at = time() - 150;
+        $success = $this->finishedRun('success', $at, runId: 'f0000000-0000-4000-8000-000000000001', receivedAt: $at);
+        $abort = $this->finishedRun('aborted', $at, runId: '10000000-0000-4000-8000-000000000001', receivedAt: $at);
+        $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+        $this->assertSame($abort, $task['last_run_id']);
+        $this->assertSame($success, $task['last_result_run_id']);
+        $this->assertSame(Time::db($at), $task['last_success_at']);
+        $this->assertSame('warning', $this->taskStatus());
+
+        $this->finishedRun('error', $at, receivedAt: $at + 1);
+        $this->assertSame('error', $this->taskStatus());
+        $this->finishedRun('success', $at, receivedAt: $at + 2);
+        $this->assertSame('ok', $this->taskStatus());
+        $this->assertSame([], $this->problems());
+    }
+
     public function testFailedSendingIsRetriedForAnHour(): void
     {
         $this->sendTask(['type' => 'manual']);
@@ -457,9 +517,11 @@ final class MonitorTest extends TestCase
         ?int $scheduledFor = null,
         string $trigger = 'schedule',
         ?string $error = null,
-        int $sourceFiles = 1000
+        int $sourceFiles = 1000,
+        ?string $runId = null,
+        ?int $receivedAt = null
     ): string {
-        $runId = Crypto::uuid4();
+        $runId ??= Crypto::uuid4();
         $iso = fn(int $t) => gmdate('Y-m-d\TH:i:s\Z', $t);
         if ($scheduledFor === null && in_array($trigger, ['schedule', 'catch_up'], true)) {
             $trigger = 'manual';
@@ -469,6 +531,10 @@ final class MonitorTest extends TestCase
             'trigger' => $trigger, 'scheduled_for' => $scheduledFor === null ? null : $iso($scheduledFor), 'started_at' => $iso($startedAt),
         ]);
         $this->assertTrue($start->ok(), $start->describe());
+        if ($receivedAt !== null) {
+            // Keep the receipt times stable even when two API calls straddle a second boundary.
+            $this->db()->exec('UPDATE runs SET received_at = ? WHERE id = ?', [Time::db($receivedAt), $runId]);
+        }
         $finish = $this->client->call('POST', 'agent/runs/finish', [
             'run_id' => $runId, 'task_id' => $this->taskId, 'status' => $status, 'finished_at' => $iso($startedAt + 20),
             'source_files' => $sourceFiles, 'source_bytes' => $sourceFiles * 1000, 'files_processed' => 10, 'bytes_written' => 1000,

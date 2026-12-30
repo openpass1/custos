@@ -14,6 +14,32 @@ use PHPUnit\Framework\TestCase;
 /** The parts of the site update that need no database: releases, migrations, PHP constraints, unpacking. */
 final class ReleasesTest extends TestCase
 {
+    public function testPanelInventoryIsOptionalAndBelongsToOneRelease(): void
+    {
+        $line = 'CUSTOS Panel 2.0.2 — PHPMailer 7.5.2, Chart.js 4.6.4, PHP 8.5.14 (Windows).';
+        $release = static fn(string $version, mixed $body) => [
+            'tag_name' => "server-v$version", 'body' => $body,
+            'assets' => [['name' => "custos-server-$version.zip", 'browser_download_url' => 'https://example.test/panel.zip']],
+        ];
+        $source = $release('2.0.2', "### Added\r\n- Release notes only.\r\n\r\n$line\r\n\r\nDownload");
+        $picked = Releases::pick([$source], 'server');
+        $this->assertSame(['PHPMailer' => '7.5.2', 'Chart.js' => '4.6.4', 'PHP' => '8.5.14'], $picked['components']);
+        $this->assertStringNotContainsString('Release notes only', json_encode($picked, JSON_THROW_ON_ERROR));
+        $olderFormat = Releases::pick([$source, $release('2.0.3', $line)], 'server');
+        $this->assertSame('2.0.3', $olderFormat['version']);
+        $this->assertArrayNotHasKey('components', $olderFormat, 'a version mismatch must not leak the prior inventory');
+        foreach ([null, false, [$line], '', "$line\n$line", "See $line", "$line extra",
+            str_replace('4.6.4', '4.6.4-rc', $line), str_replace('7.5.2', '<span>7.5.2</span>', $line),
+            str_replace('8.5.14', '1234567.0.0', $line)] as $invalid) {
+            $picked = Releases::pick([$release('2.0.2', $invalid)], 'server');
+            $this->assertSame('2.0.2', $picked['version']);
+            $this->assertArrayNotHasKey('components', $picked);
+        }
+        $client = ['tag_name' => 'client-v2.0.2', 'body' => $line,
+            'assets' => [['name' => 'custos-2.0.2.zip', 'browser_download_url' => 'https://example.test/client.zip']]];
+        $this->assertArrayNotHasKey('components', Releases::pick([$client], 'client'));
+    }
+
     public function testNewestReleaseOfEachPart(): void
     {
         $asset = fn(string $name, string $digest = '') => ['name' => $name, 'browser_download_url' => "https://example.test/$name", 'size' => 10]

@@ -139,8 +139,8 @@ final class Monitor
         // Reports can arrive out of order after an offline period. An older result must neither reopen
         // an error resolved by a later copy nor clear a more recent failure. Aborts do not count.
         $latest = $this->db->value(
-            "SELECT id FROM runs WHERE agent_id = ? AND task_id = ? AND finished_at IS NOT NULL AND status <> 'aborted'
-             ORDER BY started_at DESC, finished_at DESC, received_at DESC, id DESC LIMIT 1",
+            "SELECT id FROM runs r WHERE agent_id = ? AND task_id = ? AND finished_at IS NOT NULL AND status <> 'aborted'
+             ORDER BY " . Reports::LATEST_SQL . " LIMIT 1",
             [$run['agent_id'], $run['task_id']]
         );
         if ($run['status'] === 'error' && $latest === $runId) {

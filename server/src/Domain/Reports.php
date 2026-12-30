@@ -18,6 +18,14 @@ final class Reports
     public const FINAL_STATUSES = ['success', 'warning', 'error', 'aborted'];
     public const MAX_LOG_TAIL = 1024 * 1024;
     /**
+     * A.5 records start, finish and receipt to the second. When none of those distinguishes
+     * two runs, keep the worse outcome visible. A UUID only breaks ties between equal outcomes.
+     * Use the same order for incidents, the task cache and the operator's run history.
+     */
+    public const LATEST_SQL = "r.started_at DESC, r.finished_at DESC, r.received_at DESC,
+        CASE r.status WHEN 'error' THEN 3 WHEN 'warning' THEN 2 WHEN 'aborted' THEN 1 ELSE 0 END DESC, r.id DESC";
+
+    /**
      * Existing A.5 rows can have an error without the optional ok flag. Match SetCatalog: null and "" mean
      * no error. Use JSON_TABLE for ordinality only, avoiding scalar JSON null conversion before MySQL 8.0.21.
      */
@@ -290,6 +298,9 @@ final class Reports
     /** Returns the run if it exists and belongs to this agent and task, null if it does not exist. */
     private function ownRun(string $agentId, string $runId, string $taskId): ?array
     {
+        // A.5 may arrive before the first task snapshot. Lock the agent first, like A.6, so that
+        // concurrent finishes of distinct runs see each other's committed task and incident updates.
+        $this->db->value('SELECT id FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
         $run = $this->db->one('SELECT agent_id, task_id, started_at, finished_at FROM runs WHERE id = ? FOR UPDATE', [$runId]);
         if ($run !== null && ($run['agent_id'] !== $agentId || $run['task_id'] !== $taskId)) {
             throw new InvalidInput("run $runId belongs to another agent or task");

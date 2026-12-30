@@ -90,6 +90,7 @@ final class WebTest extends TestCase
         // The list lags behind both published Monitor tags. The normal Check and Install buttons must still work.
         file_put_contents("$dir/server-v9.9.0.json", json_encode([
             'tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
+            'body' => 'CUSTOS Panel 9.9.0 — PHPMailer ' . \PHPMailer\PHPMailer\PHPMailer::VERSION . ', Chart.js 0.1.2, PHP 19.8.7 (Windows).',
             'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)],
         ]));
         file_put_contents("$dir/server-v9.10.0.json", json_encode([
@@ -477,7 +478,7 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('class="toasts"', $machine, 'the message waits for the page the person opens');
         foreach (['/agents' => ['pending', 'chips', 'list'], "/agents/$agentId/tasks/$taskId" => ['head', 'state', 'problems', 'slots', 'runs', 'commands'],
                   '/tasks' => ['create-task', 'chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
-                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'sevenzip-check', 'installer-client', 'installer-desktop', 'saved-files'],
+                  '/updates' => ['site', 'components', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'sevenzip-check', 'installer-client', 'installer-desktop', 'saved-files'],
                   "/agents/$agentId/settings" => ['state', 'form']] as $path => $parts) {
             [$status, $page] = $this->http('GET', $path, null, ['X-Custos-Live: 1']);
             $this->assertSame(200, $status, $path);
@@ -931,9 +932,11 @@ final class WebTest extends TestCase
         $banner = file_get_contents(dirname(__DIR__, 2) . '/public/assets/vendor/chart.umd.min.js', false, null, 0, 256);
         $this->assertSame(1, preg_match('/Chart\.js v([0-9.]+)/', $banner, $chart));
         foreach ([PHP_VERSION, \PHPMailer\PHPMailer\PHPMailer::VERSION, 'Chart.js', $chart[1],
-            'Последняя успешная проверка', 'Стабильный', '9.9.0'] as $label) {
+            'Последняя успешная проверка', 'Стабильный', '9.9.0', 'В комплекте 9.9.0 без изменений',
+            'В комплекте 9.9.0 более ранняя версия 0.1.2'] as $label) {
             $this->assertStringContainsString($label, $components[1]);
         }
+        $this->assertStringNotContainsString('19.8.7', $components[1], 'the ZIP does not replace PHP');
         $this->assertStringNotContainsString('9.10.0', $updates, 'pre-releases are skipped');
         $this->assertStringContainsString('action="/updates/releases/client"', $updates);
         $this->assertStringContainsString('action="/updates/releases/linux"', $updates, 'the first Linux agent needs a package too');
@@ -1092,6 +1095,34 @@ final class WebTest extends TestCase
     }
 
     #[Depends('testReleasesFromTheSite')]
+    public function testComponentDetailsAreOwnerOnlyAcrossRefreshes(): void
+    {
+        [, $live] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        // Only the content inside the fold is replaced. The open attribute belongs to the outer details element.
+        $this->assertMatchesRegularExpression(
+            '~<details[^>]*id="components"[^>]*>\s*<summary>.*?</summary>\s*<div[^>]*data-part="components"[^>]*>.*?В комплекте 9\.9\.0~s',
+            $live
+        );
+        $credentials = ['login' => 'package-reader', 'password' => self::PASSWORD];
+        $this->assertSame(303, $this->post('/users', $credentials)[0]);
+        $jar = self::$cookies;
+        self::$cookies = TestEnv::dir() . '/cookies-package-reader.txt';
+        try {
+            $this->assertSame(303, $this->post('/login', $credentials)[0]);
+            foreach ([[], ['X-Custos-Live: 1']] as $headers) {
+                [$status, $page] = $this->http('GET', '/updates', null, $headers);
+                $this->assertSame(200, $status);
+                $this->assertStringContainsString('data-part="site"', $page);
+                $this->assertStringNotContainsString('id="components"', $page);
+                $this->assertStringNotContainsString('data-part="components"', $page);
+                $this->assertStringNotContainsString('В комплекте 9.9.0', $page);
+            }
+        } finally {
+            self::$cookies = $jar;
+        }
+    }
+
+    #[Depends('testReleasesFromTheSite')]
     public function testWindowsMonitorDownloadsTheMatchingInstaller(): void
     {
         $settings = new Settings($this->db());
@@ -1116,6 +1147,8 @@ final class WebTest extends TestCase
             [$status, $page] = $this->http('GET', '/updates');
             $this->assertSame(200, $status);
             $this->assertStringContainsString('Установщик Windows перезапустит службы панели.', $page);
+            $this->assertStringContainsString('В комплекте 9.9.0 более ранняя версия 0.1.2', $page);
+            $this->assertStringContainsString('В комплекте 9.9.0 — 19.8.7', $page);
             $document = new \DOMDocument();
             @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
             $links = (new \DOMXPath($document))->query('//a[@class="button-link primary" and normalize-space(.)="Скачать установщик 9.9.0"]');
@@ -1128,6 +1161,7 @@ final class WebTest extends TestCase
             [$status, $page] = $this->http('GET', '/updates');
             $this->assertSame(200, $status);
             $this->assertStringNotContainsString('Скачать установщик 9.9.0', $page);
+            $this->assertStringNotContainsString('В комплекте 9.9.0', $page, 'no matching Setup');
             $this->assertStringNotContainsString('https://downloads.example.test/', $page);
 
             $version = \Custos\App::VERSION;
@@ -1137,6 +1171,7 @@ final class WebTest extends TestCase
             [$status, $page] = $this->http('GET', '/updates');
             $this->assertSame(200, $status);
             $this->assertStringNotContainsString("Скачать установщик $version", $page);
+            $this->assertStringNotContainsString("В комплекте $version", $page, 'no newer release');
             $this->assertStringNotContainsString('https://downloads.example.test/current.exe', $page);
         } finally {
             self::$base = $originalBase;
@@ -1153,6 +1188,9 @@ final class WebTest extends TestCase
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('value="preview" selected', $updates);
         $this->assertStringContainsString('preview:9.10.0:preview', $updates);
+        [, $live] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        $this->assertMatchesRegularExpression('~data-part="components"[^>]*>.*?<strong>9\.10\.0</strong>.*?</details>~s', $live);
+        $this->assertStringNotContainsString('В комплекте 9.9.0', $live, 'no stable inventory for the preview without one');
         $this->assertStringContainsString('preview:1.2.5:preview', $updates);
         $this->assertStringContainsString('action="/updates/releases/macos"', $updates);
         $this->assertStringContainsString('action="/updates/releases/legacy"', $updates);
