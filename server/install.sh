@@ -507,10 +507,16 @@ fi
 site_conf=/etc/nginx/sites-available/custos
 if [ -f "$site_conf" ] && grep -q 'managed by Certbot' "$site_conf"; then
     ok "nginx site $site_conf has a certificate from Certbot and is left as it is"
+    if ! grep -q 'access_log /var/log/nginx/custos-access.log custos_safe;' "$site_conf"; then
+        warn "Check nginx access logs before sharing links. Exclude the URL, headers and Referer. See server/INSTALL.en.md."
+    fi
 else
     cat > "$site_conf" <<EOF
 # CUSTOS Control Panel, written by install.sh
+# A wall link or one-time agent installer can carry a credential in the query, path or Referer.
+log_format custos_safe '\$remote_addr \$time_iso8601 "\$request_method" \$status \$body_bytes_sent';
 server {
+    access_log /var/log/nginx/custos-access.log custos_safe;
     listen 80$default_server;
 $listen_v6
     server_name $host;
