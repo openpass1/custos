@@ -53,7 +53,8 @@ Options:
                        when anything fails
   --package=FILE       use this custos-server zip instead of downloading the newest release from GitHub
   --url=URL            address of the site as people and agents open it, for example http://custos.lan or
-                       http://192.0.2.10 (asked if not given)
+                       http://192.0.2.10 (asked if not given). Use HTTP only on a trusted local network.
+                       Without TLS, your password and session ID can be intercepted. Prefer HTTPS.
   --admin=LOGIN        login of the first administrator; the password comes from the environment variable
                        CUSTOS_ADMIN_PASSWORD (without --admin both are asked)
   --language=ru|en     default language of the site (default: ru)
@@ -78,6 +79,13 @@ EOF
 say() { printf '\n==> %s\n' "$*"; }
 ok() { printf '[ok] %s\n' "$*"; }
 warn() { printf '[warning] %s\n' "$*" >&2; }
+warn_http() {
+    if [ "$language" = en ]; then
+        warn "Use HTTP only on a trusted local network. Without TLS, your password and session ID can be intercepted. Prefer HTTPS."
+    else
+        warn "Используйте HTTP только в доверенной локальной сети. Без TLS пароль и идентификатор сеанса можно перехватить. По возможности включите HTTPS."
+    fi
+}
 die() {
     printf '[error] %s\n' "$*" >&2
     # Tells on_error that the reason is already printed, also from inside $(...).
@@ -334,6 +342,7 @@ if [ -z "$url" ]; then
     echo
     echo "Address of the site: how people and agents will open it, for example http://custos.lan or http://${guess:-192.0.2.10}."
     echo "A name needs a DNS record (or a line in the hosts file of each computer) that points to this server."
+    warn_http
     read -r -p "Address [http://${guess:-localhost}]: " url
     url=${url:-http://${guess:-localhost}}
 fi
@@ -568,6 +577,7 @@ if [ "$https" = true ]; then
         ok "The site works over HTTPS; the certificate renews by itself"
     else
         warn "No certificate: the site keeps working over HTTP. Check that $host points to this server and that port 80 is open, then run the script again with --https."
+        warn_http
     fi
 fi
 
