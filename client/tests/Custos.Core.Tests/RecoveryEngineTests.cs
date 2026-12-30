@@ -239,6 +239,7 @@ public sealed class RecoveryEngineTests : IDisposable
         Assert.Equal(13, plan.FilesSelected);
         Assert.Equal(1, plan.FilesSkipped);
         Assert.Equal(1, plan.Conflicts);
+        Assert.False(plan.SourceIncomplete);
         Assert.Equal(10, plan.Examples.Count);
         Assert.True(Assert.Single(plan.Dumps).Skipped);
         Assert.Equal("keep", File.ReadAllText(existing));
@@ -247,15 +248,75 @@ public sealed class RecoveryEngineTests : IDisposable
         Assert.Empty(_log.Lines);
     }
 
-    [Fact]
-    public void Preview_does_not_visit_an_original_share_named_in_a_manifest()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Preview_does_not_visit_an_original_share_named_in_a_manifest(bool missingVersion)
     {
-        AddSet(false, source: @"\\server\share\docs");
+        AddSet(false);
+        AddSet(false, source: @"\\server\share\docs", firstDocument: missingVersion ? "other" : "alpha");
         var plan = new RestoreEngine(_log).Preview(Request(null, trusted: false), Token);
-        Assert.Equal(1, plan.Conflicts);
+        Assert.Equal(2, plan.Conflicts);
+        Assert.Equal(missingVersion, plan.SourceIncomplete);
         Assert.Contains(Messages.RecoveryOriginalNetwork, plan.Problems);
         Assert.Empty(plan.Examples);
         Assert.Empty(_log.Lines);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Losing_a_file_after_preview_marks_the_ordinary_restore_incomplete(bool archive, bool replaced)
+    {
+        AddSet(archive);
+        AddSet(archive);
+        var engine = new RestoreEngine(_log);
+        var request = Request(_target, trusted: false);
+        Assert.False(engine.Preview(request, Token).SourceIncomplete);
+        const string name = "docs/a.txt";
+        if (archive)
+        {
+            using var zip = ZipFile.Open(_sets[0].Location, ZipArchiveMode.Update);
+            zip.GetEntry(name)!.Delete();
+            if (replaced)
+            {
+                using var output = zip.CreateEntry(name).Open();
+                output.Write("other"u8);
+            }
+        }
+        else
+        {
+            string file = Path.Combine(_sets[0].Location, name);
+            if (replaced)
+            {
+                File.WriteAllText(file, "other");
+            }
+            else
+            {
+                File.Delete(file);
+            }
+        }
+
+        var result = engine.Run(request, Token);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(1, result.FilesFailed);
+        Assert.Equal(1, result.FilesRestored);
+        Assert.False(File.Exists(Path.Combine(_target, name)));
+        Assert.Equal("bravo", File.ReadAllText(Path.Combine(_target, "docs", "b.txt")));
+        Assert.True(result.SourceIncomplete);
+    }
+
+    [Fact]
+    public void A_blocked_destination_alone_does_not_mark_the_backup_incomplete()
+    {
+        AddSet(false);
+        Directory.CreateDirectory(Path.Combine(_target, "docs", "a.txt"));
+        var result = new RestoreEngine(_log).Run(Request(_target, trusted: false), Token);
+        Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.Equal(1, result.FilesFailed);
+        Assert.False(result.SourceIncomplete);
     }
 
     private RestoreRequest Request(string? target, bool trusted = true, RestoreExisting mode = RestoreExisting.Skip,
@@ -266,7 +327,8 @@ public sealed class RecoveryEngineTests : IDisposable
         ManifestSha256 = application,
     };
 
-    private void AddSet(bool archive, string? sql = null, int more = 0, string? source = null, bool? complete = true)
+    private void AddSet(bool archive, string? sql = null, int more = 0, string? source = null, bool? complete = true,
+        string firstDocument = "alpha")
     {
         bool full = _sets.Count == 0;
         string name = full ? "full" : "next";
@@ -283,7 +345,7 @@ public sealed class RecoveryEngineTests : IDisposable
                 payloads.Add(relative, data);
             }
         }
-        Add("docs/a.txt", "alpha", full);
+        Add("docs/a.txt", firstDocument, full);
         if (!full)
         {
             Add("docs/b.txt", "bravo", true);

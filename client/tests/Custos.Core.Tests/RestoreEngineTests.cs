@@ -235,6 +235,7 @@ public sealed class RestoreEngineTests : IDisposable
         string target = _temp.Combine("Recovered");
         var result = Restore([sets[0], sets[2]], sets[2], target);
         Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.True(result.SourceIncomplete);
         Assert.Equal(1, result.FilesFailed);
         Assert.False(File.Exists(Path.Combine(target, "Data", "a.txt")));
         Assert.Equal("gamma", Read(target, "Data", "c.txt"));
