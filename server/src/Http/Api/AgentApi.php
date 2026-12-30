@@ -329,7 +329,7 @@ final class AgentApi
                 ? ['carbonio_version' => 1, 'profile_version' => ApplicationTasks::PROFILE_VERSION] : []),
             'commands' => $approved ? $this->app->commands()->deliver(
                 $agent['id'], Agents::isLinux($hb) && $hb['remote_restore'], $hb['schedule_edit'], $hb['edition'], ApplicationTasks::version($hb), $hb['workspace'],
-                restoreExport: $hb['restore_export'], configRevision: $hb['config_revision']
+                restoreExport: $hb['restore_export'], configRevision: $hb['config_revision'], heartbeat: $hb
             ) : [],
         ]);
     }

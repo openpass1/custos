@@ -436,11 +436,8 @@ final class Templates
                 $error = ['key' => $reason, 'params' => []];
             } elseif (($reason = TaskForm::editError($template['task'], $agent['edition'] ?? '')) !== null) {
                 $error = ['key' => $reason, 'params' => []];
-            } elseif (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($template['task']) !== []) {
-                $error = ['key' => 'templates.apply.cloud_' . $edition, 'params' => []];
-            } elseif (!empty($template['task']['layout']['shorten_incompatible_paths']) && TaskForm::canShortenPaths($template['task'])
-                && !TaskForm::supportsPathShortening($agent)) {
-                $error = ['key' => 'templates.apply.path_shortening_unsupported', 'params' => []];
+            } elseif (($reason = self::destinationError($template['task'], $agent)) !== null) {
+                $error = ['key' => $reason, 'params' => []];
             } else {
                 $task = self::machineTask($template, $namespace);
                 $existing = TaskEdits::credentials($agent);
@@ -524,6 +521,19 @@ final class Templates
              ORDER BY id FOR UPDATE",
             [$agentId, $taskId, $replaceable ?? '', Time::now(), (int) ($target['revision'] ?? 0)]
         );
+    }
+
+    /** Check the same destination features when reviewing the template and delivering the approved task. */
+    public static function destinationError(array $task, array $agent): ?string
+    {
+        if (($edition = Agents::withoutCloud($agent)) !== null && TaskForm::cloudKinds($task) !== []) {
+            return 'templates.apply.cloud_' . $edition;
+        }
+        if (!empty($task['layout']['shorten_incompatible_paths']) && TaskForm::canShortenPaths($task)
+            && !TaskForm::supportsPathShortening($agent)) {
+            return 'templates.apply.path_shortening_unsupported';
+        }
+        return null;
     }
 
     /** Exact label from the A.6 snapshot. Only an authenticated cloud connection can be selected. */
