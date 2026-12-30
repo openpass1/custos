@@ -197,7 +197,7 @@ public sealed partial class TemplateInstallationTests
             var request = Signed(template, signer, bindings, before.ConfigRevision);
             await Refused(() => Preview(request), PipeProtocol.Errors.Invalid);
             bindings.QuiesceConfirmed = true;
-            string review = await Review(request, "invoice.txt", "db/sqlite/orders.sqlite");
+            string review = await Review(request, "invoice.txt", "db/sqlite/orders.sqlite", Messages.MixedCaptureScope);
             File.Move(path, path + ".away");
             await Refused(() => Apply(review), PipeProtocol.Errors.Conflict);
             Assert.False(File.Exists(path));

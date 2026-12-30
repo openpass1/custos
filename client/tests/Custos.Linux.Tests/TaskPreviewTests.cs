@@ -45,6 +45,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.Contains("canary.log", cli, StringComparison.Ordinal);
         Assert.DoesNotContain("hidden.txt", cli, StringComparison.Ordinal);
         Assert.Contains(Messages.SelectionRestore, cli, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.MixedCaptureScope, cli, StringComparison.Ordinal);
         Assert.Contains(Messages.ForecastAlwaysFull, cli, StringComparison.Ordinal);
 
         string status = await CliProcess.RunAsync(0, ["test", "--status", "--preview", task.Id], cancellationToken: TestContext.Current.CancellationToken);
@@ -137,6 +138,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.Equal(0, check.Preview.MissingDatabases);
         Assert.Empty(Directory.GetFileSystemEntries(target));
         Assert.Contains("db/sqlite/Customer_orders.sqlite", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.MixedCaptureScope, text, StringComparison.Ordinal);
         var run = await service.RunAsync(task.Id);
         Assert.Equal(RunStatuses.Success, run.Status);
         Assert.Single(Directory.GetFiles(target, "Customer_orders.sqlite", SearchOption.AllDirectories));
@@ -177,7 +179,11 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         task.Layout.KeepTopDir = false;
         task.Layout.DeleteEmptyDirs = deleteEmptyDirs;
         task = await service.SaveAsync(task);
-        Assert.Equal(2, await Commands.RunAsync(["test", "--preview", task.Id]));
+        var token = TestContext.Current.CancellationToken;
+        string preview = await CliProcess.RunAsync(2, ["test", "--preview", task.Id], cancellationToken: token);
+        Assert.Single(preview.Split(Environment.NewLine), line => line == Messages.MixedCaptureScope);
+        string status = await CliProcess.RunAsync(2, ["test", "--status", task.Id], cancellationToken: token);
+        Assert.Contains(Messages.MixedCaptureScope, status, StringComparison.Ordinal);
         var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
         Assert.True(check.CheckFailed);
         Assert.Contains(Messages.Format(Messages.DbFolderTaken, source),

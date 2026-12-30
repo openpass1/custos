@@ -744,6 +744,10 @@ to read the previous result. Details require local administrator rights and the 
 examples in memory until a new check, a task change or a restart. The terminal output can contain private names and paths.
 The shared path diagnostics can still include the names of inaccessible files.
 
+When a task includes both files and databases, the preview card and the detailed report warn that the files
+and the database export can reflect different points in time. Pause writes to the application for the entire
+backup. After a test restore, open a record in the application and check that its attachment is the right version.
+
 Selecting a file directly includes it even when a folder filter would exclude it. A skipped directory counts once.
 The preview includes unchanged files. The actual set depends on the snapshot, history and storage at run time.
 The absence of a shared-volume warning does not prove that the drives are independent. Verify the first backup by

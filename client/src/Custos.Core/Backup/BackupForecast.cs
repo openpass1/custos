@@ -8,6 +8,16 @@ namespace Custos.Core.Backup;
 /// <summary>Local report for a run starting now. Uses only the supplied configuration and committed history.</summary>
 public static class BackupForecast
 {
+    // Use the configured sources even if a failed inventory found no databases or files.
+    // Application plans and managed snapshots describe their own capture method.
+    public static string? MixedCaptureWarning(TaskDefinition task)
+    {
+        ArgumentNullException.ThrowIfNull(task);
+        return task.Application is null && task.Sources.Count != 0 && task.DbServers.Count != 0
+            && !BackupEngine.IsRemote(task) && !ConfigStore.IsSnapshotTask(task) && !ConfigStore.IsWorkspaceDatabaseTask(task)
+            ? Messages.MixedCaptureScope : null;
+    }
+
     public static IEnumerable<string> Describe(TaskDefinition task, TaskBackupState state, DateTimeOffset now, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(task);
