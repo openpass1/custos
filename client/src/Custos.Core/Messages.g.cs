@@ -20,6 +20,9 @@ static partial class Messages
     /// <summary>File and database checks do not prove a common point in time. Pause application writes for a consistent bac...</summary>
     public static string MixedCaptureScope => Get(nameof(MixedCaptureScope));
 
+    /// <summary>Files and databases may reflect different points in time. For a trial restore, use a separate empty folder ...</summary>
+    public static string MixedCaptureResult => Get(nameof(MixedCaptureResult));
+
     /// <summary>Files changed during the database and file backup. No new set was published. Pause writes to the applicatio...</summary>
     public static string MixedSourceChanged => Get(nameof(MixedSourceChanged));
 
@@ -943,6 +946,9 @@ static partial class Messages
 
     /// <summary>Skipped, already there: {0}</summary>
     public static string RestoreSkipped => Get(nameof(RestoreSkipped));
+
+    /// <summary>Skipped files were not restored from this backup. For a full check, repeat the restore in a new empty folder.</summary>
+    public static string RestoreSkippedCheck => Get(nameof(RestoreSkippedCheck));
 
     /// <summary>Not restored: {0}: {1}</summary>
     public static string RestoreFileFailed => Get(nameof(RestoreFileFailed));

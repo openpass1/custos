@@ -49,11 +49,19 @@ public sealed class TaskPreviewTests(ServiceFixture service)
 
         string status = await CliProcess.RunAsync(0, ["test", "--status", "--preview", task.Id], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains((await ReadAsync(task, summary)).Text, status, StringComparison.Ordinal);
+        foreach (string output in new[] { cli, status })
+        {
+            Assert.Contains($"custos restore list --task {task.Id}", output, StringComparison.Ordinal);
+            Assert.Contains($"custos restore start --task {task.Id} --set RUN_ID --to EMPTY_FOLDER --existing skip", output, StringComparison.Ordinal);
+            Assert.Contains("--destination DEST_ID", output, StringComparison.Ordinal);
+        }
         var run = await service.RunAsync(task.Id);
         Assert.Equal(RunStatuses.Success, run.Status);
         Assert.Equal(summary.SelectedFiles, run.FilesProcessed);
         string returned = TestPlace.NewFolder("scope-recovered");
-        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--from", target, "--set", run.RunId, "--to", returned]));
+        string list = await CliProcess.RunAsync(0, ["restore", "list", "--task", task.Id], cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Contains(run.RunId, list, StringComparison.Ordinal);
+        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--task", task.Id, "--set", run.RunId, "--to", returned, "--existing", "skip"]));
         string[] names = Directory.GetFiles(returned, "*", SearchOption.AllDirectories);
         Assert.Equal("explicit", File.ReadAllText(Assert.Single(names, f => Path.GetFileName(f) == "private.log")));
         Assert.Equal("ok", File.ReadAllText(Assert.Single(names, f => Path.GetFileName(f) == "keep.txt")));

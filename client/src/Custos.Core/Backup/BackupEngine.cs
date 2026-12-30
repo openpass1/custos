@@ -105,6 +105,14 @@ public sealed partial class BackupEngine
         }
 
         FinishResult(run);
+        // Keep the scope of the published set in the log tail, even after a long per-file log.
+        // File counts include database exports, so use the same source selection as the manifest.
+        if (run.Task.Application is null && run.Remote is null && run.Result.Databases.Any(db => db.Ok)
+            && run.Sources.Any(s => s.Scan is { Found: true })
+            && run.Targets.Any(t => t.Completed))
+        {
+            _log.Write(RunLogLevel.Info, Messages.MixedCaptureResult);
+        }
         _diagnostics?.Stage("finished");
         _diagnostics?.Write($"Result: status={run.Result.Status}, files_processed={run.Result.FilesProcessed}, input_bytes_stored={run.StoredBytes}, output_bytes_finalized={run.Result.BytesWritten}, warnings={run.Result.Warnings}, errors={run.Result.Errors}");
         return run.Result;

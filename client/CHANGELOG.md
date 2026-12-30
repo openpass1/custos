@@ -24,6 +24,9 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 ### Improved
 - Review local account mappings and open settings before importing tasks. Imported tasks start disabled by default.
 - Identify incomplete backups before recovery and see a warning after files have been restored.
+- See when files and databases may reflect different times and how to repeat a restore that skipped files.
+- Recovery plans now show database import steps only for usable exports, even when server roles are restored separately.
+- Linux: Use the commands in the task preview to list backup dates and test a restore in a separate folder.
 - Linux: Application checks now show interrupted attempts separately from the last verified backup at each destination.
 
 ### Fixed

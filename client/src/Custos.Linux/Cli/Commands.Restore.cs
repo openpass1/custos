@@ -348,6 +348,10 @@ internal static partial class Commands
 
         Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliRestoreResult, Words.Status(result.Status),
             result.FilesRestored, result.FilesSkipped, result.FilesFailed, result.Warnings));
+        if (result.FilesSkipped > 0)
+        {
+            Console.WriteLine(Messages.RestoreSkippedCheck);
+        }
         if (result.SourceIncomplete)
         {
             Console.Error.WriteLine(Messages.RestoreSetIncomplete);

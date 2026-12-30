@@ -112,11 +112,14 @@ public static class RecoveryGuide
             {
                 uncertain++;
             }
+            else if (dump.Name is null)
+            {
+                roles = true;
+            }
             else
             {
                 // Keep one instruction per supported provider, even if its path falls outside the example budget.
                 engines.Add(DbEngines.IsKnown(dump.Engine) ? dump.Engine : string.Empty);
-                roles |= dump.Name is null;
             }
         }
 
@@ -144,18 +147,26 @@ public static class RecoveryGuide
             };
             return action + " · " + engine + " · " + name + " · " + Field(dump.Source) + " -> " + Field(dump.Destination);
         });
-        if (engines.Count == 0)
+        if (engines.Count == 0 && !roles)
         {
             return;
         }
 
         text.AppendLine();
+        if (engines.Count > 0 && plan.Header.HasOrdinaryFileSources)
+        {
+            text.AppendLine(Messages.MixedCaptureResult);
+        }
         text.AppendLine(Messages.RecoveryGuideImport);
         text.AppendLine(Messages.ReadmeBinary);
         text.AppendLine(Messages.RecoveryGuideIsolation);
         if (roles)
         {
             text.AppendLine(Messages.RecoveryGuideRoleWarning);
+            if (engines.Count == 0)
+            {
+                return;
+            }
         }
         if (engines.Contains(DbEngines.MySql) || engines.Contains(DbEngines.MariaDb))
         {

@@ -28,6 +28,9 @@
   <data name="MixedCaptureScope" xml:space="preserve">
     <value>Файлы и базы проверяются отдельно. Для согласованной копии приостановите запись в приложение. После восстановления сверьте записи с вложениями.</value>
   </data>
+  <data name="MixedCaptureResult" xml:space="preserve">
+    <value>Файлы и базы данных могли быть скопированы в разное время. Для пробного восстановления выберите отдельную пустую папку и сверьте записи в тестовой базе с вложениями.</value>
+  </data>
   <data name="MixedSourceChanged" xml:space="preserve">
     <value>Во время копирования базы и файлов изменился источник. Новый набор не опубликован. Приостановите запись в приложение и повторите копирование.</value>
   </data>
@@ -955,6 +958,9 @@
   </data>
   <data name="RestoreSkipped" xml:space="preserve">
     <value>Пропущен, уже есть: {0}</value>
+  </data>
+  <data name="RestoreSkippedCheck" xml:space="preserve">
+    <value>Пропущенные файлы не восстановлены из этой копии. Для полной проверки повторите восстановление в новую пустую папку.</value>
   </data>
   <data name="RestoreFileFailed" xml:space="preserve">
     <value>Не восстановлен {0}: {1}</value>

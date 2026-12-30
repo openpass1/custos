@@ -38,7 +38,44 @@ public sealed class RecoveryGuideTests : IDisposable
         Assert.Contains(Messages.ReadmeSqlite, text, StringComparison.Ordinal);
         Assert.Contains(nextStep, text, StringComparison.Ordinal);
         Assert.Contains(Messages.RecoveryTarget, text, StringComparison.Ordinal);
+        Assert.Contains(Messages.MixedCaptureResult, text, StringComparison.Ordinal);
         Assert.Contains(Messages.RecoveryGuideValidate, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_mixed_capture_note_requires_both_file_sources_and_a_database_export()
+    {
+        var plan = Plan();
+        Assert.DoesNotContain(Messages.MixedCaptureResult, RecoveryGuide.Build(plan with { Dumps = [] }), StringComparison.Ordinal);
+        plan.Header.Sources.Clear();
+        Assert.DoesNotContain(Messages.MixedCaptureResult, RecoveryGuide.Build(plan), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Restoring_only_roles_does_not_suggest_creating_or_checking_a_database()
+    {
+        string text = RecoveryGuide.Build(Plan() with
+        {
+            Dumps = [new RecoveryDump(DbEngines.PostgreSql, null, "db/roles.sql", "/trial/db/roles.sql", false)],
+        });
+        Assert.Contains(Messages.RecoveryGuideIsolation, text, StringComparison.Ordinal);
+        Assert.Contains(Messages.RecoveryGuideRoleWarning, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.MixedCaptureResult, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.RecoveryGuidePostgres, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.RecoveryGuideValidate, text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Role_exports_do_not_add_database_import_instructions_for_a_different_engine()
+    {
+        var plan = Plan();
+        string text = RecoveryGuide.Build(plan with
+        {
+            Dumps = [.. plan.Dumps, new RecoveryDump(DbEngines.PostgreSql, null, "db/roles.sql", "/trial/db/roles.sql", false)],
+        });
+        Assert.Contains(Messages.RecoveryGuideRoleWarning, text, StringComparison.Ordinal);
+        Assert.Contains(Messages.ReadmeSqlite, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.RecoveryGuidePostgres, text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -65,6 +102,7 @@ public sealed class RecoveryGuideTests : IDisposable
         Assert.Contains(Messages.Format(Messages.RecoveryGuideDumps, 2, 1, 1), text, StringComparison.Ordinal);
         Assert.Contains(Messages.RecoveryGuideConflict, text, StringComparison.Ordinal);
         Assert.Contains(Messages.RecoveryGuideSkipWarning, text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.MixedCaptureResult, text, StringComparison.Ordinal);
         Assert.Contains("Destination blocked", text, StringComparison.Ordinal);
         Assert.DoesNotContain(Messages.RecoveryGuideImport, text, StringComparison.Ordinal);
         Assert.DoesNotContain(Messages.ReadmeSqlite, text, StringComparison.Ordinal);
@@ -113,6 +151,7 @@ public sealed class RecoveryGuideTests : IDisposable
         Assert.Contains("/sql-trial/db/roles.sql", text, StringComparison.Ordinal);
         Assert.Contains(Messages.RecoveryGuideRoleWarning, text, StringComparison.Ordinal);
         Assert.Contains(Messages.RecoveryGuidePostgres, text, StringComparison.Ordinal);
+        Assert.Contains(Messages.MixedCaptureResult, text, StringComparison.Ordinal);
         Assert.Contains(Messages.ReadmePostgresNote, text, StringComparison.Ordinal);
 
         string omitted = RecoveryGuide.Build(plan with { DumpsFolder = null, Dumps = [new RecoveryDump(DbEngines.PostgreSql, null, "db/roles.sql", null, true)] });

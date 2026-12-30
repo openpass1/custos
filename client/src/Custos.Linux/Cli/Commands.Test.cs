@@ -96,6 +96,10 @@ internal static partial class Commands
                     if (details is not null)
                     {
                         Console.WriteLine(details.Text);
+                        if (task.Id.Length == 36 && Guid.TryParseExact(task.Id, "D", out var id) && id != Guid.Empty)
+                        {
+                            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliTestRestore, id));
+                        }
                     }
                     return result;
                 }

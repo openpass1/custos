@@ -267,6 +267,12 @@ custos paths &lt;имя или ID задания&gt; --shorten on|off
   <data name="CliTestReport" xml:space="preserve">
     <value>Полный отчёт: {0}</value>
   </data>
+  <data name="CliTestRestore" xml:space="preserve">
+    <value>После первой копии посмотрите доступные даты от имени администратора.
+  custos restore list --task {0}
+Для пробного восстановления замените RUN_ID на выбранный ID, а EMPTY_FOLDER на полный путь к отдельной пустой папке. Если набор есть в нескольких местах, добавьте --destination DEST_ID.
+  custos restore start --task {0} --set RUN_ID --to EMPTY_FOLDER --existing skip</value>
+  </data>
   <data name="CliQueued" xml:space="preserve">
     <value>Поставлено в очередь.</value>
   </data>

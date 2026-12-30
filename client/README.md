@@ -25,7 +25,9 @@ and check the result. [Connect to CUSTOS Control Panel](#monitoring-server) if y
    Enter the archive password in the search dialog if the backup needs one.
 3. Pick a backup date. Under **Restore to**, choose **Another folder** and specify an empty folder outside the
    source and backup storage. Leave **Skip it** selected for existing files and choose **Restore**.
-4. Check the result in the restore dialog. Open several restored files and compare them with the originals.
+4. Check the restored and skipped file counts. With **Skip it** selected, the operation can succeed even when
+   every file already existed. In that case repeat the test in a new empty folder. Open several restored files
+   and compare them with the originals.
 
 ## Task settings and logs
 
@@ -745,6 +747,9 @@ Selecting a file directly includes it even when a folder filter would exclude it
 The preview includes unchanged files. The actual set depends on the snapshot, history and storage at run time.
 The absence of a shared-volume warning does not prove that the drives are independent. Verify the first backup by
 restoring the selected date into an empty folder and opening a restored file.
+The preview ends with commands for this task. Replace `RUN_ID` with the selected backup ID from `restore list`
+and `EMPTY_FOLDER` with the absolute path to a new empty folder outside the sources and backup storage.
+Exit code 0 allows existing files to be skipped. If any were skipped, repeat the test in another empty folder.
 
 **Configure path shortening.** Use the task name or ID to read or change the saved setting.
 
@@ -893,6 +898,9 @@ only the ticked ones are dumped.
   `db\mysql\_users.sql` (users and grants). There is no need to copy the server's data folder as files.
 - If the server is not running (for example, OSPanel is off) or a dump breaks off, the run ends with an error, but the
   files and the other databases are copied and old backups are not deleted.
+- Files and database exports in the same backup may reflect different points in time. The run log, recovery plan
+  and `db/README.txt` include a reminder. Open several records in a test instance of the application and compare
+  their attachments with the restored files.
 - On restore the dumps are written as `.sql` files into the `db` folder together with `README.txt`, which gives the
   commands to load them into a server (run them in `cmd`, not in PowerShell). CUSTOS does not load dumps into a server
   itself. When restoring to the original locations, select a separate folder for database dumps. On macOS,

@@ -215,6 +215,9 @@ static partial class LinuxStrings
     /// <summary>Full report: {0}</summary>
     public static string CliTestReport => Get(nameof(CliTestReport));
 
+    /// <summary>After the first backup, list the available dates as an administrator.</summary>
+    public static string CliTestRestore => Get(nameof(CliTestRestore));
+
     /// <summary>Queued.</summary>
     public static string CliQueued => Get(nameof(CliQueued));
 

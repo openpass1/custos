@@ -128,6 +128,19 @@ internal static partial class Program
             Failures.Add("restore: show the incomplete backup warning alongside the final counts");
         }
 
+        restore.ShowStatus(new()
+        {
+            LogFile = "/tmp/restore.log",
+            Result = new() { Status = RunStatuses.Error, FilesSkipped = 1, FilesFailed = 1, ErrorMessage = "Write failed" },
+        });
+        if (!restore.GetVisualDescendants().OfType<TextBlock>().Any(block =>
+            block.Text?.Contains(Core.Messages.RestoreSkippedCheck, StringComparison.Ordinal) == true
+            && block.Text.Contains("Write failed", StringComparison.Ordinal)
+            && block.Text.Contains("/tmp/restore.log", StringComparison.Ordinal)))
+        {
+            Failures.Add("restore: keep the error and log path alongside the skipped files guidance");
+        }
+
         restore.ShowSets(new());
         folder.IsChecked = true;
         target.Text = string.Empty;
