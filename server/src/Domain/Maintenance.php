@@ -69,53 +69,12 @@ final class Maintenance
                     return 0;
                 }
                 $list = implode(',', array_fill(0, count($ids), '?'));
-                $this->retainFailures($list, $ids);
+                InventoryFailures::fromRuns($this->db, $ids);
                 return $this->db->exec("DELETE FROM runs WHERE id IN ($list)", $ids);
             });
             $total += $count;
         } while ($count === self::BATCH);
         return $total;
-    }
-
-    /** A.8 has no run ID. Require a stronger match for a persistent warning than for a live report. */
-    private function retainFailures(string $list, array $ids): void
-    {
-        $dump = Reports::DUMP_FAILED_SQL;
-        // A.5 start names the plan. The agent may have to make a full set after inspecting the chain.
-        $rows = $this->db->all("SELECT s.id, s.location_key, s.destination_id, r.agent_id, r.task_id, r.task_revision
-            FROM runs r JOIN run_destinations d ON d.run_id = r.id
-            JOIN storage_sets s ON s.agent_id = r.agent_id AND s.task_id = r.task_id AND s.destination_id = d.destination_id
-                AND s.set_time = r.started_at AND s.bytes = d.bytes
-                AND (s.set_type = r.backup_type OR (s.set_type = 'full' AND r.backup_type IN ('incremental','differential')))
-                AND CAST(s.name AS BINARY) = CAST(d.set_name AS BINARY)
-            WHERE r.id IN ($list) AND r.task_revision IS NOT NULL AND d.set_name <> ''
-              AND s.location_key IS NOT NULL AND s.report_failed IS NULL AND (d.status <> 'success' OR $dump)
-            FOR UPDATE", $ids);
-        $locations = $failed = [];
-        foreach ($rows as $row) {
-            $version = [$row['agent_id'], $row['task_id'], $row['task_revision']];
-            $key = implode('/', $version);
-            // The same destination ID may now refer to a different disk or server.
-            if (!isset($locations[$key])) {
-                $data = $this->db->value('SELECT COALESCE(
-                    (SELECT data FROM tasks WHERE agent_id = ? AND id = ? AND revision = ?),
-                    (SELECT data FROM task_versions WHERE agent_id = ? AND task_id = ? AND revision = ?))',
-                    [...$version, ...$version]);
-                $locations[$key] = [];
-                foreach (json_decode((string) $data, true)['destinations'] ?? [] as $dest) {
-                    if (is_array($dest) && is_string($dest['id'] ?? null)) {
-                        $locations[$key][strtolower($dest['id'])] = StorageLocation::inventoryKey($dest);
-                    }
-                }
-            }
-            if (($locations[$key][$row['destination_id']] ?? null) === $row['location_key']) {
-                $failed[] = $row['id'];
-            }
-        }
-        foreach (array_chunk($failed, self::BATCH) as $sets) {
-            $marks = implode(',', array_fill(0, count($sets), '?'));
-            $this->db->exec("UPDATE storage_sets SET report_failed = 1 WHERE id IN ($marks)", $sets);
-        }
     }
 
     private function batched(string $sql, array $params, bool $limit = true): int

@@ -186,6 +186,10 @@ final class Reports
             $this->db->exec('DELETE FROM run_progress WHERE agent_id = ? AND run_id = ?', [$agentId, $runId]);
             $this->monitor->runFinished($runId, time());
             $this->tasks->refreshRunCache($agentId, $taskId);
+            $failedDestinations = array_diff(array_column($destinations, 0), ['success']);
+            if ($destinations !== [] && ($fields['db_dumps'] !== null || $failedDestinations !== [])) {
+                InventoryFailures::fromRuns($this->db, [$runId]);
+            }
         });
     }
 
@@ -281,11 +285,12 @@ final class Reports
                 if ($location !== null && $d['sets'] !== []) {
                     foreach ($this->db->all(
                         'SELECT name, set_type, set_time, bytes, incomplete, report_failed FROM storage_sets
-                         WHERE agent_id = ? AND task_id = ? AND destination_id = ? AND location_key = ?
-                         AND (incomplete = 1 OR report_failed = 1)
-                         AND set_time IS NOT NULL AND set_type IS NOT NULL AND bytes IS NOT NULL FOR UPDATE',
+                         WHERE agent_id = ? AND task_id = ? AND destination_id = ? AND location_key = ? FOR UPDATE',
                         [$agentId, $taskId, $d['destination_id'], $location]
                     ) as $old) {
+                        if ((!$old['incomplete'] && !$old['report_failed']) || !isset($old['set_time'], $old['set_type'], $old['bytes'])) {
+                            continue;
+                        }
                         $key = serialize([$old['name'], $old['set_type'], $old['set_time'], (int) $old['bytes']]);
                         if ($old['incomplete']) {
                             $incomplete[$key] = true;
@@ -314,6 +319,9 @@ final class Reports
                          $set[5] === null ? null : (int) $set[5], $set[6] === null ? null : (int) $set[6], $now, $location,
                          isset($failed[$key]) ? 1 : null]
                     );
+                }
+                if ($location !== null && $d['sets'] !== []) {
+                    InventoryFailures::fromInventory($this->db, $agentId, $taskId, $d['destination_id']);
                 }
             }
         });
