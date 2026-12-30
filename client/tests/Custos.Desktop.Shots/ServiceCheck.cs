@@ -27,14 +27,9 @@ internal static class ServiceCheck
 
     public static int Run(string folder, Action<Window, string> save)
     {
-        string work = Path.Combine(Path.GetTempPath(), "custos-desktop-check");
+        string work = Directory.CreateTempSubdirectory("custos-desktop-check-").FullName;
         string source = Path.Combine(work, "source");
         string destination = Path.Combine(work, "destination");
-        if (Directory.Exists(work))
-        {
-            Directory.Delete(work, recursive: true);
-        }
-
         Directory.CreateDirectory(source);
         Directory.CreateDirectory(destination);
         File.WriteAllText(Path.Combine(source, "note.txt"), "CUSTOS");
@@ -62,7 +57,11 @@ internal static class ServiceCheck
                 return 1;
             }
 
-            Step("connected as an administrator", vm.CanEdit && vm.CanRestore);
+            if (!vm.CanEdit || !vm.CanRestore || vm.Monitor.Snapshot is not { Tasks.Count: 0, Queue.Count: 0, Current: null })
+            {
+                Console.WriteLine("Service checks need an administrator and a fresh test service with no tasks.");
+                return 1;
+            }
 
             foreach (string channel in new[] { Core.Updates.ProgramReleases.PreviewChannel, Core.Updates.ProgramReleases.StableChannel })
             {
@@ -202,6 +201,12 @@ internal static class ServiceCheck
                     Step("VSS supplied the locked file", copies.Length == 1 && File.ReadAllText(copies[0]) == "CUSTOS test again");
                 }
             }
+            // A change of the same length distinguishes the saved bytes from the live ones without
+            // changing the totals expected by the filter checks below.
+            string note = Path.Combine(source, "note.txt");
+            File.WriteAllText(note, "CUSTOS live only!");
+            TrialRestore(window, Definition(vm, saved.Id)!, vm.History.First().Run.RunId,
+                Directory.CreateDirectory(Path.Combine(work, "trial")).FullName, note);
             Step("«Копировать всё» reads the entire run log with a view filter active", CopiesFilteredRunLog(window, vm.Monitor, saved));
 
             Await(vm.Monitor.RequestAsync(PipeProtocol.Methods.TasksEnable, new TasksEnableRequest { TaskIds = [cloneId], Enabled = true },
@@ -265,6 +270,7 @@ internal static class ServiceCheck
             window.Close();
             vm.Dispose();
             Pump();
+            Directory.Delete(work, recursive: true);
         }
 
         Console.WriteLine(failures.Count == 0 ? "Service: every button did its work." : $"Service: {failures.Count} steps failed.");
@@ -272,6 +278,99 @@ internal static class ServiceCheck
     }
 
     private static TaskRow? Row(MainViewModel vm, string id) => vm.Tasks.FirstOrDefault(r => r.TaskId == id);
+
+    /// <summary>Use the service's own receipt through the main window, including both modal dialogs.</summary>
+    private static void TrialRestore(MainWindow window, TaskDefinition task, string runId, string target, string note)
+    {
+        static void Require(bool ok, string step)
+        {
+            if (!ok)
+            {
+                throw new InvalidOperationException("Trial restore failed: " + step);
+            }
+            Console.WriteLine("OK    Trial restore: " + step);
+        }
+
+        Require(window.ViewModel.RestoreTaskId == task.Id, "the saved task is selected");
+        Press(window, "RestoreButton");
+        Require(WaitFor(() => window.OwnedWindows.OfType<RestoreDialog>().Any()), "open the restore dialog");
+        var dialog = window.OwnedWindows.OfType<RestoreDialog>().Single();
+        try
+        {
+            var destination = task.Destinations.Single();
+            bool IsCopy(RadioItem item) => item.Tag is RestoreSetInfo set && set.Header.TaskId == task.Id
+                && set.Header.RunId == runId && set.DestinationId == destination.Id;
+            Require(WaitFor(() => dialog.SetItems.Any(IsCopy)), "the service lists this run at the saved destination");
+            var choice = dialog.SetItems.Single(IsCopy);
+            choice.On = true;
+            var selected = (RestoreSetInfo)choice.Tag!;
+            void PressAction(string label)
+            {
+                var button = dialog.Items.OfType<ButtonItem>().Single(b => b.IsVisible && b.IsEnabled && b.Text == label);
+                button.Press();
+                Require(WaitFor(() => !button.IsBusy), label);
+            }
+
+            PressAction(DesktopStrings.RecoveryTrial);
+            Require(!dialog.Start.IsEnabled && !dialog.Start.IsDefault && dialog.RestoreTarget.IsEnabled
+                && dialog.RestoreTarget.Value.Length == 0, "the receipt requires a new target");
+            dialog.RestoreTarget.Text = target;
+            string marker = Path.Combine(target, "keep.txt");
+            File.WriteAllText(marker, "keep");
+            PressAction(DesktopStrings.RecoveryPreview);
+            Require(!dialog.Start.IsEnabled && !dialog.Items.OfType<CheckItem>().Any(i => i.IsVisible && i.Title == DesktopStrings.RecoveryTrialConsent)
+                && dialog.Items.OfType<NoteItem>().Any(i => i.IsVisible && i.Tone == Tone.Error)
+                && Directory.GetFileSystemEntries(target).Single() == marker && File.ReadAllText(marker) == "keep",
+                "a nonempty target is refused and left intact");
+            File.Delete(marker);
+
+            PressAction(DesktopStrings.RecoveryPreview);
+            var plan = dialog.Items.OfType<TextItem>().Single(i => i.IsVisible && i.Label == DesktopStrings.RecoveryPlan);
+            var consent = dialog.Items.OfType<CheckItem>().Single(i => i.IsVisible && i.Title == DesktopStrings.RecoveryTrialConsent);
+            Require(plan.Text.Contains(selected.Header.SetName, StringComparison.Ordinal) && plan.Text.Contains(target, StringComparison.Ordinal)
+                && !consent.On && !dialog.Start.IsEnabled && !Directory.EnumerateFileSystemEntries(target).Any(),
+                "the plan names the set and the empty folder and waits for consent");
+            consent.On = true;
+            Require(dialog.Start.IsEnabled, "explicit consent enables start");
+            dialog.Start.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Require(WaitFor(() => dialog.OwnedWindows.OfType<DialogWindow>().Any()), "ask before writing");
+            var question = dialog.OwnedWindows.OfType<DialogWindow>().Single();
+            var answers = question.GetLogicalDescendants().OfType<Button>();
+            string expected = Strings.RestoreQuestion(selected, target, null, RestoreExisting.Skip);
+            Require(question.Body.Children.OfType<TextBlock>().Any(t => t.Text?.Contains(expected, StringComparison.Ordinal) == true)
+                && answers.Single(b => b.IsDefault).Content as string == Strings.ButtonCancel
+                && !Directory.EnumerateFileSystemEntries(target).Any(), "confirm the reviewed folder with Cancel as default");
+            answers.Single(b => b.Content as string == DesktopStrings.RecoveryStart).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            Require(WaitFor(() => dialog.OwnedWindows.OfType<DialogWindow>().Any(w => w.Body.Children.OfType<SelectableTextBlock>().Any())),
+                "the dialog reports the finished restore");
+            var message = dialog.OwnedWindows.OfType<DialogWindow>().Single();
+            var status = Await(window.ViewModel.Monitor.RequestAsync(PipeProtocol.Methods.RestoreStatus, EmptyRequest.Instance,
+                IpcJsonContext.Default.EmptyRequest, IpcJsonContext.Default.RestoreStatusResult));
+            string privateLogs = Path.Combine(CustosInfo.LogsDirectory, "runs", "applications") + Path.DirectorySeparatorChar;
+            string? summary = message.Body.Children.OfType<SelectableTextBlock>().Single().Text;
+            Require(!status.Running && status.FinishedAt is not null && status.SetName == selected.Header.SetName && status.Target == target
+                && status.LogFile?.StartsWith(privateLogs, StringComparison.OrdinalIgnoreCase) == true && File.Exists(status.LogFile)
+                && status.JobId is { Length: >= 8 } job && status.LogFile.EndsWith(job[..8] + ".log", StringComparison.Ordinal)
+                && status.Result is { Status: RunStatuses.Success, FilesRestored: 4, FilesSkipped: 0, FilesFailed: 0, Warnings: 0, SourceIncomplete: false } result
+                && summary?.StartsWith(Strings.RestoreSummary(result), StringComparison.Ordinal) == true
+                && summary.Contains(status.LogFile, StringComparison.Ordinal),
+                "the summary agrees with the service and the checked restore has a private log");
+            message.GetLogicalDescendants().OfType<Button>().Single(b => b.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+            string Read(string name) => File.ReadAllText(Path.Combine(target, "source", name));
+            Require(Directory.GetFiles(target, "*", SearchOption.AllDirectories).Length == 4
+                && Read("note.txt") == "CUSTOS test again" && Read("secret.txt") == "exclude by name"
+                && Read("other.csv") == "outside the include list" && Read(Path.Combine("Cache", "copy.txt")) == "inside an excluded folder"
+                && File.ReadAllText(note) == "CUSTOS live only!" && !dialog.Start.IsEnabled && !consent.On && !consent.IsVisible,
+                "all four saved files returned, the original is unchanged and the confirmation is consumed");
+        }
+        finally
+        {
+            dialog.Close();
+            Pump();
+        }
+    }
 
     private static bool CopiesFilteredRunLog(Window owner, ServiceMonitor monitor, TaskDefinition task)
     {
@@ -354,7 +453,10 @@ internal static class ServiceCheck
 
     private static T Await<T>(Task<T> task)
     {
-        WaitFor(() => task.IsCompleted, Patience);
+        if (!WaitFor(() => task.IsCompleted, Patience))
+        {
+            throw new TimeoutException("The service check timed out waiting for a response.");
+        }
         return task.GetAwaiter().GetResult();
     }
 
@@ -378,6 +480,9 @@ internal static class ServiceCheck
 
     private static void Pump()
     {
+        // RunJobs promotes elapsed DispatcherTimers after a queued operation. Restore polls even
+        // when no further service notifications arrive, and the render tick alone cannot run it.
+        Dispatcher.UIThread.Post(static () => { });
         for (int i = 0; i < 4; i++)
         {
             Dispatcher.UIThread.RunJobs();
