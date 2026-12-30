@@ -680,6 +680,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
     /// <summary>«Восстановить»: administrators only, with the program password when one is set (section 6.11).</summary>
     public async Task RestoreAsync()
     {
+        var taskId = vm.RestoreTaskId;
         var hello = Monitor.Status.Hello;
         bool Admin() => !vm.IsDemo && vm.CanRestore && hello is { IsAdmin: true }
             && ReferenceEquals(hello, Monitor.Status.Hello);
@@ -690,7 +691,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
 
         if (vm.IsDemo || CustosEdition.IsLegacy || CustosEdition.IsMac)
         {
-            await new RestoreDialog(Monitor, vm.SelectedTask?.TaskId).ShowAsync(window, Monitor);
+            await new RestoreDialog(Monitor, taskId).ShowAsync(window, Monitor);
             return;
         }
 
@@ -704,7 +705,7 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
             request => Monitor.RequestAsync(PipeProtocol.Methods.RecoveryStart, request,
                 IpcJsonContext.Default.RecoveryRequest, IpcJsonContext.Default.RestoreStartResult,
                 TimeSpan.FromMinutes(10), retryAfterUnlock: false));
-        var dialog = new RestoreDialog(Monitor, vm.SelectedTask?.TaskId, recovery);
+        var dialog = new RestoreDialog(Monitor, taskId, recovery);
         void CheckSession(object? sender, EventArgs e)
         {
             if (!Admin())

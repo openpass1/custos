@@ -26,6 +26,24 @@ internal sealed partial class RestoreDialog
         await SaveFileAsync(actions, set, revision, RecoveryFile.Write(receipt), receipt: true);
     }
 
+    // Enter checked mode before unlocking or reading the receipt. Even if the service has lost
+    // the receipt, a failed trial must never leave an ordinary restore to the original files armed.
+    private Task TrialAsync()
+    {
+        if (Busy || _workingRecovery || _running || _searching || !HasAccess()
+            || Chosen() is not { } set || ExportRequest(set) is not { } request)
+        {
+            return Task.CompletedTask;
+        }
+        _target.Load(null);
+        BeginCheckedRestore();
+        return RunRecoveryAsync(async (actions, chosen, revision) =>
+        {
+            var result = await actions.Export(request);
+            UseReceipt(chosen, revision, result.Receipt, fromHistory: true);
+        });
+    }
+
     private async Task OpenReceiptAsync(RecoveryActions actions, RestoreSetInfo set, int revision)
     {
         if (!CanCheck(set))
@@ -39,13 +57,23 @@ internal sealed partial class RestoreDialog
         }
 
         // From here on a failed read must not leave the ordinary start button armed.
+        BeginCheckedRestore();
+        revision = _revision;
+        byte[] bytes = await Task.Run(() => RecoveryFile.ReadLocal(selected));
+        UseReceipt(set, revision, bytes, fromHistory: false);
+    }
+
+    private void BeginCheckedRestore()
+    {
         _checked = true;
         _toFolder.Load();
         _existing.Load(0);
         _dumps.Load(null);
         SetChanged();
-        revision = _revision;
-        byte[] bytes = await Task.Run(() => RecoveryFile.ReadLocal(selected));
+    }
+
+    private void UseReceipt(RestoreSetInfo set, int revision, byte[] bytes, bool fromHistory)
+    {
         if (!Current(revision, set))
         {
             return;
@@ -53,6 +81,7 @@ internal sealed partial class RestoreDialog
         var receipt = RecoveryFile.Read(bytes);
         MatchReceipt(set, receipt);
         _receipt = bytes;
+        _consent.Title = fromHistory ? DesktopStrings.RecoveryTrialConsent : DesktopStrings.RecoveryConsent;
         var last = receipt.Sets[^1];
         _receiptInfo.Show(Strings.Format(DesktopStrings.RecoveryLoaded, last.SetName, receipt.Sets.Count,
             last.ManifestSha256), Tone.Plain);

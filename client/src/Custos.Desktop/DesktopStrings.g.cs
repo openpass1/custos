@@ -566,6 +566,12 @@ static partial class DesktopStrings
     /// <summary>{0} files · {1} · {2}</summary>
     public static string RestoreSetHint => Get(nameof(RestoreSetHint));
 
+    /// <summary>Backup location — {0}</summary>
+    public static string RestoreCopyFrom => Get(nameof(RestoreCopyFrom));
+
+    /// <summary>The selected task is missing from the current list. Reopen Restore after the list updates or choose a sourc...</summary>
+    public static string RestoreTaskUnavailable => Get(nameof(RestoreTaskUnavailable));
+
     /// <summary>Enter the client ID of your application for {0}, then continue signing in here.</summary>
     public static string LinuxCloudAppMissing => Get(nameof(LinuxCloudAppMissing));
 
@@ -2002,6 +2008,12 @@ static partial class DesktopStrings
 
     /// <summary>Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A rece...</summary>
     public static string RecoveryHelp => Get(nameof(RecoveryHelp));
+
+    /// <summary>Trial restore with the service receipt</summary>
+    public static string RecoveryTrial => Get(nameof(RecoveryTrial));
+
+    /// <summary>I trust the receipt from the service history and have reviewed the instructions and warnings.</summary>
+    public static string RecoveryTrialConsent => Get(nameof(RecoveryTrialConsent));
 
     /// <summary>Export receipt for this restore point…</summary>
     public static string RecoveryExport => Get(nameof(RecoveryExport));
