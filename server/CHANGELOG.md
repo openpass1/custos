@@ -53,6 +53,7 @@ How to write it:
 - With --https, issue the connection string only after certificate setup and a matching site address.
 - Restore database snapshots containing problem history, including snapshots created by earlier Panel versions.
 - The wall reports an incomplete write when the matching backup set has known omissions.
+- Keep the warning for an incomplete set when an older agent only checks its bytes.
 - Keep proxy passwords, tokens and sensitive error details out of notification history and diagnostic messages.
 
 ## 2.0.0
