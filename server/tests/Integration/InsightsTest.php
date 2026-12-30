@@ -192,6 +192,23 @@ final class InsightsTest extends TestCase
         $this->assertSame([], $this->db()->column("SELECT id FROM problems WHERE kind = 'error' AND closed_at IS NULL"));
     }
 
+    public function testLaterFinishAfterRetainedAbortClosesTheSameErrorThatTheTaskSummaryClears(): void
+    {
+        $start = time() - 300;
+        $error = $this->finishedRun('error', $start - 600);
+        $this->finishedRun('aborted', $start, duration: 30);
+        // Simulate a migrated error with only the old abort's start as an upper bound.
+        $this->db()->exec('DELETE FROM runs WHERE id = ?', [$error]);
+        $this->db()->exec('UPDATE tasks SET last_result_at = last_run_at, last_result_finished_at = NULL,
+            last_result_received_at = NULL WHERE agent_id = ? AND id = ?', [$this->agentId, $this->taskId]);
+        $this->assertSame([$error], $this->db()->column("SELECT last_run_id FROM problems WHERE kind = 'error' AND closed_at IS NULL"));
+
+        $success = $this->finishedRun('success', $start, duration: 60);
+        $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+        $this->assertSame([$success, $success, 'success'], [$task['last_run_id'], $task['last_result_run_id'], $task['last_result']]);
+        $this->assertSame([$success], $this->db()->column("SELECT closed_run_id FROM problems WHERE kind = 'error'"));
+    }
+
     public function testHistoryCleanupKeepsTheMonthlySlotCoveredByALongRun(): void
     {
         $now = Time::unix('2027-03-01 03:00:00');
