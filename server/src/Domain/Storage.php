@@ -251,7 +251,8 @@ final class Storage
              JOIN (SELECT id, ROW_NUMBER() OVER (PARTITION BY task_id, destination_id ORDER BY recorded_at DESC, id DESC) AS row_no
                    FROM storage_space WHERE agent_id = ?) last ON last.id = s.id AND last.row_no = 1
              LEFT JOIN tasks t ON t.agent_id = s.agent_id AND t.id = s.task_id
-             LEFT JOIN runs r ON r.id = t.last_run_id AND r.task_revision = t.revision
+             LEFT JOIN runs r ON r.id = t.last_run_id AND r.agent_id = t.agent_id AND r.task_id = t.id
+                       AND r.task_revision = t.revision AND r.finished_at IS NOT NULL
              LEFT JOIN run_destinations d ON d.run_id = r.id AND d.destination_id = s.destination_id
              ORDER BY t.name, s.path',
             [$agentId]

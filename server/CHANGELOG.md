@@ -38,6 +38,7 @@ How to write it:
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ### Fixed
+- Keep the latest task result and size in Zabbix after history expires. Hide links to expired reports in the Panel.
 - Keep queued templates for a compatible agent when cloud storage or path shortening support changes before delivery.
 - See the last requested template revision and its outcome separately. Retry undelivered requests even after history cleanup.
 - Ignore unchanged agent defaults and show accented cloud account names and apostrophes in template previews.

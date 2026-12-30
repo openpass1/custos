@@ -9,7 +9,9 @@ use Custos\Http\Web\Controller\InstallController;
 use Custos\Http\Web\Controller\TasksController;
 use Custos\Http\Web\View;
 use Custos\Http\Request;
+use Custos\Domain\Maintenance;
 use Custos\Domain\Settings;
+use Custos\Domain\Tasks;
 use Custos\Infra\Db;
 use Custos\Infra\Crypto;
 use Custos\Tests\TestEnv;
@@ -295,6 +297,66 @@ final class WebTest extends TestCase
         $this->assertSame(200, $status);
         $this->assertSame('application/gzip', $headers['content-type']);
         $this->assertStringContainsString('Готово: error', gzdecode($gz));
+    }
+
+    #[Depends('testAgentRegistersAndIsApproved')]
+    public function testHistoryCleanupKeepsTheLastResultWithoutDeadReportLinks(): void
+    {
+        $db = $this->db();
+        $agent = $db->value("SELECT id FROM agents WHERE status = 'approved' LIMIT 1");
+        $task = Crypto::uuid4();
+        $run = Crypto::uuid4();
+        $at = '2001-02-03 04:05:00';
+        $data = ['backup_type' => 'full', 'schedule' => ['type' => 'manual'], 'destinations' => []];
+        $db->exec("INSERT INTO tasks (agent_id,id,revision,name,enabled,data,first_seen_at) VALUES (?,?,1,'Retention',1,?,?)",
+            [$agent, $task, json_encode($data), $at]);
+        try {
+            $db->exec("INSERT INTO runs (id,agent_id,task_id,task_revision,started_at,finished_at,received_at,status)
+                VALUES (?,?,?,1,?,?,?,'warning')", [$run, $agent, $task, $at, $at, $at]);
+            (new Tasks($db))->refreshRunCache($agent, $task);
+            // Slot evidence can outlive the run that covered it or closed a missed slot.
+            $db->exec("INSERT INTO expected_slots (agent_id,task_id,slot_at,result,run_id,closed_at,closed_by,closed_run_id)
+                VALUES (?,?,UTC_TIMESTAMP(),'ok',?,NULL,NULL,NULL),
+                       (?,?,UTC_TIMESTAMP() - INTERVAL 1 HOUR,'missed',NULL,UTC_TIMESTAMP(),'run',?)",
+                [$agent, $task, $run, $agent, $task, $run]);
+            $signatures = [];
+            foreach ([true, false] as $available) {
+                if (!$available) {
+                    $deleted = (new Maintenance($db, new Settings($db)))->cleanup(time());
+                    $this->assertSame(1, $deleted['runs']);
+                }
+                foreach (['/' => null, '/tasks' => "$agent/$task", "/agents/$agent" => $task, "/agents/$agent/tasks/$task" => null] as $path => $key) {
+                    if ($path === '/' && !$available) {
+                        [$status, $json] = $this->http('GET', '/dashboard/live', null, ['X-Custos-Fleet: ' . $signatures['/'][0]]);
+                        $page = json_decode($json, true)['parts']['attention'] ?? '';
+                    } else {
+                        [$status, $page] = $this->http('GET', $path, null, $available ? [] : ['X-Custos-Live: 1']);
+                    }
+                    $this->assertSame(200, $status, $path);
+                    if ($key !== null) {
+                        $this->assertSame(1, preg_match('~<tr [^>]*data-key="t' . $key . '"\s+data-sig="([^"]*)".*?</tr>~s', $page, $row), $path);
+                        $page = $row[0];
+                        $signatures[$path][] = $row[1];
+                    } elseif ($path === '/') {
+                        $this->assertSame(1, preg_match('/data-fleet-revision="([^"]+)"/', $page, $revision));
+                        $signatures[$path][] = $revision[1];
+                    }
+                    $this->assertSame($available, str_contains($page, "href=\"/runs/$run\""), $path);
+                    if ($path === "/agents/$agent/tasks/$task" && $available) {
+                        $this->assertGreaterThanOrEqual(3, substr_count($page, "href=\"/runs/$run\""));
+                    }
+                    $this->assertStringContainsString('03.02.2001 04:05', $page, $path);
+                    $this->assertStringContainsString('с предупреждениями', $page, $path);
+                }
+            }
+            foreach ($signatures as $path => [$before, $after]) {
+                $this->assertNotSame($before, $after, $path);
+            }
+        } finally {
+            $db->exec('DELETE FROM runs WHERE id = ?', [$run]);
+            $db->exec('DELETE FROM expected_slots WHERE agent_id = ? AND task_id = ?', [$agent, $task]);
+            $db->exec('DELETE FROM tasks WHERE agent_id = ? AND id = ?', [$agent, $task]);
+        }
     }
 
     #[Depends('testAgentRegistersAndIsApproved')]
@@ -2507,6 +2569,15 @@ final class WebTest extends TestCase
             $page = $read($path);
             $this->assertStringContainsString("href=\"/runs/$run\">12.10.2026 10:30", $page);
             $this->assertStringContainsString('последний успех 11.10.2026 09:00', $page);
+        }
+        // After retention, the heartbeat still matches a finish report the server received.
+        $this->db()->exec('DELETE FROM runs WHERE id IN (?, ?)', [$previous, $run]);
+        foreach ($paths as $path) {
+            $page = $read($path);
+            $this->assertStringNotContainsString("href=\"/runs/$run\"", $page);
+            $this->assertStringNotContainsString('Нет итогового отчёта', $page);
+            $this->assertStringContainsString('12.10.2026 10:30', $page);
+            $this->assertStringContainsString('прервано', $page);
         }
         $retry = Crypto::uuid4();
         $this->assertSame(200, $beat(['run_id' => $retry, 'started_at' => '2026-10-13T04:00:00Z', 'status' => 'success'],

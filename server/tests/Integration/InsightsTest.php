@@ -122,6 +122,101 @@ final class InsightsTest extends TestCase
         $this->assertSame([], (array) $this->json('/api/zabbix/status', $token)['tasks']);
     }
 
+    public function testHistoryCleanupKeepsLastReportOnTheWallAndInZabbix(): void
+    {
+        $now = time();
+        $key = $this->agentId . '/' . $this->taskId;
+        $definition = $this->app->board()->tasks[$key]['def'];
+        $definition['schedule'] = ['type' => 'manual'];
+        $this->db()->exec('UPDATE tasks SET data = ?', [json_encode($definition)]);
+        $this->app->settings()->set('history_months', '1');
+        $success = $this->finishedRun('success', $now - 50 * 86400, written: 4096);
+        $abort = $this->finishedRun('aborted', $now - 40 * 86400, written: 13);
+        $zabbix = fn() => $this->json('/api/zabbix/status', ['token' => $this->app->settings()->get('zabbix_token')])['tasks'][$key];
+        $before = $zabbix();
+        $this->assertSame(['aborted', 13, 2], [$before['last_run_status'], $before['last_bytes_written'], $before['status_code']]);
+        $this->assertSame(2, $this->app->maintenance()->cleanup($now)['runs']);
+        $this->assertSame([], $this->db()->column('SELECT id FROM runs'));
+        $wall = $this->json('/wall/live', ['token' => $this->app->settings()->get('wall_token')])['parts']['board'];
+        $this->assertStringContainsString('data-wall-soft="aborted"', $wall);
+        $this->assertStringNotContainsString($abort, $wall);
+        $row = $zabbix();
+        $this->assertSame(['aborted', 13, 'aborted', 1, 2], [$row['last_run_status'], $row['last_bytes_written'],
+            $row['last_attempt_status'], $row['last_attempt_reported'], $row['status_code']]);
+        $this->assertFalse((bool) $this->app->board()->tasks[$key]['last_run_available']);
+        $fresh = $this->finishedRun('aborted', $now - 300, written: 0);
+        $task = $this->app->board()->tasks[$key];
+        $this->assertTrue((bool) $task['last_run_available']);
+        $this->assertSame([$fresh, $success, Time::db($now - 50 * 86400)],
+            [$task['last_run_id'], $task['last_result_run_id'], $task['last_success_at']]);
+        $row = $zabbix();
+        $this->assertSame(['aborted', 0], [$row['last_run_status'], $row['last_bytes_written']]);
+        $this->assertGreaterThanOrEqual(50 * 86400, $row['last_success_age_s']);
+    }
+
+    public function testLateReportCannotReplaceANewerResultAfterHistoryCleanup(): void
+    {
+        $now = time();
+        $this->app->settings()->set('history_months', '1');
+        $error = $this->finishedRun('error', $now - 50 * 86400, written: 700);
+        $abort = $this->finishedRun('aborted', $now - 40 * 86400, written: 13);
+        $this->assertSame(2, $this->app->maintenance()->cleanup($now)['runs']);
+        // Both transport retries and a finish without a start used to recreate expired reports.
+        $this->assertTrue($this->client->call('POST', 'agent/runs/start', [
+            'run_id' => $abort, 'task_id' => $this->taskId, 'backup_type' => 'incremental',
+            'trigger' => 'manual', 'started_at' => gmdate('c', $now - 40 * 86400),
+        ])->ok());
+        $this->assertTrue($this->client->call('POST', 'agent/runs/finish', [
+            'run_id' => $error, 'task_id' => $this->taskId, 'status' => 'error', 'destinations' => [],
+            'finished_at' => gmdate('c', $now - 50 * 86400 + 20), 'bytes_written' => 700,
+        ])->ok());
+        $this->assertSame([], $this->db()->column('SELECT id FROM runs'));
+        $this->assertSame([1], $this->db()->column("SELECT occurrences FROM problems WHERE kind = 'error'"));
+        // An older Panel could already have accepted a repeated start before upgrading.
+        $this->db()->exec("INSERT INTO runs (id,agent_id,task_id,started_at,status,received_at) VALUES (?,?,?,?,'running',?)",
+            [$error, $this->agentId, $this->taskId, Time::db($now - 50 * 86400), Time::db($now)]);
+        $this->assertTrue($this->client->call('POST', 'agent/runs/finish', [
+            'run_id' => $error, 'task_id' => $this->taskId, 'status' => 'error', 'destinations' => [],
+            'finished_at' => gmdate('c', $now - 50 * 86400 + 20), 'bytes_written' => 700,
+        ])->ok());
+        $this->assertSame([1], $this->db()->column("SELECT occurrences FROM problems WHERE kind = 'error'"));
+        $this->finishedRun('success', $now - 60 * 86400, written: 100);
+        $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+        $this->assertSame([$abort, $error, Time::db($now - 60 * 86400)],
+            [$task['last_run_id'], $task['last_result_run_id'], $task['last_success_at']]);
+        $this->assertSame([$error], $this->db()->column("SELECT last_run_id FROM problems WHERE kind = 'error' AND closed_at IS NULL"));
+        $newer = $this->finishedRun('success', $now - 45 * 86400, written: 500);
+        $task = $this->app->tasks()->find($this->agentId, $this->taskId);
+        $this->assertSame([$abort, $newer, Time::db($now - 45 * 86400)],
+            [$task['last_run_id'], $task['last_result_run_id'], $task['last_success_at']]);
+        $this->assertSame([], $this->db()->column("SELECT id FROM problems WHERE kind = 'error' AND closed_at IS NULL"));
+    }
+
+    public function testHistoryCleanupKeepsTheMonthlySlotCoveredByALongRun(): void
+    {
+        $now = Time::unix('2027-03-01 03:00:00');
+        $key = $this->agentId . '/' . $this->taskId;
+        $definition = $this->app->board()->tasks[$key]['def'];
+        $definition['schedule'] = ['type' => 'monthly', 'days_of_month' => [1], 'times' => ['04:00']];
+        $this->db()->exec('UPDATE tasks SET data = ?', [json_encode($definition)]);
+        $this->app->monitor()->watchFrom($this->agentId, $this->taskId, Time::unix('2027-02-01 00:00:00'));
+        $this->app->settings()->set('history_months', '1');
+        $start = Time::unix('2027-02-01 02:00:00');
+        $run = $this->finishedRun('success', $start, duration: 7800);
+        $this->db()->exec("UPDATE runs SET anomaly = '{}' WHERE id = ?", [$run]);
+        $this->app->tasks()->refreshRunCache($this->agentId, $this->taskId);
+        $this->assertTrue($this->app->board(now: $now)->tasks[$key]['waiting_for_slot']);
+        $this->assertSame(1, $this->app->maintenance()->cleanup($now)['runs']);
+        // A late, shorter copy with the same start must not change the finish or anomaly.
+        $this->finishedRun('success', $start);
+        $board = $this->app->board(now: $now, forPanel: false);
+        $task = $board->tasks[$key];
+        $this->assertSame([$run, '2027-02-01 04:10:00', 1, true],
+            [$task['last_success_run_id'], $task['success_finished_at'], $task['anomaly'], $task['waiting_for_slot']]);
+        $row = ((array) $this->app->integrations()->status($board)['tasks'])[$key];
+        $this->assertSame([0, 1], [$row['stale'], $row['age_limit_exceeded']]);
+    }
+
     public function testMonthlyAgeDoesNotCreateAMissedSlotAndAbortedRunKeepsLastSuccess(): void
     {
         $now = Time::unix('2026-12-28 15:00:00');
@@ -637,7 +732,8 @@ final class InsightsTest extends TestCase
         int $sourceFiles = 1000,
         int $written = 1000,
         ?string $error = null,
-        ?array $databases = null
+        ?array $databases = null,
+        int $duration = 20
     ): string {
         $runId = Crypto::uuid4();
         $iso = fn(int $t) => gmdate('Y-m-d\TH:i:s\Z', $t);
@@ -647,7 +743,7 @@ final class InsightsTest extends TestCase
         ]);
         $this->assertTrue($start->ok(), $start->describe());
         $finish = [
-            'run_id' => $runId, 'task_id' => $this->taskId, 'status' => $status, 'finished_at' => $iso($startedAt + 20),
+            'run_id' => $runId, 'task_id' => $this->taskId, 'status' => $status, 'finished_at' => $iso($startedAt + $duration),
             'source_files' => $sourceFiles, 'source_bytes' => $sourceFiles * 1000, 'files_processed' => 10, 'bytes_written' => $written,
             'errors' => $status === 'error' ? 1 : 0, 'warnings' => $status === 'warning' ? 1 : 0,
             'error_message' => $status === 'error' ? ($error ?? 'Disk full') : null,

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Custos\Http\Web\Controller;
 
 use Custos\Domain\Agents;
+use Custos\Domain\Tasks;
 use Custos\Domain\Workspace;
 use Custos\Domain\WorkspaceApplication;
 use Custos\Domain\WorkspaceCloud;
@@ -66,8 +67,9 @@ final class WorkspaceController extends Controller
         }
         $tasks = $databaseTasks = [];
         if (!$application && !$cloud && !$sftp && ($access['rights']['run'] || $access['rights']['database'])) {
-            foreach ($this->app->db()->all('SELECT id, name, data, revision, last_run_id, last_run_status, last_run_at
-                FROM tasks WHERE agent_id = ? AND deleted = 0 ORDER BY name', [$id]) as $task) {
+            foreach ($this->app->db()->all('SELECT id, name, data, revision, last_run_id, last_run_status, last_run_at,
+                ' . Tasks::RUN_AVAILABLE_SQL . ' AS last_run_available
+                FROM tasks t WHERE t.agent_id = ? AND t.deleted = 0 ORDER BY t.name', [$id]) as $task) {
                 if ($access['rights']['run'] && (json_decode($task['data'], true)['workspace_helper'] ?? null) === true) {
                     $tasks[] = $task;
                 } elseif ($access['rights']['database'] && Workspace::databaseTask($task)) {

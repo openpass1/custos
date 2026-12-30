@@ -208,7 +208,7 @@ $state = static function (array $row) use ($online): string {
                         <?php if ($busy): ?><?= badge('running') ?>
                         <?php elseif ($queued): ?><?= badge('queued') ?>
                         <?php elseif ($task['last_run_id']): ?>
-                            <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?> <?= e(fmt_time($task['last_run_at'])) ?></a>
+                            <?= last_run_link($task, badge($task['last_run_status']) . ' ' . e(fmt_time($task['last_run_at']))) ?>
                         <?php else: ?><span class="note"><?= e(t('tasks.never')) ?></span><?php endif ?>
                         <?php if ($access['owner'] && Agents::canRemoteRestore($agent)): ?>
                             <p><a href="<?= e(url($taskUrl . '/backup-restore')) ?>"><?= e(t('workspace.db_restore')) ?></a></p>

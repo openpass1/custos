@@ -69,15 +69,22 @@ function task_status_label(array $task): string
         ? 'application.no_report' : 'status.' . $task['status']);
 }
 
+/** The cached result outlives the report. Keep the rendered label when history expires. */
+function last_run_link(array $task, string $labelHtml): string
+{
+    return empty($task['last_run_available']) ? $labelHtml
+        : '<a href="' . e(url('/runs/' . $task['last_run_id'])) . '">' . $labelHtml . '</a>';
+}
+
 /** A heartbeat alone can identify the last attempt. Link to its details even if no run report was received. */
 function application_attempt_link(array $task, array $attempt): string
 {
     $status = $attempt['status'];
-    $url = $task['last_run_id'] === $attempt['run_id'] && $task['last_run_status'] === $status
-        ? url('/runs/' . $task['last_run_id'])
-        : url('/agents/' . $task['agent_id'] . '/tasks/' . $task['id']) . '#application';
-    return '<a href="' . e($url) . '">' . e(fmt_time($attempt['started_at'])) . '</a> '
-        . badge($status === 'aborted' ? 'warning' : $status, t('status.' . $status));
+    $time = e(fmt_time($attempt['started_at']));
+    $label = $task['last_run_id'] === $attempt['run_id'] && $task['last_run_status'] === $status
+        ? last_run_link($task, $time)
+        : '<a href="' . e(url('/agents/' . $task['agent_id'] . '/tasks/' . $task['id'])) . '#application">' . $time . '</a>';
+    return $label . ' ' . badge($status === 'aborted' ? 'warning' : $status, t('status.' . $status));
 }
 
 /** A UTC time from the database shown in the site time zone. */

@@ -42,7 +42,7 @@ final class DashboardFleet
             }
             $row = &$this->machines[$id];
             $row['tasks'][$task['id']] = array_intersect_key($task, array_flip([
-                'name', 'last_run_id', 'last_run_status', 'last_success_at', 'enabled', 'offline_slots',
+                'name', 'last_run_id', 'last_run_available', 'last_run_status', 'last_success_at', 'enabled', 'offline_slots',
                 'last_attempt_status', 'last_attempt_reported', 'copy_issues',
                 'last_run_at', 'status', 'queued', 'next_at', 'waiting_for_slot',
             ]));

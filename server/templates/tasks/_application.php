@@ -26,7 +26,7 @@ $runDetails = static function (?string $id) use ($copyRuns): string {
         <h3><?= e(t('application.attempt')) ?></h3>
         <?= badge($attempt['status'] === 'aborted' ? 'warning' : $attempt['status'], t('status.' . $attempt['status'])) ?>
         <?= e(fmt_time($attempt['started_at'])) ?>
-        <?php if ($attempt['status'] !== 'running' && !isset($copyRuns[$attempt['run_id']])): ?>
+        <?php if ($attempt['status'] !== 'running' && !$task['last_attempt_reported'] && !isset($copyRuns[$attempt['run_id']])): ?>
             <span class="note"><?= e(t('application.no_report')) ?></span>
         <?php endif ?>
         <?= $runDetails($attempt['run_id']) ?>
