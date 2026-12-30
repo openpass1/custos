@@ -71,7 +71,7 @@ final class Maintenance
                 $list = implode(',', array_fill(0, count($ids), '?'));
                 InventoryFailures::fromRuns($this->db, $ids);
                 return $this->db->exec("DELETE FROM runs WHERE id IN ($list)", $ids);
-            });
+            }, retryDeadlock: true);
             $total += $count;
         } while ($count === self::BATCH);
         return $total;

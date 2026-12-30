@@ -324,7 +324,7 @@ final class Reports
                     InventoryFailures::fromInventory($this->db, $agentId, $taskId, $d['destination_id']);
                 }
             }
-        });
+        }, retryDeadlock: true);
         if ($snapshots !== null) {
             (new Snapshots($this->db))->store($agentId, $snapshots, Time::unix($now));
         }
