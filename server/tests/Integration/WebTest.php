@@ -297,6 +297,52 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Готово: error', gzdecode($gz));
     }
 
+    #[Depends('testAgentRegistersAndIsApproved')]
+    public function testTiedRunHistoryHasTheSameOrderOnEveryPageAndInCsv(): void
+    {
+        $db = $this->db();
+        $run = $db->one("SELECT agent_id, task_id FROM runs WHERE status = 'error' LIMIT 1");
+        $this->assertNotNull($run);
+        $agent = $run['agent_id'];
+        $task = $run['task_id'];
+        $at = $db->value('SELECT MAX(started_at) + INTERVAL 1 SECOND FROM runs');
+        // Make neither ascending nor descending UUID order match the expected severity order.
+        $ids = [
+            'success' => '10000000-0000-4000-8000-000000000001',
+            'aborted' => 'f0000000-0000-4000-8000-000000000002',
+            'warning' => '30000000-0000-4000-8000-000000000003',
+            'error'   => '80000000-0000-4000-8000-000000000004',
+        ];
+        $expected = [$ids['error'], $ids['warning'], $ids['aborted'], $ids['success']];
+        $expectedLinks = array_map(fn($id) => "/runs/$id", $expected);
+        $filter = "?agent=$agent&task=$task";
+        try {
+            foreach ($ids as $status => $id) {
+                $db->exec('INSERT INTO runs (id, agent_id, task_id, started_at, finished_at, received_at, status)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)', [$id, $agent, $task, $at, $at, $at, $status]);
+            }
+            foreach (["/agents/$agent" => 'runs', "/agents/$agent/tasks/$task" => 'runs', "/runs$filter" => 'list'] as $path => $part) {
+                foreach ([[], ['X-Custos-Live: 1']] as $headers) {
+                    [$status, $page] = $this->http('GET', $path, null, $headers);
+                    $this->assertSame(200, $status, $path);
+                    // Task summaries and problem cards can link to the same runs outside the history table.
+                    $document = new \DOMDocument();
+                    @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
+                    $links = (new \DOMXPath($document))->query("//*[@data-part='$part']//tbody/tr/td[1]/a/@href");
+                    $hrefs = array_map(fn($link) => $link->value, iterator_to_array($links));
+                    $this->assertSame($expectedLinks, array_slice($hrefs, 0, count($expected)), $path);
+                }
+            }
+            [$status, $csv] = $this->http('GET', "/runs/export$filter");
+            $this->assertSame(200, $status);
+            // Column 18 is the run ID. Skip the header and the fake agent's earlier runs.
+            $rows = array_slice(explode("\r\n", $csv), 1, count($expected));
+            $this->assertSame($expected, array_map(fn($row) => str_getcsv($row, ';', '"', '')[17], $rows));
+        } finally {
+            $db->exec('DELETE FROM runs WHERE id IN (?, ?, ?, ?)', array_values($ids));
+        }
+    }
+
     #[Depends('testLogin')]
     public function testUsersSettingsAndAudit(): void
     {
