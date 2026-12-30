@@ -4,7 +4,7 @@ CUSTOS Control Panel — third-party components
 CUSTOS Control Panel is free software under the GNU General Public License version 3 (LICENSE in the root of the
 repository). Each component below keeps its own license.
 
-PHPMailer 7.5.2
+PHPMailer 7.5.3
   License:   GNU Lesser General Public License 2.1 (LGPL-2.1-only)
   Copyright: Marcus Bointon, Jim Jagielski, Andy Prevost, Brent R. Matzelle and contributors
   Text:      vendor/phpmailer/phpmailer/LICENSE

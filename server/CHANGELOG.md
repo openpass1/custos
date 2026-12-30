@@ -31,7 +31,7 @@ How to write it:
 - Check what each destination received and why folder management may require HTTPS or local permission.
 - Rotate all wall incidents, see stale reports and hide sensitive names on a shared display.
 - Owners can check installed PHP, PHPMailer and Chart.js versions and see the last successful release check in Updates.
-- Email notifications use PHPMailer 7.5.2 with security fixes.
+- Email notifications use PHPMailer 7.5.3.
 - Task charts use Chart.js 4.6.4.
 - The Windows installer includes the PHP 8.5.14 security update.
 - Set machine history to 7, 14 or 30 days per account and browser, or let it fit the available space automatically.
