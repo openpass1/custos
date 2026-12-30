@@ -567,7 +567,7 @@ The script asks for the site address (it suggests `http://server-IP`) and the lo
 
 - Running it again is safe: settings, keys, the database and users stay.
 - Updating: with "Update the control panel to …" under Updates, or `sudo bash install.sh --update`. The script downloads the newest release, checks its SHA-256 and installs it with `bin/update.php`, like the button of the site: if anything fails, the old version comes back by itself. Without access to GitHub: `sudo bash install.sh --update --package=custos-server-1.5.2.zip`.
-- HTTPS: if the site has a public name that points to this server, add `--https`. The Let's Encrypt certificate renews by itself.
+- For a site with a matching DNS name, use `--https`. The installer requests a certificate before giving out a connection string. If this fails, restrict access to the site, check DNS and nginx, and retry. Existing HTTP listeners can still be active. Check certificate trust and renewal (`certbot renew --dry-run`) before connecting agents.
 - If the server cannot reach GitHub, download the package (step 1), put it next to the script and run `sudo bash install.sh --package=custos-server-1.5.2.zip` (with the name of your file).
 - All options: `bash install.sh --help`.
 
