@@ -13,6 +13,8 @@ if (PHP_SAPI === 'cli-server') {
 }
 
 ini_set('display_errors', '0');
+// Also applies during maintenance or a failed boot, before the application's response headers exist.
+header('Referrer-Policy: no-referrer');
 $root = dirname(__DIR__);
 
 // A site update (bin/update.php, or cron after «Update» on the site) works in var/update. Checked before any class
@@ -75,7 +77,7 @@ require $root . '/vendor/autoload.php';
 try {
     $app = Custos\App::boot($root);
 } catch (Throwable $e) {
-    error_log('CUSTOS: ' . $e->getMessage());
+    error_log('CUSTOS: ' . Custos\Infra\Log::diagnostic($e));
     http_response_code(500);
     header('Content-Type: text/plain; charset=utf-8');
     echo "CUSTOS Control Panel is not configured. See server/INSTALL.md.\n";

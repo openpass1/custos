@@ -102,8 +102,9 @@ final class WallDisplay
                 $write = in_array($write, Reports::FINAL_STATUSES, true) ? $write : 'unknown';
                 $state = $check === null ? 'unknown' : ApplicationTasks::copyState($check);
                 $checked = $state === 'verified' ? $check['verified_at'] : ($check['checked_at'] ?? null);
-                if ($check === null && isset($report['location_key'], $configured[$id])
-                    && $report['location_key'] === StorageLocation::inventoryKey($dest)) {
+                $sameSet = $check === null && isset($report['location_key'], $configured[$id])
+                    && $report['location_key'] === StorageLocation::inventoryKey($dest);
+                if ($sameSet) {
                     // As in Storage::setsWithResultsSql, a byte check cannot outweigh a failed write.
                     $checked = $report['verified_at'];
                     $state = match (true) {
@@ -118,7 +119,7 @@ final class WallDisplay
                 if ($write === 'success') {
                     // NothingToDo is a successful attempt without a write. Older reports can omit the byte count.
                     $write = match (true) {
-                        (bool) $report['failed_dump'] => 'incomplete',
+                        (bool) $report['failed_dump'], $sameSet && $report['incomplete'] => 'incomplete',
                         !$database && $report['named_set'], $report['bytes'] > 0 => 'success',
                         $report['bytes'] === null => 'unknown',
                         default => 'no_set',

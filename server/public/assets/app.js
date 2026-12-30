@@ -638,10 +638,9 @@ document.addEventListener('change', (event) => {
     const wall = block.hasAttribute('data-live-public');
     let url = json ? json.getAttribute('data-live') : null;
     if (wall && url) {
-        // Keep the bearer out of the server-rendered HTML. Only forward it to our own read-only endpoint.
+        // Keep the bearer out of both the HTML and the recurring request URL.
         const live = new URL(url, window.location.href);
         if (live.origin !== window.location.origin) return;
-        live.searchParams.set('token', new URLSearchParams(window.location.search).get('token') || '');
         url = live.href;
     }
     const seconds = parseInt(json ? block.getAttribute('data-live-every') : block.getAttribute('data-live-page'), 10);
@@ -877,13 +876,18 @@ document.addEventListener('change', (event) => {
     // The fresh parts, the bell and the menu counters: from the JSON of the live URL, or from the page itself.
     const fetchFresh = async signal => {
         const headers = url ? { 'Accept': 'application/json' } : { 'X-Custos-Live': '1' };
+        if (wall && url) {
+            headers['X-Custos-Token'] = new URLSearchParams(window.location.search).get('token') || '';
+        }
         const revision = block.querySelector('[data-fleet-revision]');
         if (revision) {
             headers['X-Custos-Fleet'] = revision.dataset.fleetRevision;
         }
         const response = await fetch(url || window.location.href, {
             headers, signal,
-            credentials: 'same-origin',
+            // A custom credential header must not follow a redirect to another origin.
+            redirect: wall ? 'error' : 'follow',
+            credentials: wall ? 'omit' : 'same-origin',
             cache: 'no-store',
         });
         // 401: the session has ended; 403 on the wall screen: its token was replaced; 503 with X-Custos-Maintenance:

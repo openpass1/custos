@@ -28,6 +28,7 @@ use Custos\App;
 use Custos\Cli;
 use Custos\Http\Request;
 use Custos\Infra\Lang;
+use Custos\Infra\Log;
 use Custos\Infra\Migrator;
 use Custos\Infra\UpdateError;
 use Custos\Infra\Updater;
@@ -236,7 +237,7 @@ function selfTest(App $app, ?string $expect): int
             $problems[] = "the login page answers {$response->status}";
         }
     } catch (Throwable $e) {
-        $problems[] = $e->getMessage();
+        $problems[] = Log::diagnostic($e);
     }
     if ($problems !== []) {
         fwrite(STDERR, "[error] Self-test of version " . App::VERSION . " failed:\n  " . implode("\n  ", $problems) . "\n");

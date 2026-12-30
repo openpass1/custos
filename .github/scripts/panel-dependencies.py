@@ -17,6 +17,11 @@ WINDOWS = ROOT / "packaging/windows-monitor"
 VENDOR = SERVER / "public/assets/vendor"
 # SHA-256 of package/dist/chart.umd.js in the official chart.js 4.6.4 npm tarball.
 CHART_SHA256 = "00b420295b61f4b3828c7fa0cce0498028597240923b3576d34242ae5a752fb4"
+# LICENSE.md in chart.js 4.6.4 and LICENSE in its bundled @kurkle/color 0.6.6, from the npm tarballs.
+LICENSE_SHA256 = {
+    "chart.js-LICENSE.md": "41a84aa2caba645f966a18d9c2056b73e6d3a81d80bc0046bc0011a2634d4cce",
+    "kurkle-color-LICENSE.txt": "89ba0032731489153d552db918b727feb05128cf9eca20092875a9ad14147671",
+}
 VERSION = r"[0-9]+\.[0-9]+\.[0-9]+"
 MAILER = "phpmailer/phpmailer"
 
@@ -57,12 +62,18 @@ def pins():
     require(list(VENDOR.rglob("*.js")) == [chart_file],
             "Bundled JavaScript changed. Review public/assets/vendor and extend these checks.")
     chart = match(chart_file, rf"^ \* Chart\.js v({VERSION})$")
+    color = match(chart_file, rf"^ \* @kurkle/color v({VERSION})$")
     require(hashlib.sha256(chart_file.read_bytes()).hexdigest() == CHART_SHA256,
             "Chart.js bytes changed. Verify dist/chart.umd.js from npm before updating CHART_SHA256.")
+    for name, digest in LICENSE_SHA256.items():
+        require(hashlib.sha256((VENDOR / name).read_bytes()).hexdigest() == digest,
+                f"Verify {name} against the npm tarball before updating LICENSE_SHA256.")
     require(match(VENDOR / "README.md", rf"^\| chart\.umd\.min\.js \|[^|]*\| ({VERSION}) ") == chart,
             "Update vendor/README.md.")
+    require(match(VENDOR / "README.md", rf"^\|[^|]*\| \[@kurkle/color\][^|]*\| ({VERSION}) ") == color,
+            "Update @kurkle/color in vendor/README.md.")
     notices = SERVER / "THIRD-PARTY-NOTICES.txt"
-    for name, version in (("PHPMailer", mail), ("Chart.js", chart)):
+    for name, version in (("PHPMailer", mail), ("Chart.js", chart), ("@kurkle/color", color)):
         require(match(notices, rf"^{re.escape(name)} ({VERSION})$") == version,
                 f"Update {name} in {notices.name}.")
 

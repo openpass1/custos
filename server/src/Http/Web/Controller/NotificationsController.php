@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Custos\Http\Web\Controller;
 
+use Custos\Domain\Notifier;
 use Custos\Domain\Settings;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
@@ -11,11 +12,10 @@ use Custos\Infra\Mailer;
 
 /**
  * Telegram and e-mail settings (section 9) with "send a test message" buttons, and the latest messages sent.
- * The bot token and the SMTP password are never shown again: an empty field keeps the stored value.
+ * The bot token, proxy credentials and SMTP password are never shown again. An empty field keeps the stored value.
  */
 final class NotificationsController extends Controller
 {
-    private const SECRETS = ['telegram_token', 'smtp_password'];
     private const FIELDS = ['telegram_token', 'telegram_chat_ids', 'telegram_proxy', 'smtp_host', 'smtp_port', 'smtp_encryption',
                             'smtp_user', 'smtp_password', 'mail_from', 'mail_to'];
 
@@ -31,7 +31,7 @@ final class NotificationsController extends Controller
         foreach (self::FIELDS as $name) {
             $values[$name] = trim($this->post($name));
         }
-        foreach (self::SECRETS as $name) {
+        foreach (Notifier::SECRETS as $name) {
             if ($this->post('clear_' . $name) === '1') {
                 $values[$name] = '';
             } elseif ($values[$name] === '') {
@@ -77,8 +77,7 @@ final class NotificationsController extends Controller
         $changed = [];
         foreach ($values as $name => $value) {
             if ($settings->get($name) !== $value) {
-                // Secrets never go into the audit log.
-                $changed[$name] = in_array($name, self::SECRETS, true) ? ($value === '' ? '' : '***') : $value;
+                $changed[$name] = $value;
                 $settings->set($name, $value);
             }
         }
@@ -115,14 +114,16 @@ final class NotificationsController extends Controller
     private function form(array $values, array $errors, int $status = 200): Response
     {
         $settings = $this->app->settings();
+        $secretSet = [];
+        foreach (Notifier::SECRETS as $name) {
+            unset($values[$name]);
+            $secretSet[$name] = $settings->get($name) !== '';
+        }
         return $this->render('settings/notifications', [
             'section' => 'settings',
             'values' => $values,
             'errors' => $errors,
-            'secretSet' => [
-                'telegram_token' => $settings->get('telegram_token') !== '',
-                'smtp_password' => $settings->get('smtp_password') !== '',
-            ],
+            'secretSet' => $secretSet,
             'channels' => $this->app->notifier()->channels(),
             'latest' => $this->app->notifier()->latest(20),
             'siteUrl' => $this->app->config->url(),

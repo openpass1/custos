@@ -10,6 +10,7 @@ if (PHP_SAPI !== 'cli') {
 require dirname(__DIR__) . '/vendor/autoload.php';
 
 use Custos\Cli;
+use Custos\Infra\Log;
 use Custos\Infra\Migrator;
 
 $app = Cli::boot();
@@ -17,7 +18,7 @@ try {
     $applied = (new Migrator($app->db(), $app->root() . '/migrations'))
         ->migrate(fn(string $file) => Cli::ok("Applied migration $file"));
 } catch (Throwable $e) {
-    Cli::fail($e->getMessage());
+    Cli::fail('Migration failed: ' . Log::diagnostic($e));
 }
 Cli::ok($applied === 0 ? 'Database schema is up to date' : "Applied $applied migration(s)");
 foreach ($app->integrations()->ensureTokens() as $name) {

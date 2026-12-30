@@ -651,6 +651,7 @@ return [
     'theme.to_light' => 'Light theme',
 
     'login.title' => 'Log in',
+    'login.http_warning' => 'When you sign in over HTTP, your password and session ID travel without TLS encryption and can be intercepted. Use HTTP only on a trusted local network. Enable HTTPS whenever possible.',
     'login.login' => 'Login',
     'login.password' => 'Password',
     'login.submit' => 'Log in',

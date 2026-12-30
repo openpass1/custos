@@ -48,8 +48,9 @@ try {
     }
     exit($result['errors'] === [] ? 0 : 1);
 } catch (Throwable $e) {
-    Log::error("cron: $e");
-    fwrite(STDERR, $e->getMessage() . "\n");
+    $diagnostic = 'cron: ' . Log::diagnostic($e);
+    Log::error($diagnostic);
+    fwrite(STDERR, $diagnostic . "\n");
     exit(1);
 } finally {
     flock($lock, LOCK_UN);

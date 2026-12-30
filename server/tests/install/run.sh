@@ -34,13 +34,13 @@ docker run -d --init --name "$name" \
 step "Install without questions"
 docker exec -e CUSTOS_ADMIN_PASSWORD="$password" "$name" \
     bash /opt/install.sh --yes --package=/opt/custos-server.zip --url=http://localhost --admin=admin \
-        --language=en --timezone=Europe/Berlin | tee /tmp/"$name"-install.txt
-connection=$(sed -nE 's/^[[:space:]]*Connection string:[[:space:]]+(http[^ ]+).*/\1/p' /tmp/"$name"-install.txt | tail -n 1)
+        --language=en --timezone=Europe/Berlin | tee "$work"/install.txt | sed '/Connection string:/d'
+connection=$(sed -nE 's/^[[:space:]]*Connection string:[[:space:]]+(http[^ ]+).*/\1/p' "$work"/install.txt | tail -n 1)
 [ -n "$connection" ] || fail "The script printed no connection string."
-grep -qE "^  Connection string:  $connection\$" /tmp/"$name"-install.txt \
+grep -qE "^  Connection string:  $connection\$" "$work"/install.txt \
     || fail "The summary at the end does not show the connection string."
-grep -q 'Add a cron job' /tmp/"$name"-install.txt && fail "The output asks to add the cron job that the script has added."
-echo "Connection string: $connection"
+grep -q 'Add a cron job' "$work"/install.txt && fail "The output asks to add the cron job that the script has added."
+echo "The installer printed the connection string."
 php=$(in_box 'sed -n "s/^PHP=//p" /etc/custos/install.conf')
 [ -n "$php" ] || fail "/etc/custos/install.conf has no PHP version."
 in_box "grep -qFx 'php_admin_value[upload_max_filesize] = 256M' /etc/php/$php/fpm/pool.d/custos.conf"
@@ -53,6 +53,12 @@ code=$(in_box 'curl -s -o /dev/null -w "%{http_code}" http://localhost/login')
 # Outputs go into variables before grep -q: with pipefail, grep -q that stops reading early can fail the writer.
 login=$(in_box 'curl -s http://localhost/login')
 [[ "$login" == *CUSTOS* ]] || fail "The login page does not mention CUSTOS."
+[[ "$login" == *'id="login-http-warning"'* ]] || fail "No warning before sign-in over HTTP."
+# Include credentials in every place an ordinary nginx access log might record them.
+in_box 'curl -sS -o /dev/null -e http://localhost/wall?token=sample-secret-ref -A sample-secret-agent "http://localhost/install/linux/sample-secret-path?token=sample-secret-query"'
+in_box 'grep -q -E "\"GET\" [0-9]{3} [0-9]+$" /var/log/nginx/custos-access.log' || fail "No sanitized access log."
+in_box 'if grep -Fq sample-secret- /var/log/nginx/*access*.log; then exit 1; fi' || fail "A URL or header leaked to an access log."
+
 # Styles, fonts and icons are kept by the browser (location /assets/ of the nginx site).
 assets=$(in_box 'curl -s -o /dev/null -D - http://localhost/assets/app.css')
 [[ "${assets,,}" == *'cache-control: max-age=2592000'* ]] || fail "/assets/app.css comes without Cache-Control: max-age=2592000: $assets"
@@ -65,24 +71,24 @@ in_box 'grep -q "cron.php" /etc/cron.d/custos' || fail "No cron job."
 
 step "A fake agent registers"
 in_box "cd /var/www/custos/server && runuser -u custos -- php$php tools/fake-agent.php --connect='$connection' --once" \
-    | tee /tmp/"$name"-agent.txt
-grep -q 'every answer was signed and accepted' /tmp/"$name"-agent.txt || fail "The fake agent was not accepted."
+    | tee "$work"/agent.txt
+grep -q 'every answer was signed and accepted' "$work"/agent.txt || fail "The fake agent was not accepted."
 
 step "Run the script again: nothing is lost"
-docker exec "$name" bash /opt/install.sh --yes --package=/opt/custos-server.zip | tee /tmp/"$name"-again.txt
-grep -q 'Users already exist' /tmp/"$name"-again.txt || fail "The second run did not keep the users."
-grep -q 'Server key pair already exists' /tmp/"$name"-again.txt || fail "The second run did not keep the key."
-grep -qF "$connection" /tmp/"$name"-again.txt || fail "The connection string changed after the second run."
+docker exec "$name" bash /opt/install.sh --yes --package=/opt/custos-server.zip | tee "$work"/again.txt | sed '/Connection string:/d'
+grep -q 'Users already exist' "$work"/again.txt || fail "The second run did not keep the users."
+grep -q 'Server key pair already exists' "$work"/again.txt || fail "The second run did not keep the key."
+grep -qF "$connection" "$work"/again.txt || fail "The connection string changed after the second run."
 
 step "Update to the same version: nothing to do; with --force: installed again by bin/update.php"
-docker exec "$name" bash /opt/install.sh --update --package=/opt/custos-server.zip | tee /tmp/"$name"-update.txt
-grep -q 'is already installed' /tmp/"$name"-update.txt || fail "--update did not see that the version is installed."
+docker exec "$name" bash /opt/install.sh --update --package=/opt/custos-server.zip | tee "$work"/update.txt
+grep -q 'is already installed' "$work"/update.txt || fail "--update did not see that the version is installed."
 # The copy inside the site: the update replaces the install.sh that is running.
 docker exec "$name" bash /var/www/custos/server/install.sh --update --force --package=/opt/custos-server.zip \
-    | tee /tmp/"$name"-force.txt
-grep -q 'Updating with bin/update.php' /tmp/"$name"-force.txt || fail "--update --force did not use bin/update.php."
-grep -q 'The site is updated' /tmp/"$name"-force.txt || fail "bin/update.php did not install the package again."
-grep -q '^==> Done: CUSTOS Control Panel' /tmp/"$name"-force.txt || fail "--update --force did not finish."
+    | tee "$work"/force.txt
+grep -q 'Updating with bin/update.php' "$work"/force.txt || fail "--update --force did not use bin/update.php."
+grep -q 'The site is updated' "$work"/force.txt || fail "bin/update.php did not install the package again."
+grep -q '^==> Done: CUSTOS Control Panel' "$work"/force.txt || fail "--update --force did not finish."
 health=$(in_box 'curl -s http://localhost/api/health')
 [[ "$health" == *'"status":"ok"'* ]] || fail "/api/health is not ok after the update: $health"
 
@@ -95,14 +101,14 @@ newer="$old.1"
     && sed -i "s/const VERSION = '[^']*'/const VERSION = '$newer'/" server/src/App.php \
     && zip -q -r -X "custos-server-$newer.zip" server)
 docker cp "$work/custos-server-$newer.zip" "$name:/opt/custos-server-$newer.zip"
-docker exec "$name" bash /opt/install.sh --update --package="/opt/custos-server-$newer.zip" | tee /tmp/"$name"-newer.txt
-grep -qF "The site is updated: $old -> $newer" /tmp/"$name"-newer.txt || fail "The site was not updated to $newer."
-grep -qF "==> Done: CUSTOS Control Panel $old -> $newer" /tmp/"$name"-newer.txt || fail "--update to $newer did not finish."
+docker exec "$name" bash /opt/install.sh --update --package="/opt/custos-server-$newer.zip" | tee "$work"/newer.txt
+grep -qF "The site is updated: $old -> $newer" "$work"/newer.txt || fail "The site was not updated to $newer."
+grep -qF "==> Done: CUSTOS Control Panel $old -> $newer" "$work"/newer.txt || fail "--update to $newer did not finish."
 [ "$(in_box "sed -nE \"s/.*const VERSION = '([^']+)'.*/\\1/p\" /var/www/custos/server/src/App.php")" = "$newer" ] \
     || fail "The files of the site are not $newer."
 health=$(in_box 'curl -s http://localhost/api/health')
 [[ "$health" == *'"status":"ok"'* ]] || fail "/api/health is not ok after the update to $newer: $health"
-docker exec "$name" bash /opt/install.sh --update --package=/opt/custos-server.zip | tee /tmp/"$name"-older.txt
-grep -q 'is older than the installed version' /tmp/"$name"-older.txt || fail "An older package was not refused."
+docker exec "$name" bash /opt/install.sh --update --package=/opt/custos-server.zip | tee "$work"/older.txt
+grep -q 'is older than the installed version' "$work"/older.txt || fail "An older package was not refused."
 
 printf '\n[PASS] %s\n' "$base"

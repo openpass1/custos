@@ -22,6 +22,7 @@ require dirname(__DIR__) . '/vendor/autoload.php';
 use Custos\Cli;
 use Custos\Domain\RegistrationKey;
 use Custos\Domain\Users;
+use Custos\Infra\Log;
 use Custos\Infra\Migrator;
 
 $options = Cli::options($argv);
@@ -45,7 +46,7 @@ $app = Cli::boot();
 try {
     $db = $app->db();
 } catch (PDOException $e) {
-    Cli::fail('Cannot connect to the database: ' . $e->getMessage() . '. Check the "db" section of config/config.php.');
+    Cli::fail('Cannot connect to the database: ' . Log::diagnostic($e) . '. Check the "db" section of config/config.php.');
 }
 $version = (string) $db->value('SELECT VERSION()');
 $isMaria = stripos($version, 'mariadb') !== false;
@@ -81,6 +82,10 @@ try {
 Cli::ok($created ? 'Created the server key pair in ' . $app->config->keysDir() : 'Server key pair already exists');
 
 // 6. The first administrator.
+if (!str_starts_with(strtolower($app->config->url()), 'https://')) {
+    $app->useLanguage($language);
+    Cli::warn($app->lang()->get('login.http_warning'));
+}
 $users = $app->users();
 if ($users->count() === 0) {
     $login = is_string($options['admin-login'] ?? null) ? $options['admin-login'] : Cli::prompt('Login of the first administrator: ');

@@ -1,6 +1,6 @@
 name: Control Panel dependencies
 
-# Run manually on the selected release ref before packaging. No publishing or repository writes.
+# Also called by Release before either control panel package is built. No publishing or repository writes.
 on:
   schedule:
     - cron: '37 5 * * *'

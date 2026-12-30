@@ -43,7 +43,9 @@ final class HttpGet
         ]);
         $ok = curl_exec($curl);
         $status = (int) curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-        $error = $ok === false ? curl_error($curl) : '';
-        return [$ok === false ? 0 : $status, $body, $error, curl_errno($curl)];
+        // The per-request error may embed a proxy URL. Keep the error number and its generic explanation.
+        $code = curl_errno($curl);
+        $error = $ok === false ? (curl_strerror($code) ?? 'cURL error') : '';
+        return [$ok === false ? 0 : $status, $body, $error, $code];
     }
 }

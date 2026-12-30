@@ -15,6 +15,8 @@ How to write it:
 ## 2.0.2
 
 ### Improved
+- See a warning before signing in over unencrypted HTTP.
+- Wall refreshes no longer send the display token in the URL. New nginx installations keep links out of access logs.
 - See known omissions separately from successful integrity checks when reviewing backups and recovering files.
 - Identify interrupted backups and missing application copies in the dashboard, wall display and monitoring integrations.
 - Review conflicting template edits before deployment and retain the task link when replacing a registered machine.
@@ -30,6 +32,11 @@ How to write it:
 - The Windows installer includes the PHP 8.5.14 security update.
 - Set machine history to 7, 14 or 30 days per account and browser, or let it fit the available space automatically.
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
+
+### Fixed
+- Restore database snapshots containing problem history, including snapshots created by earlier Panel versions.
+- The wall reports an incomplete write when the matching backup set has known omissions.
+- Keep proxy passwords, tokens and sensitive error details out of notification history and diagnostic messages.
 
 ## 2.0.0
 

@@ -1,6 +1,13 @@
 name: Windows Control Panel installer
 on:
   workflow_dispatch:
+    inputs:
+      previous_artifact_id:
+        description: 'Optional upgrade test. ID of the previous standalone Setup artifact from this workflow'
+        type: string
+      previous_sha256:
+        description: 'SHA-256 of that EXE, verified against the earlier build'
+        type: string
   workflow_call:
     inputs:
       artifact_name:
@@ -13,12 +20,15 @@ on:
       - '.github/workflows/windows-monitor.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   installer:
     runs-on: windows-2022
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: shivammathur/setup-php@v2
         with:
           php-version: '8.5'
@@ -30,8 +40,45 @@ jobs:
         run: composer install --no-dev --optimize-autoloader --no-interaction
       - name: Build offline installer
         run: ./packaging/windows-monitor/build.ps1 -Output dist
-      - name: Install, connect an agent, upgrade and uninstall
-        run: ./packaging/windows-monitor/smoke.ps1 -Installer (Get-ChildItem dist/*.exe).FullName
+      - name: Verify the previous Windows Setup from this repository
+        if: github.event_name == 'workflow_dispatch' && (inputs.previous_artifact_id != '' || inputs.previous_sha256 != '')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS_ID: ${{ inputs.previous_artifact_id }}
+          PREVIOUS_SHA256: ${{ inputs.previous_sha256 }}
+        run: |
+          if ($env:PREVIOUS_ID -cnotmatch '^[1-9][0-9]{0,18}\z' -or $env:PREVIOUS_SHA256 -notmatch '^[a-f0-9]{64}\z') {
+            throw 'Both an artifact ID and a SHA-256 digest are required for an upgrade test'
+          }
+          $api = "repos/$env:GITHUB_REPOSITORY/actions"
+          $item = gh api "$api/artifacts/$env:PREVIOUS_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $item.expired -or $item.digest -ne "sha256:$env:PREVIOUS_SHA256" -or
+              $item.name -cnotmatch '^CUSTOS-Monitor-Setup-[0-9]+\.[0-9]+\.[0-9]+-x64\.exe\z' -or
+              $item.workflow_run.head_repository_id -ne $env:GITHUB_REPOSITORY_ID) {
+            throw 'Expected a standalone Setup artifact with a matching digest from this repository'
+          }
+          $run = gh api "$api/runs/$($item.workflow_run.id)" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch' -or
+              $run.path -ne '.github/workflows/windows-monitor.yml' -or $run.head_sha -ne $item.workflow_run.head_sha) {
+            throw 'Previous Setup must come from a successful manual Windows installer build'
+          }
+          $exe = Join-Path $env:RUNNER_TEMP $item.name
+          # PowerShell 7.4+ preserves native stdout bytes on redirection. This artifact was uploaded without a ZIP.
+          gh api "$api/artifacts/$env:PREVIOUS_ID/zip" > $exe 2>$null
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $env:PREVIOUS_SHA256) {
+            throw 'Unexpected previous installer bytes'
+          }
+          "Previous Setup $($item.name) from $($run.head_sha) verified."
+          "PREVIOUS_SETUP=$exe" >> $env:GITHUB_ENV
+      - name: Install, connect an agent, upgrade, recover and uninstall
+        shell: pwsh
+        run: |
+          $exe = (Get-ChildItem dist/*.exe).FullName
+          $hash = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
+          ./packaging/windows-monitor/smoke.ps1 -Installer $exe -PreviousInstaller $env:PREVIOUS_SETUP
+          if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $hash) { throw 'Setup changed during testing' }
+          "SHA-256 $hash  $(Split-Path $exe -Leaf)" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
         if: inputs.artifact_name == ''
         with:

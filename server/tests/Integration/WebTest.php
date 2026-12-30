@@ -144,8 +144,13 @@ final class WebTest extends TestCase
             [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes, $dir);
         file_put_contents(self::$config, '<?php return ' . var_export(TestEnv::config()
             + ['telegram_api_url' => "http://127.0.0.1:$port", 'github_api_url' => "http://127.0.0.1:$port"], true) . ';');
+        // With stdin closed the installer must warn before asking for the first login, then stop.
+        [$code, $output] = self::php(['bin/install.php', '--language=en'], ['CUSTOS_ADMIN_PASSWORD' => '']);
+        $this->assertNotSame(0, $code);
+        $this->assertMatchesRegularExpression('~HTTP.*password and session ID.*TLS.*Login of the first administrator~s', $output);
         [$code, $output] = self::php(['bin/install.php', '--admin-login=admin'], ['CUSTOS_ADMIN_PASSWORD' => self::PASSWORD]);
         $this->assertSame(0, $code, $output);
+        $this->assertMatchesRegularExpression('~HTTP.*пароль и идентификатор сеанса.*TLS~', $output);
         // The site address from the config, "#" and the registration code (A.3).
         $this->assertMatchesRegularExpression('~Connection string:\s+http://custos\.test#([A-Z2-7]{5}-){4}[A-Z2-7]{5}#[0-9A-F-]{19}\n~', $output);
 
@@ -169,10 +174,40 @@ final class WebTest extends TestCase
     }
 
     #[Depends('testInstallAndStart')]
+    public function testLoginTransportWarning(): void
+    {
+        $configFile = TestEnv::dir() . '/config-login.php';
+        $originalBase = self::$base;
+        // Every request carries X-Forwarded-Proto. Only the configured proxy may report HTTPS.
+        foreach ([
+            ['http://192.0.2.10', ['127.0.0.1'], true],
+            ['https://custos.test', [], true],
+            ['https://custos.test', ['127.0.0.1'], false],
+        ] as [$url, $proxies, $warn]) {
+            $config = ['url' => $url, 'trusted_proxies' => $proxies] + (require self::$config);
+            file_put_contents($configFile, '<?php return ' . var_export($config, true) . ';');
+            [$server, self::$base] = self::startWebServer($configFile);
+            try {
+                [$status, $body] = $this->http('GET', '/login', send: ['X-Forwarded-Proto: https']);
+                $this->assertSame(200, $status);
+                $this->assertSame($warn, str_contains($body, 'id="login-http-warning"'));
+            } finally {
+                self::$base = $originalBase;
+                proc_terminate($server);
+                proc_close($server);
+            }
+        }
+    }
+
+    #[Depends('testInstallAndStart')]
     public function testLogin(): void
     {
+        [$status, $body] = $this->http('GET', '/login');
+        $this->assertSame(200, $status);
+        $this->assertMatchesRegularExpression('~HTTP.*пароль и идентификатор сеанса.*TLS.*name="login".*name="password"~s', $body);
         [$status, $body] = $this->post('/login', ['login' => 'admin', 'password' => 'wrong']);
         $this->assertSame(200, $status);
+        $this->assertStringContainsString('id="login-http-warning"', $body);
         $this->assertStringContainsString('Неверный логин или пароль', $body);
         $this->assertStringContainsString('Панель управления CUSTOS ' . \Custos\App::VERSION, $body);
 

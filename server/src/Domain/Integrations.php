@@ -49,7 +49,8 @@ final class Integrations
     /** Compares a token in constant time; an empty stored token lets nobody in. */
     public function tokenMatches(string $name, string $given): bool
     {
-        $stored = $this->settings->get($name);
+        // A different request can revoke the link after our settings were cached.
+        $stored = $this->settings->fresh($name);
         return $stored !== '' && $given !== '' && hash_equals($stored, $given);
     }
 

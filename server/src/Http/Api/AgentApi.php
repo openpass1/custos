@@ -62,17 +62,21 @@ final class AgentApi
             $nonce = '';
         }
         $macKey = null;
+        $handler = 'unknown';
         try {
-            $response = $this->dispatch($request, $path, $macKey);
+            [$handler, $params] = $this->route($request->method, $path);
+            $response = $this->dispatch($request, $path, $handler, $params, $macKey);
         } catch (ApiError $e) {
             // Waiting for approval and a disabled agent are normal states, not worth a log line per request.
             if (!in_array($e->error, ['pending', 'disabled', 'clock_skew'], true)) {
-                Log::warning(sprintf('API %s %s from %s agent %s: %d %s %s', $request->method, $path, $request->ip,
-                    $request->header('x-custos-agent') ?? '-', $e->status, $e->error, $e->getMessage()));
+                // The signed path includes the query. Validation errors may also repeat request data.
+                $agent = (string) $request->header('x-custos-agent');
+                Log::warning(sprintf('API %s from %s agent %s: %d %s', $handler, $request->ip,
+                    preg_match('/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/iD', $agent) ? $agent : '-', $e->status, $e->error));
             }
             $response = $e->response();
         } catch (\Throwable $e) {
-            Log::error("API {$request->method} $path: $e");
+            Log::error("API $handler: " . Log::diagnostic($e));
             $response = (new ApiError(500, 'internal_error', 'Internal server error'))->response();
         }
         return $this->sign($response, $nonce, $macKey);
@@ -100,9 +104,8 @@ final class AgentApi
         return $response;
     }
 
-    private function dispatch(Request $request, string $path, ?string &$macKey): Response
+    private function dispatch(Request $request, string $path, string $handler, array $params, ?string &$macKey): Response
     {
-        [$handler, $params] = $this->route($request->method, $path);
         $settings = $this->app->settings();
         if ($handler === 'register' && $settings->get('registration_key') !== '') {
             // Registration errors carry the registration HMAC too, except bad_registration_key.

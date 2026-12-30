@@ -15,6 +15,10 @@ const CLIENT_EXE_SHA = '10fcdc912c84df33bce4e082924a36ee36c8c29bdbe5996b876f8751
 
 $site = $argv[1];
 require $site . '/vendor/autoload.php';
+if ($argv[2] === 'version') {
+    echo App::VERSION;
+    exit;
+}
 $app = App::boot($site);
 if ($argv[2] === 'connection') {
     echo RegistrationKey::connection($app->config->url(), RegistrationKey::code(
@@ -24,6 +28,19 @@ if ($argv[2] === 'connection') {
 }
 if ($argv[2] === 'agent') {
     echo (int) $app->db()->value('SELECT COUNT(*) FROM agents WHERE hostname = ? AND agent_version = ?', [getenv('COMPUTERNAME'), '1.6.0']);
+    exit;
+}
+if ($argv[2] === 'recovery-state') {
+    // Include the real Windows registration when present. Heartbeats and cron change other fields.
+    $agents = $app->db()->all('SELECT id, hostname, machine_guid, status, public_key, key_sha256, first_seen_at FROM agents ORDER BY id');
+    $tasks = $app->db()->all("SELECT t.agent_id, t.id, t.name, t.enabled, t.deleted, t.revision, t.data,
+        r.id AS run_id, r.started_at, r.finished_at, r.status, r.duration_s
+        FROM agents a JOIN tasks t ON t.agent_id = a.id JOIN runs r ON r.agent_id = a.id AND r.task_id = t.id
+        WHERE a.hostname = 'Analytics test agent' AND t.name = 'Night backup' AND r.status = 'success'");
+    if (count($tasks) !== 1) {
+        throw new RuntimeException('Missing or duplicated test machine, task or backup history');
+    }
+    echo hash('sha256', json_encode([$agents, $tasks], JSON_THROW_ON_ERROR));
     exit;
 }
 if ($argv[2] === 'pin-client-release') {
@@ -91,8 +108,21 @@ $versions = array_column($lock['packages'], 'version', 'name');
 if (ltrim($versions['phpmailer/phpmailer'], 'v') !== PHPMailer\PHPMailer\PHPMailer::VERSION) {
     throw new RuntimeException('Installed PHPMailer does not match composer.lock');
 }
-foreach (['public/assets/vendor/chart.umd.min.js', 'public/assets/vendor/chart.js-LICENSE.md',
-          'vendor/phpmailer/phpmailer/LICENSE', 'THIRD-PARTY-NOTICES.txt'] as $file) {
+if (!is_file($source . '../LICENSE') || hash_file('sha256', $source . '../LICENSE') !== hash_file('sha256', $site . '/LICENSE')) {
+    throw new RuntimeException('Installed GPL license differs from the repository');
+}
+$fonts = glob($source . 'public/assets/fonts/*.woff2');
+if (!$fonts) {
+    throw new RuntimeException('Bundled fonts are missing');
+}
+$files = ['src/App.php', 'public/assets/vendor/chart.umd.min.js', 'public/assets/vendor/chart.js-LICENSE.md',
+    'public/assets/vendor/kurkle-color-LICENSE.txt',
+    'vendor/composer/LICENSE', 'vendor/phpmailer/phpmailer/LICENSE', 'public/assets/icons.svg', 'public/assets/icons-LICENSE.txt',
+    'public/assets/fonts/Roboto-OFL.txt', 'public/assets/fonts/RobotoMono-OFL.txt', 'THIRD-PARTY-NOTICES.txt'];
+foreach ($fonts as $font) {
+    $files[] = 'public/assets/fonts/' . basename($font);
+}
+foreach ($files as $file) {
     if (!is_file($source . $file) || hash_file('sha256', $source . $file) !== hash_file('sha256', $site . '/' . $file)) {
         throw new RuntimeException('Installed component differs from the package: ' . $file);
     }

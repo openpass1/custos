@@ -150,7 +150,7 @@ final class DbSnapshot
                         $sql .= $chunk;
                     }
                     gzgetc($in);
-                    $this->pdo->exec($sql);
+                    $this->restoreStatement($sql);
                 }
             } finally {
                 gzclose($in);
@@ -160,13 +160,50 @@ final class DbSnapshot
         }
     }
 
+    /** MariaDB reports NULL for an ordinary column, MySQL an empty generation expression. */
+    private function writableColumns(string $table): string
+    {
+        $columns = $this->pdo->prepare(
+            "SELECT COLUMN_NAME FROM information_schema.COLUMNS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COALESCE(GENERATION_EXPRESSION, '') = ''
+             ORDER BY ORDINAL_POSITION"
+        );
+        $columns->execute([$table]);
+        return implode(', ', array_map(self::quoteName(...), $columns->fetchAll(PDO::FETCH_COLUMN)));
+    }
+
+    private function restoreStatement(string $sql): void
+    {
+        try {
+            $this->pdo->exec($sql);
+        } catch (\PDOException $e) {
+            // Older snapshots explicitly set generated columns (problems.open_flag). Only handle that
+            // exact error. Let the database parse the old values, including quoted strings and binary data.
+            if (!in_array($e->errorInfo[1] ?? null, [1906, 3105], true)
+                || !preg_match('/^INSERT INTO `([a-z0-9_]+)` \(/i', $sql, $m)) {
+                throw $e;
+            }
+            $table = self::quoteName($m[1]);
+            $columns = $this->writableColumns($m[1]);
+            $stage = self::quoteName('custos_restore_' . bin2hex(random_bytes(8)));
+            // CREATE ... SELECT copies generated columns as ordinary columns.
+            $this->pdo->exec("CREATE TEMPORARY TABLE $stage AS SELECT * FROM $table LIMIT 0");
+            try {
+                $this->pdo->exec("INSERT INTO $stage " . substr($sql, strlen("INSERT INTO $table ")));
+                $this->pdo->exec("INSERT INTO $table ($columns) SELECT $columns FROM $stage");
+            } finally {
+                $this->pdo->exec("DROP TEMPORARY TABLE $stage");
+            }
+        }
+    }
+
     /** @param resource $out */
     private function dumpRows($out, string $table): void
     {
-        $columns = null;
+        $columns = $this->writableColumns($table);
         $values = [];
         $bytes = 0;
-        $flush = function () use ($out, $table, &$columns, &$values, &$bytes): void {
+        $flush = function () use ($out, $table, $columns, &$values, &$bytes): void {
             if ($values !== []) {
                 self::write($out, 'INSERT INTO ' . self::quoteName($table) . ' (' . $columns . ') VALUES ' . implode(',', $values));
             }
@@ -175,10 +212,9 @@ final class DbSnapshot
         };
         // Unbuffered reading would block other queries on this connection; pages by offset keep memory flat.
         for ($offset = 0; ; $offset += self::ROWS_AT_ONCE) {
-            $rows = $this->pdo->query('SELECT * FROM ' . self::quoteName($table) . ' LIMIT ' . self::ROWS_AT_ONCE . ' OFFSET ' . $offset)
+            $rows = $this->pdo->query("SELECT $columns FROM " . self::quoteName($table) . ' LIMIT ' . self::ROWS_AT_ONCE . ' OFFSET ' . $offset)
                 ->fetchAll(PDO::FETCH_ASSOC);
             foreach ($rows as $row) {
-                $columns ??= implode(', ', array_map(self::quoteName(...), array_keys($row)));
                 $tuple = '(' . implode(', ', array_map($this->literal(...), $row)) . ')';
                 $values[] = $tuple;
                 $bytes += strlen($tuple);

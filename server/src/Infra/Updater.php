@@ -429,10 +429,10 @@ final class Updater
     /** Stops the run: puts back what it changed and says why. */
     private function fail(\Throwable $e): void
     {
-        Log::error('site update' . (isset($this->state['to']) ? ' to ' . $this->state['to'] : '') . ' failed: ' . $e);
+        Log::error('site update' . (isset($this->state['to']) ? ' to ' . $this->state['to'] : '') . ' failed: ' . Log::diagnostic($e));
         $this->state['error'] = $e instanceof UpdateError
             ? ['key' => $e->key, 'params' => $e->params]
-            : ['key' => 'site.error.unexpected', 'params' => ['message' => $e->getMessage()]];
+            : ['key' => 'site.error.unexpected', 'params' => ['message' => Log::diagnostic($e)]];
         if ($e instanceof UpdateError && $e->output !== '') {
             $this->output($e->output);
         }
@@ -447,15 +447,15 @@ final class Updater
             $this->state['rolled_back'] = $changed;
         } catch (\Throwable $u) {
             // The site stays behind the maintenance page: its files may be half old, half new.
-            Log::error('site update: putting the old version back failed: ' . $u);
-            $this->state['rollback_error'] = ['key' => 'site.error.rollback', 'params' => ['reason' => $u->getMessage()]];
+            Log::error('site update: putting the old version back failed: ' . Log::diagnostic($u));
+            $this->state['rollback_error'] = ['key' => 'site.error.rollback', 'params' => ['reason' => Log::diagnostic($u)]];
         }
         $this->state['status'] = 'failed';
         $this->state['finished_at'] = Time::now();
         try {
             $this->save();
         } catch (\Throwable $s) {
-            Log::error('site update: ' . $s->getMessage());
+            Log::error('site update: ' . Log::diagnostic($s));
         }
         $this->notice('site.update_failed', ['to' => (string) ($this->state['to'] ?? '')]);
     }
@@ -558,12 +558,12 @@ final class Updater
             self::removeTree($backup);
             return true;
         } catch (\Throwable $e) {
-            Log::error('site rollback failed: ' . $e);
+            Log::error('site rollback failed: ' . Log::diagnostic($e));
             $this->state['status'] = 'failed';
             $this->state['finished_at'] = Time::now();
             $this->state['error'] = $e instanceof UpdateError
                 ? ['key' => $e->key, 'params' => $e->params]
-                : ['key' => 'site.error.rollback', 'params' => ['reason' => $e->getMessage()]];
+                : ['key' => 'site.error.rollback', 'params' => ['reason' => Log::diagnostic($e)]];
             if (!$e instanceof UpdateError) {
                 // Files may be half back: the maintenance page stays until the reason is fixed.
                 $this->state['rollback_error'] = $this->state['error'];
@@ -575,7 +575,7 @@ final class Updater
             if ($e instanceof UpdateError) {
                 throw $e;
             }
-            throw new UpdateError('site.error.rollback', ['reason' => $e->getMessage()], '', $e);
+            throw new UpdateError('site.error.rollback', ['reason' => Log::diagnostic($e)], '', $e);
         }
     }
 
@@ -882,7 +882,7 @@ final class Updater
                 $this->pdo()->prepare('UPDATE notices SET read_at = ? WHERE kind = ? AND read_at IS NULL')->execute([Time::now(), $answered]);
             }
         } catch (\Throwable $e) {
-            Log::warning("site update notice: {$e->getMessage()}");
+            Log::warning('site update notice: ' . Log::diagnostic($e));
         }
     }
 

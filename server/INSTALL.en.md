@@ -33,7 +33,7 @@ Two rules:
 
 ✅ A file such as `custos-server-1.5.2.zip` is downloaded. Do not unpack it on your computer.
 
-> A test build that is not released yet (for example, to check a fix): **Actions** → **Server** on the left → the top run with a green check mark → at the bottom, in **Artifacts**, `custos-server`. It downloads as `custos-server.zip`; the commands below work for it too. Such builds are kept for 14 days.
+> For a test build, open **Actions → Server**, choose the successful run for your commit and download `custos-server-<version>.zip` from **Artifacts**. Compare its SHA-256 with the run summary. The separate **.1-test.zip** is for testing updates. Both are kept for 14 days.
 
 ---
 
@@ -426,7 +426,7 @@ Do not share the link publicly. If it got to the wrong place, press "Generate a 
 | Telegram test: `HTTP 400 Bad Request: chat not found` | Wrong Chat ID, or the bot is not in the group (items 2–3 of part 9). |
 | Telegram test: `HTTP 403` | The bot was removed from the group or blocked in the personal chat. Add it again. |
 | Test email: `Could not connect to SMTP host`, `SMTP connect() failed` or `Could not authenticate` | Check the server, port and encryption (587 is STARTTLS, 465 is SSL), login and password. Many mail services require an "app password" instead of the normal one. |
-| The page says "Internal server error", and the log in `var/log` has `Server key ... is missing` | The server key is gone, for example the `server` folder was deleted and unpacked again. Run `php8.4 bin/install.php`: it creates the key. Agents that were already connected have to register again. |
+| The page says "Internal server error", and the log in `var/log` has `Server key ... is missing` | First [restore the original keys, configuration and database](RECOVERY.en.md) from the same backup. Only if the keys are lost permanently, create a new pair with `php8.4 bin/install.php` and register every agent again. |
 | Error 500, or `Permission denied` for the `var` folder or `Server key ... cannot be read` in the log | The files were unpacked or the installation was run as root. As root run `chown -R custos:custos /home/custos/htdocs/custos.lan` and check again. |
 | Zabbix: the item "CUSTOS: status data" is not supported, the error has `401` | The `{$CUSTOS.TOKEN}` macro is wrong (or the token was generated again). Copy the token from the page "Zabbix and wall screen" again. |
 | Zabbix: the error has `403` and `ip_not_allowed` | The Zabbix server address is not in "Allowed from". Add it (the address is in the answer) or clear the field. |
@@ -633,8 +633,12 @@ systemctl restart php8.3-fpm
 nano /etc/nginx/sites-available/custos
 ```
 
+Wall links and one-time installer URLs contain secrets. Define the log format in the nginx `http` context, outside the `server` block. An update preserves existing site and proxy settings, including those managed by Certbot. Check every access log, including HTTPS redirects. Error logs may still include URLs. Restrict access to them, redact them before sharing and revoke any exposed links.
+
 ```nginx
+log_format custos_safe '$remote_addr $time_iso8601 "$request_method" $status $body_bytes_sent';
 server {
+    access_log /var/log/nginx/custos-access.log custos_safe;
     listen 80;
     server_name custos.lan;
     root /var/www/custos/server/public;

@@ -10,11 +10,23 @@ PHPMailer 7.5.2
   Text:      vendor/phpmailer/phpmailer/LICENSE
   Source:    https://github.com/PHPMailer/PHPMailer (installed by Composer into vendor/, not changed)
 
+Composer autoloader
+  License:   MIT
+  Copyright: (c) Nils Adermann, Jordi Boggiano
+  Text:      vendor/composer/LICENSE
+  Source:    https://github.com/composer/composer (generated autoloader in vendor/)
+
 Chart.js 4.6.4
   License:   MIT
   Copyright: (c) 2014-2024 Chart.js Contributors
   Text:      public/assets/vendor/chart.js-LICENSE.md
   Source:    https://www.chartjs.org (the unchanged file dist/chart.umd.js of the npm package chart.js)
+
+@kurkle/color 0.6.6
+  License:   MIT
+  Copyright: (c) 2018-2024 Jukka Kurkela
+  Text:      public/assets/vendor/kurkle-color-LICENSE.txt
+  Source:    https://github.com/kurkle/color (bundled in the Chart.js file above)
 
 Roboto and Roboto Mono (fonts, Latin and Cyrillic, from the npm packages @fontsource/roboto 5 and @fontsource/roboto-mono 5)
   License:   SIL Open Font License 1.1 (OFL-1.1)

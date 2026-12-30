@@ -415,8 +415,13 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  server:
+  panel-dependencies:
     needs: check
+    if: needs.check.outputs.server == 'true'
+    uses: ./.github/workflows/panel-dependencies.yml
+
+  server:
+    needs: [check, panel-dependencies]
     if: needs.check.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -450,6 +455,7 @@ jobs:
           [ "$VERSION" = 0.0.1 ] || [ "$VERSION" = "$site_version" ]
           cd ../dist
           zip -q -r -X "../out/$name" server
+          python3 ../.github/scripts/panel-package.py "../out/$name"
           ls -l ../out
 
       - uses: actions/upload-artifact@v6
@@ -460,14 +466,17 @@ jobs:
           retention-days: 7
 
   server-windows:
-    needs: check
+    needs: [check, panel-dependencies]
     if: github.event_name == 'workflow_dispatch' && needs.check.outputs.server == 'true'
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/windows-monitor.yml
     with:
       artifact_name: release-server-windows
 
   publish:
-    needs: [check, client, legacy, macos, linux-package, server, server-windows]
+    needs: [check, client, legacy, macos, linux-package, panel-dependencies, server, server-windows]
     if: >-
       always() && github.event_name == 'workflow_dispatch' && needs.check.result == 'success' &&
       (needs.client.result == 'success' || needs.macos.result == 'success' || needs.linux-package.result == 'success' ||
@@ -476,7 +485,8 @@ jobs:
       (needs.check.outputs.macos != 'true' || needs.macos.result == 'success') &&
       (needs.check.outputs.linux != 'true' || needs.linux-package.result == 'success') &&
       (needs.check.outputs.legacy != 'true' || needs.legacy.result == 'success') &&
-      (needs.check.outputs.server != 'true' || (needs.server.result == 'success' && needs.server-windows.result == 'success'))
+      (needs.check.outputs.server != 'true' || (needs.panel-dependencies.result == 'success' &&
+      needs.server.result == 'success' && needs.server-windows.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

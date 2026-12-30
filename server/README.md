@@ -170,5 +170,5 @@ the code asks only for strings that exist: add a new string to `lang/ru.php` and
 ## CI
 
 `.github/workflows/server.yml` runs on changes under `server/`: PHP syntax check and PHPUnit against MariaDB 10.11
-(PHP 8.4) and MySQL 8.4 (PHP 8.5), then it builds the installable package (with `vendor/`, without tests) and uploads it as the `custos-server`
+(PHP 8.4) and MySQL 8.4 (PHP 8.5), then it builds the installable package (with `vendor/`, without tests) and uploads it as the `custos-server-<version>.zip`
 artifact.
