@@ -22,7 +22,11 @@ final class Reports
      * two runs, keep the worse outcome visible. A UUID only breaks ties between equal outcomes.
      * Use the same order for incidents, the task cache and the operator's run history.
      */
-    public const LATEST_SQL = "r.started_at DESC, r.finished_at DESC, r.received_at DESC,
+    public const LATEST_SQL = 'r.started_at DESC, ' . self::TIE_SQL;
+    // Only a summary pruned before migration 029 may lack a finish in this comparison.
+    // An equal start does not prove a newly received report supersedes that summary.
+    public const SUMMARY_SQL = 'r.started_at DESC, (r.finished_at IS NULL) DESC, ' . self::TIE_SQL;
+    private const TIE_SQL = "r.finished_at DESC, r.received_at DESC,
         CASE r.status WHEN 'error' THEN 3 WHEN 'warning' THEN 2 WHEN 'aborted' THEN 1 ELSE 0 END DESC, r.id DESC";
 
     /**
@@ -305,7 +309,7 @@ final class Reports
         if ($run !== null && ($run['agent_id'] !== $agentId || $run['task_id'] !== $taskId)) {
             throw new InvalidInput("run $runId belongs to another agent or task");
         }
-        if ($run === null && $this->db->value('SELECT 1 FROM tasks WHERE agent_id = ? AND id = ?
+        if (($run === null || !$run['finished']) && $this->db->value('SELECT 1 FROM tasks WHERE agent_id = ? AND id = ?
             AND ? IN (last_run_id, last_result_run_id, last_success_run_id)', [$agentId, $taskId, $runId])) {
             return ['finished' => true];
         }

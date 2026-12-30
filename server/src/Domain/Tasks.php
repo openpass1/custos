@@ -60,7 +60,7 @@ final class Tasks
                 SELECT $cached FROM tasks t WHERE t.agent_id = ? AND t.id = ? AND $known IS NOT NULL
                     AND NOT EXISTS (SELECT 1 FROM runs h WHERE h.id = $id AND h.agent_id = t.agent_id
                         AND h.task_id = t.id AND h.finished_at IS NOT NULL)
-             ) r ORDER BY " . Reports::LATEST_SQL . ' LIMIT 1',
+             ) r ORDER BY " . Reports::SUMMARY_SQL . ' LIMIT 1',
             [$agentId, $taskId, $agentId, $taskId]
         );
     }
