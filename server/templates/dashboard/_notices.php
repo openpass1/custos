@@ -1,8 +1,8 @@
 <?php
 /** @var list<array> $notices @var int $unread */
 ?>
-<section class="panel">
-    <h2><?= e(t('dashboard.notices')) ?><?php if ($unread > 0): ?> <span class="count"><?= $unread ?></span><?php endif ?></h2>
+<details class="panel" id="dashboard-notices">
+    <summary><?= e(t('dashboard.notices')) ?><?php if ($unread > 0): ?> <span class="count"><?= $unread ?></span><?php endif ?></summary>
     <?php if ($notices === []): ?>
         <p class="empty"><?= e(t('notices.none_unread')) ?></p>
     <?php else: ?>
@@ -17,4 +17,4 @@
             · <a href="<?= e(url('/notices')) ?>"><?= e(t('notices.all')) ?></a>
         </form>
     <?php endif ?>
-</section>
+</details>

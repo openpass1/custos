@@ -20,6 +20,16 @@ How to write it:
 - Review conflicting template edits before deployment and retain the task link when replacing a registered machine.
 - Linux tasks that require local recovery now show the commands or snapshot instructions for that backup.
 - See interrupted application backups and compare the latest attempt with the last verified copy at each destination.
+- See urgent incidents and live jobs together. Filter the heat map by group or repeated failures and open a day in the journal.
+- Calendar tasks wait for a scheduled run and its grace period before warning about old copies. A fixed age limit is still available.
+- Check what each destination received and why folder management may require HTTPS or local permission.
+- Rotate all wall incidents, see stale reports and hide sensitive names on a shared display.
+- Owners can check installed PHP, PHPMailer and Chart.js versions and see the last successful release check in Updates.
+- Email notifications use PHPMailer 7.5.2 with security fixes.
+- Task charts use Chart.js 4.6.4.
+- The Windows installer includes the PHP 8.5.14 security update.
+- Set machine history to 7, 14 or 30 days per account and browser, or let it fit the available space automatically.
+- The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ## 2.0.0
 

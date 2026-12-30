@@ -5,12 +5,14 @@
     <a class="tile" href="<?= e(url('/agents')) ?>">
         <span class="tile-label"><?= e(t('dashboard.machines')) ?></span>
         <span class="tile-icon"><?= icon('desktop') ?></span>
-        <span class="tile-value"><?= (int) $summary['online'] ?> <small>/ <?= (int) $summary['agents'] ?></small></span>
+        <?php $monitored = $summary['agents'] - $summary['disabled_agents']; ?>
+        <span class="tile-value"><?= (int) $summary['online'] ?> <small>/ <?= (int) $monitored ?></small></span>
         <span class="tile-note"><?= e(t('dashboard.machines.online')) ?><?php if ($summary['pending'] > 0): ?>
             · <span class="info-text"><?= e(t('dashboard.machines.pending', ['n' => $summary['pending']])) ?></span><?php endif ?></span>
-        <?php if ($summary['agents'] > 0): ?>
+        <span class="tile-note"><?= e(t('dashboard.machine_counts', ['off' => $monitored - $summary['online'], 'disabled' => $summary['disabled_agents']])) ?></span>
+        <?php if ($monitored > 0): ?>
             <svg class="seg-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
-                <rect class="seg-ok" width="<?= round(100 * $summary['online'] / $summary['agents'], 2) ?>" height="6"/>
+                <rect class="seg-ok" width="<?= round(100 * $summary['online'] / $monitored, 2) ?>" height="6"/>
             </svg>
         <?php endif ?>
     </a>

@@ -165,7 +165,13 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                 <?php elseif ($task['last_run_id'] !== null): ?>
                     <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
                 <?php else: ?><?= e(t('tasks.never')) ?><?php endif ?></dd>
-            <dt><?= e(t('tasks.col.last_success')) ?></dt><dd><?= e(fmt_time($task['last_success_at'])) ?></dd>
+            <dt><?= e(t('tasks.col.last_success')) ?></dt>
+            <dd>
+                <?= e(fmt_time($task['last_success_at'])) ?>
+                <?php if (!empty($task['age_limit_exceeded']) && $task['last_success_at'] !== null && !empty($task['waiting_for_slot']) && $task['status'] === 'ok'): ?>
+                    <span class="note"><?= e(t('schedule.on_time')) ?></span>
+                <?php endif ?>
+            </dd>
             <dt><?= e(t('task.watched')) ?></dt>
             <dd><?= e($task['watched'] ? t('task.watched.since', ['time' => fmt_time($task['watch_from'] ?? $task['first_seen_at'])]) : t('task.watched.no')) ?></dd>
             <dt><?= e(t('tasks.col.revision')) ?></dt>

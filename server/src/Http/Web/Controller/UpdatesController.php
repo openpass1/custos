@@ -11,6 +11,7 @@ use Custos\Domain\Packages;
 use Custos\Domain\Releases;
 use Custos\Http\Response;
 use Custos\Http\Web\Controller;
+use PHPMailer\PHPMailer\PHPMailer;
 
 /**
  * Updates (section 8): the site itself (the newest release on GitHub or an uploaded package, run by cron), agent
@@ -30,6 +31,20 @@ final class UpdatesController extends Controller
         $error = $this->app->settings()->get($check->value . '_check_error');
         $problem = GitHubCheck::problem($error);
         return $problem === null ? $error : $this->t('github.check.' . $problem);
+    }
+
+    /** @return ?array<string, ?string> Versions actually in use, or unknown if a local dependency is missing. */
+    private function componentVersions(): ?array
+    {
+        if (empty($this->user()['workspace_owner'])) {
+            return null;
+        }
+        $banner = (string) @file_get_contents($this->app->root() . '/public/assets/vendor/chart.umd.min.js', false, null, 0, 256);
+        return [
+            'PHP' => PHP_VERSION,
+            'PHPMailer' => defined(PHPMailer::class . '::VERSION') ? PHPMailer::VERSION : null,
+            'Chart.js' => preg_match('/\bChart\.js v(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\s/', $banner, $match) ? $match[1] : null,
+        ];
     }
 
     public function index(): Response
@@ -70,6 +85,8 @@ final class UpdatesController extends Controller
             'releaseChannel' => $channel,
             'releasesOn' => $releases->checkOn(),
             'releasesCheckedAt' => $settings->get('releases_checked_at'),
+            'releasesSuccessAt' => $releases->lastSuccessfulCheck(),
+            'componentVersions' => $this->componentVersions(),
             'releasesError' => $this->checkError(GitHubCheck::Custos),
             'releasesNextAt' => GitHubCheck::Custos->nextAt($settings),
             'siteLatest' => $releases->latest('server'),

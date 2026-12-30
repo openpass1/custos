@@ -7,7 +7,7 @@
  * @var int $releasesNextAt @var int $sevenZipNextAt
  * @var array<string, array> $waitingSevenZip @var int $uploadLimit
  * @var string $repo @var bool $releasesOn @var string $releasesCheckedAt @var string $releasesError @var ?array $siteLatest
- * @var string $releaseChannel
+ * @var string $releaseChannel @var string $releasesSuccessAt @var ?array<string, ?string> $componentVersions
  * @var bool $siteInstallerManaged @var ?string $siteInstallerUrl @var ?array $siteNewer @var ?array $siteState @var string $cronLastRun
  */
 use Custos\Domain\Agents;
@@ -151,6 +151,10 @@ $cronAge = $cronLastRun === '' ? null : time() - (int) strtotime($cronLastRun . 
     </details>
     <?php endif ?>
 </section>
+
+<?php if ($componentVersions !== null): ?>
+    <?php require __DIR__ . '/_components.php'; ?>
+<?php endif ?>
 
 <?php require __DIR__ . '/_packages.php'; ?>
 

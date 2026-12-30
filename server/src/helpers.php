@@ -51,6 +51,10 @@ function application_fields(?array $check): string
 /** A known attempt can precede the first finish report. Leave the monitoring category unchanged. */
 function task_status_label(array $task): string
 {
+    if ($task['status'] === 'never' && !empty($task['waiting_for_slot']) && empty($task['application_check']['last_attempt'])
+        && empty($task['unreported']) && empty($task['last_run_id']) && empty($task['queued'])) {
+        return t('schedule.await_first');
+    }
     return t($task['status'] === 'never' && isset($task['application_check']['last_attempt'])
         ? 'application.no_report' : 'status.' . $task['status']);
 }

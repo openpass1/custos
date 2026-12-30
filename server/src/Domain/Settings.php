@@ -30,6 +30,7 @@ final class Settings
         'wall_token' => '',
         'wall_display_mode' => 'overview_fleet',
         'wall_interval_seconds' => '10',
+        'wall_shared' => '0',
         'registration_key' => '',
         'cron_last_run' => '',
         'cron_last_cleanup' => '',
@@ -37,6 +38,7 @@ final class Settings
         // Thresholds (7.8).
         'missed_grace_min' => '15',
         'stale_days' => '7',
+        'stale_policy' => 'schedule',
         'anomaly_drop_pct' => '30',
         'anomaly_growth_factor' => '2',
         // Warn this many days before a storage is full by its forecast (section 11); 0 turns the warning off.

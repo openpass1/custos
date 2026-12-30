@@ -1,0 +1,42 @@
+name: Control Panel dependencies
+
+# Run manually on the selected release ref before packaging. No publishing or repository writes.
+on:
+  schedule:
+    - cron: '37 5 * * *'
+  workflow_dispatch:
+  workflow_call:
+  pull_request:
+    paths: &panel-pins
+      - '.github/dependabot.yml'
+      - '.github/scripts/panel-dependencies.py'
+      - '.github/workflows/panel-dependencies.yml'
+      - 'server/composer.json'
+      - 'server/composer.lock'
+      - 'server/THIRD-PARTY-NOTICES.txt'
+      - 'server/public/assets/vendor/**'
+      - 'server/src/App.php'
+      - 'packaging/windows-monitor/**'
+  push:
+    branches: [main]
+    paths: *panel-pins
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      # Use the runner's Composer. Do not install dependencies or execute project plugins or scripts.
+      - name: Validate the Composer lock file
+        working-directory: server
+        run: composer --no-plugins --no-scripts --no-interaction validate --no-check-publish
+
+      - name: Check shipped versions, upstream releases and Composer advisories
+        run: python3 .github/scripts/panel-dependencies.py

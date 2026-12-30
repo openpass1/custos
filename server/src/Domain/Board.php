@@ -33,6 +33,8 @@ final class Board
         $offlineAfter = $settings->int('offline_after_min');
         $fresh = $monitor->freshSeconds();
         $staleBefore = $now - max(1, $settings->int('stale_days')) * 86400;
+        $respectSchedule = $settings->get('stale_policy') === 'schedule';
+        $grace = $monitor->graceSeconds();
         $where = $agentId === null ? '' : ' WHERE a.id = ?';
         $params = $agentId === null ? [] : [$agentId];
 
@@ -52,8 +54,12 @@ final class Board
             $board->agents[$agent['id']] = $agent;
         }
 
-        $taskWhere = $agentId === null ? '' : ' AND agent_id = ?';
-        foreach ($db->all("SELECT * FROM tasks WHERE deleted = 0$taskWhere ORDER BY name", $params) as $task) {
+        $taskWhere = $agentId === null ? '' : ' AND t.agent_id = ?';
+        foreach ($db->all("SELECT t.*,
+                (SELECT MAX(r.finished_at) FROM runs r WHERE r.agent_id = t.agent_id AND r.task_id = t.id
+                 AND r.started_at = t.last_success_at AND r.status IN ('success', 'warning')) AS success_finished_at
+                FROM tasks t
+                WHERE t.deleted = 0$taskWhere ORDER BY t.name", $params) as $task) {
             if (!isset($board->agents[$task['agent_id']])) {
                 continue;
             }
@@ -95,7 +101,7 @@ final class Board
         }
 
         foreach ($board->tasks as $key => $task) {
-            $board->tasks[$key] = $board->evaluate($task, $board->agents[$task['agent_id']], $staleBefore);
+            $board->tasks[$key] = $board->evaluate($task, $board->agents[$task['agent_id']], $staleBefore, $respectSchedule, $grace);
         }
         $board->applyAttempts($db, $agentId, $forPanel, $fresh);
         $board->applyInventory($db, $agentId);
@@ -216,7 +222,7 @@ final class Board
     }
 
     /** Status, active flags and the next expected start of one task. */
-    private function evaluate(array $task, array $agent, int $staleBefore): array
+    private function evaluate(array $task, array $agent, int $staleBefore, bool $respectSchedule, int $grace): array
     {
         $watched = $agent['status'] === 'approved' && $task['enabled'] && Schedule::isExpected($task['schedule']);
         $flags = [];
@@ -242,8 +248,22 @@ final class Board
         if ($task['offline_slots'] !== []) {
             $flags[] = 'missed_offline';
         }
-        $reference = $task['last_success_at'] ?? $task['watch_from'] ?? $task['first_seen_at'];
-        if ($watched && Time::unix($reference) < $staleBefore) {
+        $task['queued'] = in_array($task['id'], $agent['queue_ids'], true);
+        $start = Time::unix($task['watch_from'] ?? $task['first_seen_at']);
+        $last = $task['last_success_at'] === null ? null : Time::unix($task['last_success_at']);
+        $task['age_limit_exceeded'] = $watched && ($last ?? $start) < $staleBefore;
+        $stale = $task['age_limit_exceeded'];
+        $task['waiting_for_slot'] = false;
+        if ($respectSchedule && $watched && Schedule::hasSlots($task['schedule']) && ($stale || $last === null)) {
+            // A successful run can start one minute early or cover a later slot (Monitor::runForSlot).
+            // Anchor to the current schedule, even if an earlier revision had an old successful copy.
+            $covered = $last === null ? $start : max($start, $last + 60,
+                $task['success_finished_at'] === null ? $last : Time::unix($task['success_finished_at']));
+            $expected = Schedule::next($task['schedule'], $agent['time_zone'], $covered);
+            $task['waiting_for_slot'] = $expected !== null && $expected + $grace > $this->now;
+            $stale = $stale && !$task['waiting_for_slot'] && !$task['queued'] && $agent['running_task'] !== $task['id'];
+        }
+        if ($stale) {
             $flags[] = 'stale';
         }
         $flags[] = $task['last_result'] === null ? 'never' : 'ok';
@@ -254,7 +274,6 @@ final class Board
         $task['last_attempt_reported'] = !$live && $task['last_run_id'] !== null;
         $task['status'] = self::pick($flags);
         $task['watched'] = $watched;
-        $task['queued'] = in_array($task['id'], $agent['queue_ids'], true);
         $task['next_at'] = $watched ? Schedule::next($task['schedule'], $agent['time_zone'], $this->now) : null;
         return $task;
     }

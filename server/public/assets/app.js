@@ -635,7 +635,15 @@ document.addEventListener('change', (event) => {
     if (!block) {
         return;
     }
-    const url = json ? json.getAttribute('data-live') : null;
+    const wall = block.hasAttribute('data-live-public');
+    let url = json ? json.getAttribute('data-live') : null;
+    if (wall && url) {
+        // Keep the bearer out of the server-rendered HTML. Only forward it to our own read-only endpoint.
+        const live = new URL(url, window.location.href);
+        if (live.origin !== window.location.origin) return;
+        live.searchParams.set('token', new URLSearchParams(window.location.search).get('token') || '');
+        url = live.href;
+    }
     const seconds = parseInt(json ? block.getAttribute('data-live-every') : block.getAttribute('data-live-page'), 10);
     const every = Math.max(5, seconds || 15) * 1000;
     const scope = json ? block : document;
@@ -721,7 +729,8 @@ document.addEventListener('change', (event) => {
     // A field changed by hand keeps its part as it is until the page is sent or opened again.
     const touch = (event) => {
         const field = event.target;
-        if (field instanceof Element && field.matches('input, select, textarea')) {
+        // A fleet filter is restored after replacement. Only unsaved form edits pin a live part.
+        if (field instanceof Element && field.matches('input, select:not([data-fleet-group]), textarea')) {
             const part = field.closest('[data-part]');
             if (part && part.dataset.part !== 'saved-files') {
                 part.setAttribute('data-touched', '');
@@ -752,7 +761,8 @@ document.addEventListener('change', (event) => {
     const inUse = (part) => {
         const focus = document.activeElement;
         if ((pressedOn && part.contains(pressedOn)) || part.hasAttribute('data-touched')
-            || (focus && part.contains(focus) && focus.matches('input, select, textarea, [contenteditable]'))
+            || (focus && part.contains(focus) && focus.matches('input, select, textarea, [contenteditable]')
+                && (!focus.hasAttribute('data-fleet-group') || (CSS.supports('selector(:open)') && focus.matches(':open'))))
             || part.querySelector('details.dropdown[open], form[data-sending]')) {
             return true;
         }
@@ -771,11 +781,24 @@ document.addEventListener('change', (event) => {
         const open = new Map(folds(part).map((el, i) => [foldKey(el, i), el.open]));
         const before = snapshot(part);
         const receipt = part.querySelector('.catalog-result:not(:empty)');
-        const scroll = part.querySelector('.heatmap')?.parentElement.scrollLeft;
+        const wrap = part.querySelector('.heatmap')?.parentElement;
+        const previous = wrap && { scrollLeft: wrap.scrollLeft, scrollTop: wrap.scrollTop };
+        const focus = part.id === 'fleet-list' && part.contains(document.activeElement) ? document.activeElement : null;
         part.innerHTML = html;
         if (receipt) part.querySelector('.catalog-result')?.replaceWith(receipt);
-        if (scroll) {
-            part.querySelector('.heatmap')?.parentElement.scrollTo(scroll, 0);
+        if (previous) {
+            const { scrollLeft, scrollTop } = previous;
+            queueMicrotask(() => part.querySelector('.heatmap')?.parentElement.scrollTo(scrollLeft, scrollTop));
+        }
+        if (focus) {
+            // Wait for custos:parts to restore the filter and expanded rows before returning keyboard focus.
+            queueMicrotask(() => {
+                const attr = ['data-filter', 'data-fleet-repeated', 'data-fleet-group', 'aria-controls', 'href'].find(name => focus.hasAttribute(name));
+                if (!attr || document.activeElement !== document.body) return;
+                const replacement = [...part.querySelectorAll('[' + attr + ']')]
+                    .find(el => el.getAttribute(attr) === focus.getAttribute(attr) && el.getClientRects().length);
+                replacement?.focus({ preventScroll: true });
+            });
         }
         last.set(part, html);
         folds(part).forEach((el, i) => {
@@ -815,22 +838,51 @@ document.addEventListener('change', (event) => {
         }
     };
 
-    // The wall screen says so when the data it shows is getting old.
+    // Workspace and package transfers still warn on the first failure.
     const offline = (on) => {
+        if (wall) return;
         for (const el of block.querySelectorAll('[data-live-offline]')) {
             el.hidden = !on;
         }
     };
 
+    // A missing progress report is local to one run. A missing wall response ages the entire display,
+    // including while a request is stuck or the browser is asleep. Use elapsed time, not the TV's time zone.
+    let lastWallResponse = Date.now();
+    const updateWallAge = () => {
+        const elapsed = Math.max(0, Date.now() - lastWallResponse);
+        const offline = block.querySelector('[data-live-offline]');
+        const ago = ms => block.dataset.wallMinutes.replace('{n}', Math.floor(ms / 60000));
+        offline.hidden = elapsed < 2 * every;
+        if (!offline.hidden) {
+            const age = offline.querySelector('[data-wall-age]');
+            if (age.textContent !== ago(elapsed)) age.textContent = ago(elapsed);
+        }
+        for (const report of block.querySelectorAll('[data-wall-report]')) {
+            const age = elapsed + Number(report.dataset.wallReport) * 1000;
+            const stale = age >= 2 * every;
+            report.parentElement.toggleAttribute('data-stale', stale);
+            report.hidden = !stale;
+            if (stale) {
+                const label = report.dataset.template.replace('{ago}', ago(age)) + ' · ';
+                if (report.textContent !== label) report.textContent = label;
+            }
+        }
+    };
+    if (wall) {
+        setInterval(updateWallAge, 1000);
+        document.addEventListener('visibilitychange', updateWallAge);
+    }
+
     // The fresh parts, the bell and the menu counters: from the JSON of the live URL, or from the page itself.
-    const fetchFresh = async () => {
+    const fetchFresh = async signal => {
         const headers = url ? { 'Accept': 'application/json' } : { 'X-Custos-Live': '1' };
         const revision = block.querySelector('[data-fleet-revision]');
         if (revision) {
             headers['X-Custos-Fleet'] = revision.dataset.fleetRevision;
         }
         const response = await fetch(url || window.location.href, {
-            headers,
+            headers, signal,
             credentials: 'same-origin',
             cache: 'no-store',
         });
@@ -847,6 +899,9 @@ document.addEventListener('change', (event) => {
         }
         if (url) {
             const data = await response.json();
+            if (wall && (typeof data?.parts?.board !== 'string' || !data.parts.board.includes('data-wall-deck'))) {
+                throw new Error('Invalid wall response');
+            }
             const shown = document.querySelector('footer[data-version]');
             if (data.version && shown && data.version !== shown.dataset.version) {
                 window.location.reload();
@@ -886,8 +941,10 @@ document.addEventListener('change', (event) => {
             return;
         }
         busy = true;
+        const controller = wall ? new AbortController() : null;
+        const timeout = wall ? setTimeout(() => controller.abort(), every * 2 / 3) : null;
         try {
-            const data = await fetchFresh();
+            const data = await fetchFresh(controller?.signal);
             if (data === null || requested) {
                 return;
             }
@@ -900,9 +957,13 @@ document.addEventListener('change', (event) => {
             let changed = false;
             for (const [name, html] of Object.entries(data.parts || {})) {
                 const part = scope.querySelector('[data-part="' + name + '"]');
-                if (part && !inUse(part) && put(part, html)) {
+                if (part && (wall || !inUse(part)) && put(part, html)) {
                     changed = true;
                 }
+            }
+            if (wall) {
+                lastWallResponse = Date.now();
+                updateWallAge();
             }
             counters(data.bell, data.counts, data.bellError);
             if (changed) {
@@ -912,6 +973,7 @@ document.addEventListener('change', (event) => {
             // The server is unreachable for a moment: try again on the next round.
             offline(true);
         } finally {
+            if (wall) clearTimeout(timeout);
             busy = false;
             if (requested) {
                 requested = false;
@@ -945,6 +1007,28 @@ document.addEventListener('change', (event) => {
 
     let view = null;
     let page = -1; // The overview comes before the first fleet page.
+    let nextMachine = null;
+    let fleetPages = 0;
+    let lists = [];
+
+    // Keep an item of the current group in view when rows are added or removed by a poll.
+    const readList = element => {
+        const name = element.dataset.wallList;
+        const limit = Number(element.dataset.limit);
+        const items = [...element.querySelectorAll('[data-wall-item]')];
+        const old = lists.find(list => list.name === name);
+        const anchors = old?.items.slice(old.start, old.start + limit).map(item => item.dataset.wallItem) || [];
+        const index = items.findIndex(item => anchors.includes(item.dataset.wallItem));
+        const start = index >= 0 ? Math.floor(index / limit) * limit : (old?.start < items.length ? old.start : 0);
+        return { name, items, start, limit, range: element.querySelector('[data-wall-range]') };
+    };
+    const showList = ({ items, limit, start, range }) => {
+        items.forEach((item, i) => { item.hidden = i < start || i >= start + limit; });
+        if (range) {
+            range.textContent = items.length <= limit ? String(items.length) : range.dataset.template
+                .replace('{from}', start + 1).replace('{to}', Math.min(items.length, start + limit)).replace('{all}', items.length);
+        }
+    };
     let capacity = 1;
     let anchor = null;
     let duration = 0;
@@ -957,8 +1041,9 @@ document.addEventListener('change', (event) => {
         const { overview, fleet, grid, cards, indicator } = view;
         const onFleet = page >= 0;
         overview.hidden = onFleet;
-        fleet.hidden = !onFleet;
+        if (fleet) fleet.hidden = !onFleet;
         if (!onFleet) {
+            lists.forEach(showList);
             return;
         }
 
@@ -992,17 +1077,29 @@ document.addEventListener('change', (event) => {
 
     const schedule = () => {
         clearTimeout(timer);
-        if (duration > 0) {
+        if (duration > 0 && !document.hidden) {
             timer = setTimeout(advance, duration);
         }
     };
     const advance = () => {
-        if (page + 1 >= Math.ceil(view.cards.length / capacity)) {
+        if (document.hidden) return;
+        const { cards } = view;
+        const next = page < 0 ? Math.max(0, cards.findIndex(card => card.dataset.wallMachine === nextMachine))
+            : (page + 1) * capacity;
+        const incidents = lists.some(list => list.name === 'incidents' && list.items.length);
+        if (next >= cards.length || (incidents && fleetPages >= 2)) {
+            // Advance groups on return to the visible overview only. Keep the next fleet position separately.
+            nextMachine = cards[next]?.dataset.wallMachine ?? null;
             page = -1;
             anchor = null;
+            fleetPages = 0;
+            for (const list of lists) {
+                list.start = list.start + list.limit >= list.items.length ? 0 : list.start + list.limit;
+            }
         } else {
-            page++;
-            anchor = view.cards[page * capacity].dataset.wallMachine;
+            page = Math.floor(next / capacity);
+            anchor = cards[next].dataset.wallMachine;
+            fleetPages++;
         }
         present();
         schedule();
@@ -1019,11 +1116,19 @@ document.addEventListener('change', (event) => {
         const previousCards = page < 0 ? [] : view.cards.slice(previousStart, previousStart + capacity);
         const seconds = Number(deck?.dataset.seconds);
         const validSeconds = Number.isInteger(seconds) && seconds >= 5 && seconds <= 300;
-        view = overview && fleet && grid ? { overview, fleet, grid, cards, indicator: fleet.querySelector('[data-wall-page]') } : null;
-        duration = view && deck.dataset.mode === 'overview_fleet' && cards.length > 0 ? (validSeconds ? seconds : 10) * 1000 : 0;
-        if (duration === 0) {
+        lists = overview ? [...overview.querySelectorAll('[data-wall-list]')].map(readList) : [];
+        if (deck) {
+            const server = board.parentElement.querySelector('[data-wall-server]');
+            server.textContent = deck.dataset.server;
+            document.title = board.parentElement.dataset.wallTitle + ' · ' + deck.dataset.server;
+        }
+        view = overview ? { overview, fleet, grid, cards, indicator: fleet?.querySelector('[data-wall-page]') } : null;
+        const rotate = cards.length > 0 || lists.some(list => list.items.length > list.limit);
+        duration = view && rotate ? (validSeconds ? seconds : 10) * 1000 : 0;
+        if (cards.length === 0) {
             page = -1;
-            anchor = null;
+            fleetPages = 0;
+            nextMachine = anchor = null;
         } else if (page >= 0 && !cards.some((card) => card.dataset.wallMachine === anchor)) {
             const ids = new Set(cards.map((card) => card.dataset.wallMachine));
             // A removed anchor can leave other cards from its page; keep one of them visible if possible.
@@ -1035,6 +1140,7 @@ document.addEventListener('change', (event) => {
         }
     };
 
+    document.addEventListener('visibilitychange', schedule);
     window.addEventListener('resize', () => present());
     const header = board.parentElement.querySelector('.wall-head');
     if (header && typeof ResizeObserver !== 'undefined') {
@@ -1752,6 +1858,16 @@ document.addEventListener('DOMContentLoaded', () => {
     document.addEventListener('change', changed);
 })();
 
+for (const button of document.querySelectorAll('[data-idle-off]')) {
+    button.hidden = false;
+    button.addEventListener('click', () => {
+        const field = button.form.elements.logout_after_days;
+        field.value = '0';
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+        field.focus();
+    });
+}
+
 // The dashboard keeps filters, expanded machines and the chosen history range across live updates.
 (() => {
     const fleet = document.querySelector('.fleet');
@@ -1759,7 +1875,47 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
     }
     const expanded = new Set();
-    const history = fleet.querySelector('[data-fleet-history]');
+    const period = fleet.querySelector('[data-fleet-history]');
+    const list = document.getElementById('fleet-list');
+    const choices = [...period.querySelectorAll('input[type="radio"]')];
+    const storageKey = 'custos:heatmap:' + period.dataset.fleetHistory;
+    let mode = 'auto';
+    try {
+        const saved = localStorage.getItem(storageKey);
+        if (choices.some(input => input.value === saved)) mode = saved;
+    } catch { /* The controls still work in this tab without browser storage. */ }
+
+    // Measure the space left after the navigation rail and panel padding, not the physical screen.
+    const showDays = () => {
+        const width = list.clientWidth;
+        const automatic = width >= 1200 ? 30 : width >= 620 ? 14 : 7;
+        fleet.dataset.days = mode === 'auto' ? automatic : mode;
+        fleet.dispatchEvent(new Event('custos:period'));
+        const wrap = list.querySelector('.table-wrap');
+        if (wrap) wrap.scrollLeft = wrap.scrollWidth;
+    };
+    for (const input of choices) {
+        input.checked = input.value === mode;
+        input.addEventListener('change', () => {
+            mode = input.value;
+            showDays();
+            try {
+                if (mode === 'auto') localStorage.removeItem(storageKey);
+                else localStorage.setItem(storageKey, mode);
+            } catch { /* Keep the in-memory selection. */ }
+        });
+    }
+    if (typeof ResizeObserver !== 'undefined') {
+        let width = list.clientWidth;
+        new ResizeObserver(() => {
+            // A live update or an expanded machine can change height alone. Keep the scroll position.
+            if (width === list.clientWidth) return;
+            width = list.clientWidth;
+            showDays();
+        }).observe(list);
+    } else {
+        window.addEventListener('resize', showDays);
+    }
     const setOpen = (button, open) => {
         button.setAttribute('aria-expanded', String(open));
         document.getElementById(button.getAttribute('aria-controls')).hidden = !open;
@@ -1770,21 +1926,56 @@ document.addEventListener('DOMContentLoaded', () => {
             const id = button.getAttribute('aria-controls');
             expanded.has(id) ? expanded.delete(id) : expanded.add(id);
             setOpen(button, expanded.has(id));
-        } else if (history.contains(event.target)) {
-            const full = fleet.classList.toggle('fleet-full');
-            history.setAttribute('aria-pressed', String(full));
-            const wrap = fleet.querySelector('.table-wrap');
-            if (wrap) {
-                wrap.scrollLeft = wrap.scrollWidth;
-            }
         }
     });
+    fleet.addEventListener('custos:restore-fleet', event => {
+        expanded.clear();
+        for (const button of fleet.querySelectorAll('.fleet-toggle')) {
+            const id = button.getAttribute('aria-controls');
+            if (event.detail.includes(id)) expanded.add(id);
+            setOpen(button, expanded.has(id));
+        }
+    });
+    // Keep the link a single tap. Mouse, keyboard and touch share the same day description.
+    const preview = fleet.querySelector('.fleet-preview');
+    if (preview) {
+        let timer;
+        const showCell = event => {
+            const cell = event.target.closest('.heatmap .heat');
+            if (!cell) return;
+            clearTimeout(timer);
+            const row = cell.closest('tr');
+            const name = row.querySelector('.fleet-name') || row.querySelector('th');
+            preview.textContent = name.textContent.trim() + ' · ' + cell.textContent.trim();
+            preview.hidden = false;
+            if (event.pointerType === 'touch') timer = setTimeout(hide, 3500);
+        };
+        const hide = () => { preview.hidden = true; };
+        fleet.addEventListener('focusin', showCell);
+        fleet.addEventListener('focusout', hide);
+        fleet.addEventListener('pointerover', showCell);
+        fleet.addEventListener('pointerout', e => { if (e.pointerType !== 'touch') hide(); });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') hide(); });
+        document.addEventListener('custos:parts', hide);
+        window.addEventListener('pagehide', hide);
+    }
+    // The running card updates more often than the 30-day history.
+    const progress = () => {
+        const items = new Map([...document.querySelectorAll('.dashboard-now .progress-item')]
+            .map(el => [el.dataset.key + '/' + el.dataset.progressTask, el.querySelector('.percent')?.textContent]));
+        for (const el of fleet.querySelectorAll('[data-fleet-progress]')) {
+            const value = items.get('r' + el.dataset.fleetProgress);
+            el.textContent = value ? ' · ' + value : '';
+        }
+    };
     // Keep reasons readable without JavaScript and in an older tab polling during an upgrade.
     const enhance = () => {
         const chips = fleet.querySelector('[data-fleet-revision]');
         if (!chips || !chips.hidden) return;
         chips.hidden = false;
-        history.hidden = !fleet.querySelector('.heatmap');
+        const wasHidden = period.hidden;
+        period.hidden = !list.querySelector('.heatmap');
+        if (wasHidden && !period.hidden) showDays();
         for (const button of fleet.querySelectorAll('.fleet-toggle')) {
             button.hidden = false;
             setOpen(button, expanded.has(button.getAttribute('aria-controls')));
@@ -1794,7 +1985,9 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     };
     enhance();
+    progress();
     document.addEventListener('custos:parts', enhance);
+    document.addEventListener('custos:parts', progress);
 })();
 
 // Lists with quick choices and a search ([data-list-filter="id of the list"], the machine list): rows carry
@@ -1835,10 +2028,20 @@ document.addEventListener('DOMContentLoaded', () => {
         let filter = pressed ? pressed.getAttribute('data-filter') || '' : '';
         let selected = '';
         let posted = false;
+        let fleetGroup = '';
+        let repeated = false;
         const save = () => {
             const row = selected && [...document.querySelectorAll('tr[data-key]')].find(el => el.dataset.key === selected && !el.hidden);
             const state = { filter, search: search?.value || '', group: new URLSearchParams(location.search).get('group'),
                 selected, top: row ? row.getBoundingClientRect().top : null, posted, at: Date.now() };
+            if (id === 'fleet-list') {
+                const wrap = tools.querySelector('.table-wrap');
+                state.fleetGroup = fleetGroup;
+                state.repeated = repeated;
+                state.expanded = [...tools.querySelectorAll('.fleet-toggle[aria-expanded=true]')].map(b => b.getAttribute('aria-controls'));
+                state.left = wrap?.scrollLeft;
+                state.scroll = wrap?.scrollTop;
+            }
             try {
                 history.replaceState({ list: state, key: key + id }, '');
                 sessionStorage.setItem(key + id, JSON.stringify(state));
@@ -1867,32 +2070,63 @@ document.addEventListener('DOMContentLoaded', () => {
             }
             const empty = list.querySelector('[data-list-empty]');
             const table = list.querySelector('table');
-            const total = list.querySelector('.fleet-total');
-            if (total) {
-                total.hidden = filter !== '';
+            const group = tools.querySelector('[data-fleet-group]');
+            if (group) group.value = fleetGroup;
+            if (!group || group.selectedIndex === -1) {
+                fleetGroup = '';
+                if (group) group.value = '';
+            }
+            tools.querySelector('[data-fleet-repeated]')?.setAttribute('aria-pressed', String(repeated));
+            for (const total of list.querySelectorAll('.fleet-total')) {
+                total.hidden = filter !== '' || repeated || (total.dataset.total || '') !== fleetGroup;
             }
             const words = (search ? search.value : '').trim().toLowerCase().split(/\s+/).filter(Boolean);
             let shown = 0;
+            const counts = new Map([...tools.querySelectorAll('[data-fleet-revision] [data-filter]')].map(chip => [chip, 0]));
             for (const body of list.querySelectorAll('tbody[data-group]')) {
                 let inBody = 0;
+                const matches = (!fleetGroup || body.dataset.fleetId === fleetGroup)
+                    && (!repeated || /1.*1/.test((body.dataset.failures || '').slice(-Number(tools.dataset.days || 30))));
                 for (const row of body.querySelectorAll('tr[data-search]')) {
                     const flags = (row.getAttribute('data-flags') || '').split(' ');
                     const text = row.getAttribute('data-search') || '';
-                    const ok = (filter === '' || flags.includes(filter)) && words.every((word) => text.includes(word));
+                    if (matches) {
+                        for (const [chip, n] of counts) {
+                            if (!chip.dataset.filter || flags.includes(chip.dataset.filter)) counts.set(chip, n + 1);
+                        }
+                    }
+                    const ok = matches && (filter === '' || flags.includes(filter)) && words.every((word) => text.includes(word));
                     row.hidden = !ok;
                     inBody += ok ? 1 : 0;
                 }
                 body.hidden = inBody === 0;
                 shown += inBody;
             }
+            for (const [chip, n] of counts) chip.querySelector('b').textContent = String(n);
             if (empty) {
                 empty.hidden = shown > 0;
             }
             if (table) {
+                const revealHistory = table.hidden && shown > 0 && table.classList.contains('heatmap');
                 table.hidden = shown === 0;
+                if (revealHistory) table.parentElement.scrollLeft = table.parentElement.scrollWidth;
             }
         };
+        tools.addEventListener('custos:period', apply);
+        tools.addEventListener('change', event => {
+            if (event.target.matches('[data-fleet-group]')) {
+                fleetGroup = event.target.value;
+                apply();
+                save();
+            }
+        });
         tools.addEventListener('click', (event) => {
+            if (event.target.closest('[data-fleet-repeated]')) {
+                repeated = !repeated;
+                apply();
+                save();
+                return;
+            }
             const chip = event.target.closest('[data-filter]');
             if (chip && !chip.disabled) {
                 filter = chip.getAttribute('data-filter') || '';
@@ -1916,14 +2150,18 @@ document.addEventListener('DOMContentLoaded', () => {
         const restore = () => {
             const last = read(id);
             const state = history.state?.key === key + id ? history.state.list
-                : (location.hash === '#return' || last?.posted) ? last : null;
+                : (location.hash === '#return' || (id === 'fleet-list' && location.hash === '#fleet-list') || last?.posted) ? last : null;
             if (state) {
                 if (search) search.value = state.search;
                 filter = state.filter;
+                fleetGroup = state.fleetGroup || '';
+                repeated = !!state.repeated;
+                if (Array.isArray(state.expanded)) tools.dispatchEvent(new CustomEvent('custos:restore-fleet', { detail: state.expanded }));
                 selected = state.selected;
                 posted = false;
             }
             apply();
+            if (Number.isFinite(state?.left)) tools.querySelector('.table-wrap')?.scrollTo(state.left, state.scroll || 0);
             if (last?.posted) {
                 try { sessionStorage.removeItem(key + id); } catch { /* Optional. */ }
             }

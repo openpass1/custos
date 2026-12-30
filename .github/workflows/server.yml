@@ -68,9 +68,9 @@ jobs:
       - name: Check PHP syntax
         run: find src bin public templates lang tools tests -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
 
-      - name: Check file mask examples in the task and template editors
+      - name: Check file masks and wall display rotation
         if: matrix.php == '8.4'
-        run: node --test tests/task-filters.test.cjs
+        run: node --test tests/*.test.cjs
 
       - name: Tests
         env:

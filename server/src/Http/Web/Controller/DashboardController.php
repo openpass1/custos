@@ -29,8 +29,11 @@ final class DashboardController extends Controller
             [$from] = StoragePlanningController::window($this->app);
             $conflict['date'] = ($local->format('H:i') < $from ? $local->modify('-1 day') : $local)->format('Y-m-d');
         }
+        $user = $this->user();
         return $this->render('dashboard/index', [
             'section' => 'dashboard',
+            // localStorage already separates origins. Also separate mounts and accounts across sign-ins.
+            'historyScope' => substr(hash('sha256', $this->request->basePath . "\0" . $user['id'] . "\0" . $user['created_at']), 0, 24),
             'parts' => $this->parts(),
             'refresh' => self::REFRESH_S,
             'storageConflict' => $conflict,
@@ -83,6 +86,7 @@ final class DashboardController extends Controller
             'unread' => $unread ?? $app->notices()->unreadCount(),
         ];
         $fleet = new DashboardFleet($board);
+        $vars['issues'] = $fleet->urgent();
         $zone = $app->config->timezone();
         // Keep the 30-day scan off the normal poll path. Backfilled history and retention changes
         // get a fresh scan within five minutes even if the latest run of each task stays the same.
@@ -99,6 +103,7 @@ final class DashboardController extends Controller
                 $vars['fleet'] = $fleet;
                 $vars['revision'] = $revision;
                 $vars['heatmap'] = $app->analytics()->heatmap($now, $zone);
+                $vars['groupTotals'] = $fleet->totals($vars['heatmap']);
             }
             $parts[$name] = $this->view->partial('dashboard/_' . $name, $vars);
         }

@@ -14,7 +14,7 @@ $available = [
     'caps.tasks' => $canEdit,
     'task.test.action' => $ordinary && TaskTests::supported($machine),
 ];
-if ($linux) {
+if ($workspace !== null) {
     $available += [
         'workspace.right.browse' => !empty($rights['browse']),
         'workspace.right.check' => !empty($rights['check']),
@@ -23,6 +23,10 @@ if ($linux) {
         'workspace.right.application' => !empty($rights['application']),
         'workspace.sftp_title' => !empty($rights['sftp']),
         'caps.cloud' => !empty($rights['cloud']),
+    ];
+}
+if ($linux) {
+    $available += [
         'restore.title' => $canRestore,
         'caps.pickup' => $securePanel && $owner && $canRestore && !$machine['workspace_revoked']
             && RestoreExport::approval($machine['restore_export'] ?? null) !== null,
@@ -52,7 +56,7 @@ $hint = match (true) {
         <?php endforeach ?>
     </ul>
     <p class="note"><?= e(t('caps.legend')) ?></p>
-    <?php if ($workspace !== null && $securePanel): ?>
+    <?php if ($workspaceOpen): ?>
         <a href="<?= e(url($base . '/workspace')) ?>"><?= e(t('workspace.title')) ?></a>
     <?php endif ?>
 </details>
