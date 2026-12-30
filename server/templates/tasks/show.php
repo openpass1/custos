@@ -164,7 +164,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                     <a href="<?= e(url('/runs/' . $task['unreported']['id'])) ?>"><?= e(fmt_time($task['unreported']['started_at'])) ?></a>
                     <?= badge('no_finish') ?>
                 <?php elseif ($task['last_run_id'] !== null): ?>
-                    <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
+                    <?= last_run_link($task, badge($task['last_run_status'])) ?> <?= e(fmt_time($task['last_run_at'])) ?>
                 <?php else: ?><?= e(t('tasks.never')) ?><?php endif ?></dd>
             <dt><?= e(t('tasks.col.last_success')) ?></dt>
             <dd>

@@ -42,7 +42,8 @@ foreach ($running as $item) {
                     $summary = task_summary($task['def'], $check, $agent);
                     $busy = in_array($task['status'], ['running', 'paused'], true);
                     ?>
-                    <tr data-key="t<?= e($task['id']) ?>" data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'], $task['queued'] ? 'q' : '', $edits[$task['id']]['status'] ?? ''])) ?>">
+                    <tr data-key="t<?= e($task['id']) ?>" data-sig="<?= e(implode('|', [$task['status'], implode(',', $task['flags']), (string) $task['last_run_id'],
+                        $task['last_run_available'], $task['queued'] ? 'q' : '', $edits[$task['id']]['status'] ?? ''])) ?>">
                         <td><a href="<?= e(url('/agents/' . $agent['id'] . '/tasks/' . $task['id'])) ?>"><strong><?= e($task['name']) ?></strong></a>
                             <div class="note task-desc" title="<?= e($summary) ?>"><?= e(task_route($task['def'], $check)) ?></div>
                             <small><a href="#copies-<?= e($task['id']) ?>"><?= e(t('machine.copies')) ?></a></small></td>
@@ -68,7 +69,7 @@ foreach ($running as $item) {
                                 <a href="<?= e(url('/runs/' . $task['unreported']['id'])) ?>"><?= e(fmt_time($task['unreported']['started_at'])) ?></a>
                                 <?= badge('no_finish') ?>
                             <?php elseif ($task['last_run_id'] !== null): ?>
-                                <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= e(fmt_time($task['last_run_at'])) ?></a>
+                                <?= last_run_link($task, e(fmt_time($task['last_run_at']))) ?>
                                 <?php if ($task['last_run_status'] !== ($task['status'] === 'ok' ? 'success' : $task['status'])): ?><?= badge($task['last_run_status']) ?><?php endif ?>
                             <?php else: ?>
                                 <span class="note"><?= e(t('tasks.never')) ?></span>

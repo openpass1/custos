@@ -57,7 +57,11 @@ $taskUrl = static fn(string $taskId) => url('/agents/' . $agentId . '/tasks/' . 
             <a href="<?= e($taskUrl($taskId)) ?>"><?= e($task['name']) ?></a>
             <span><?= e($current) ?><?php if ($isRunning): ?><span data-fleet-progress="<?= e($agentId . '/' . $taskId) ?>"></span><?php endif ?></span>
             <?php if (!$isRunning && $task['enabled'] && !$task['queued'] && $task['last_attempt_reported'] && $task['last_run_id'] !== null): ?>
-                <a class="note" href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= e(fmt_time($task['last_run_at'])) ?></a>
+                <?php if ($task['last_run_available']): ?>
+                    <a class="note" href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= e(fmt_time($task['last_run_at'])) ?></a>
+                <?php else: ?>
+                    <span class="note"><?= e(fmt_time($task['last_run_at'])) ?></span>
+                <?php endif ?>
             <?php endif ?>
             <?php if ($task['last_success_at'] !== null && $task['last_success_at'] !== $task['last_run_at']): ?>
                 <span class="note"><?= e(t('dashboard.soft.last_success', ['time' => fmt_time($task['last_success_at'])])) ?></span>
