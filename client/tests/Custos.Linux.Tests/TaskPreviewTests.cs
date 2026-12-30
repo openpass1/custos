@@ -45,15 +45,24 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.Contains("canary.log", cli, StringComparison.Ordinal);
         Assert.DoesNotContain("hidden.txt", cli, StringComparison.Ordinal);
         Assert.Contains(Messages.SelectionRestore, cli, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.MixedCaptureScope, cli, StringComparison.Ordinal);
         Assert.Contains(Messages.ForecastAlwaysFull, cli, StringComparison.Ordinal);
 
         string status = await CliProcess.RunAsync(0, ["test", "--status", "--preview", task.Id], cancellationToken: TestContext.Current.CancellationToken);
         Assert.Contains((await ReadAsync(task, summary)).Text, status, StringComparison.Ordinal);
+        foreach (string output in new[] { cli, status })
+        {
+            Assert.Contains($"custos restore list --task {task.Id}", output, StringComparison.Ordinal);
+            Assert.Contains($"custos restore start --task {task.Id} --set RUN_ID --to EMPTY_FOLDER --existing skip", output, StringComparison.Ordinal);
+            Assert.Contains("--destination DEST_ID", output, StringComparison.Ordinal);
+        }
         var run = await service.RunAsync(task.Id);
         Assert.Equal(RunStatuses.Success, run.Status);
         Assert.Equal(summary.SelectedFiles, run.FilesProcessed);
         string returned = TestPlace.NewFolder("scope-recovered");
-        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--from", target, "--set", run.RunId, "--to", returned]));
+        string list = await CliProcess.RunAsync(0, ["restore", "list", "--task", task.Id], cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Contains(run.RunId, list, StringComparison.Ordinal);
+        Assert.Equal(0, await Commands.RunAsync(["restore", "start", "--task", task.Id, "--set", run.RunId, "--to", returned, "--existing", "skip"]));
         string[] names = Directory.GetFiles(returned, "*", SearchOption.AllDirectories);
         Assert.Equal("explicit", File.ReadAllText(Assert.Single(names, f => Path.GetFileName(f) == "private.log")));
         Assert.Equal("ok", File.ReadAllText(Assert.Single(names, f => Path.GetFileName(f) == "keep.txt")));
@@ -137,6 +146,7 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         Assert.Equal(0, check.Preview.MissingDatabases);
         Assert.Empty(Directory.GetFileSystemEntries(target));
         Assert.Contains("db/sqlite/Customer_orders.sqlite", text, StringComparison.Ordinal);
+        Assert.DoesNotContain(Messages.MixedCaptureScope, text, StringComparison.Ordinal);
         var run = await service.RunAsync(task.Id);
         Assert.Equal(RunStatuses.Success, run.Status);
         Assert.Single(Directory.GetFiles(target, "Customer_orders.sqlite", SearchOption.AllDirectories));
@@ -177,7 +187,11 @@ public sealed class TaskPreviewTests(ServiceFixture service)
         task.Layout.KeepTopDir = false;
         task.Layout.DeleteEmptyDirs = deleteEmptyDirs;
         task = await service.SaveAsync(task);
-        Assert.Equal(2, await Commands.RunAsync(["test", "--preview", task.Id]));
+        var token = TestContext.Current.CancellationToken;
+        string preview = await CliProcess.RunAsync(2, ["test", "--preview", task.Id], cancellationToken: token);
+        Assert.Single(preview.Split(Environment.NewLine), line => line == Messages.MixedCaptureScope);
+        string status = await CliProcess.RunAsync(2, ["test", "--status", task.Id], cancellationToken: token);
+        Assert.Contains(Messages.MixedCaptureScope, status, StringComparison.Ordinal);
         var check = (await service.SnapshotAsync()).States.Single(s => s.TaskId == task.Id).SourceVolume!.PathCheck!;
         Assert.True(check.CheckFailed);
         Assert.Contains(Messages.Format(Messages.DbFolderTaken, source),

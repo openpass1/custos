@@ -242,7 +242,7 @@ final class Releases
     /**
      * The newest release of a part in GitHub's list: version, tag, url (the release page), published_at, the package
      * (zip_name, zip_url, zip_size), prerelease, sha256 (GitHub's digest of the package, when given), sums_url (the release's
-     * SHA256SUMS.txt, when present) and installers (name => address). Desktop releases are selected by their
+     * SHA256SUMS.txt, when present), installers (name => address) and optional panel components. Desktop releases are selected by their
      * DEB/RPM installers, independently of the Linux agent ZIP.
      */
     public static function pick(array $releases, string $part, bool $includePreview = false): ?array
@@ -303,8 +303,30 @@ final class Releases
                 'installers' => $installers,
                 'installer_sha256' => $installerDigests,
             ];
+            if ($part === 'server' && ($components = self::panelComponents($release['body'] ?? null, $version)) !== null) {
+                $best['components'] = $components;
+            }
         }
         return $best;
+    }
+
+    /**
+     * Only cache the three version numbers from the release workflow's inventory line.
+     * The declaration is informational. It has no bearing on package selection or verification.
+     *
+     * @return ?array<string, string>
+     */
+    private static function panelComponents(mixed $body, string $version): ?array
+    {
+        if (!is_string($body) || preg_match_all('~^CUSTOS Panel \S+ — PHPMailer ~m', $body) !== 1) {
+            return null;
+        }
+        $v = '([0-9]{1,6}(?:\.[0-9]{1,6}){2})';
+        $line = '~^CUSTOS Panel ' . $v . ' — PHPMailer ' . $v . ', Chart\.js ' . $v . ', PHP ' . $v . ' \(Windows\)\.\r?$~m';
+        if (!preg_match($line, $body, $match) || $match[1] !== $version) {
+            return null;
+        }
+        return ['PHPMailer' => $match[2], 'Chart.js' => $match[3], 'PHP' => $match[4]];
     }
 
     /** The newest release of a part found by the last check. */

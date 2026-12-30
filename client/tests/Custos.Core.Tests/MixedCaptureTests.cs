@@ -49,6 +49,7 @@ public sealed class MixedCaptureTests
         });
         var (mixed, _) = Run(1, writer);
         Assert.True(writer.Changed);
+        Assert.False(writer.ReportedMixedSet);
         Assert.Equal(RunStatuses.Error, mixed.Status);
         Assert.Equal(Messages.MixedSourceChanged, mixed.ErrorMessage);
         Assert.All(task.Destinations, d => Assert.Equal(firstId, Assert.Single(SetCatalog.Scan(d.Path, task.Id, access)).Header.RunId));
@@ -77,6 +78,7 @@ public sealed class MixedCaptureTests
                     Assert.Equal(content, File.ReadAllText(Path.Combine(restored, "Data", "linked.txt")));
                 }
                 Assert.Equal(content, Sql(Path.Combine(restored, "db", "sqlite", "index.sqlite"), "SELECT content FROM files"));
+                Assert.Contains(Messages.MixedCaptureResult, File.ReadAllText(Path.Combine(restored, "db", "README.txt")), StringComparison.Ordinal);
             }
         }
 
@@ -494,9 +496,11 @@ public sealed class MixedCaptureTests
     private sealed class AfterDump(Action change) : IRunLog
     {
         internal bool Changed { get; private set; }
+        internal bool ReportedMixedSet { get; private set; }
 
         public void Write(RunLogLevel level, string message)
         {
+            ReportedMixedSet |= message == Messages.MixedCaptureResult;
             if (!Changed && message.StartsWith(Messages.DumpWritten.Split('{')[0], StringComparison.Ordinal))
             {
                 Changed = true;

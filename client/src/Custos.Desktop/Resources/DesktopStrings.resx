@@ -574,6 +574,12 @@
   <data name="RestoreSetHint" xml:space="preserve">
     <value>{0} files · {1} · {2}</value>
   </data>
+  <data name="RestoreCopyFrom" xml:space="preserve">
+    <value>Backup location — {0}</value>
+  </data>
+  <data name="RestoreTaskUnavailable" xml:space="preserve">
+    <value>The selected task is missing from the current list. Reopen Restore after the list updates or choose a source manually.</value>
+  </data>
   <data name="LinuxCloudAppMissing" xml:space="preserve">
     <value>Enter the client ID of your application for {0}, then continue signing in here.</value>
   </data>
@@ -2012,6 +2018,12 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   </data>
   <data name="RecoveryHelp" xml:space="preserve">
     <value>Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A receipt kept with the backup can be replaced along with it.</value>
+  </data>
+  <data name="RecoveryTrial" xml:space="preserve">
+    <value>Trial restore with the service receipt</value>
+  </data>
+  <data name="RecoveryTrialConsent" xml:space="preserve">
+    <value>I trust the receipt from the service history and have reviewed the instructions and warnings.</value>
   </data>
   <data name="RecoveryExport" xml:space="preserve">
     <value>Export receipt for this restore point…</value>

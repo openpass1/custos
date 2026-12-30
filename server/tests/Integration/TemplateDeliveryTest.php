@@ -8,7 +8,10 @@ use Custos\App;
 use Custos\Domain\Input;
 use Custos\Domain\TaskForm;
 use Custos\Infra\Crypto;
+use Custos\Infra\Time;
 use Custos\Tests\TestEnv;
+use Custos\Tools\AgentClient;
+use Custos\Tools\ApiResult;
 use PHPUnit\Framework\TestCase;
 
 final class TemplateDeliveryTest extends TestCase
@@ -34,15 +37,43 @@ final class TemplateDeliveryTest extends TestCase
         $this->app->configSnapshots()->apply($this->agentId, new Input($data), json_encode($data));
     }
 
-    private function template(string $name = 'Shared'): array
+    private function heartbeat(array $state = []): array
+    {
+        return $this->heartbeatResponse($state)->data()['commands'];
+    }
+
+    private function heartbeatResponse(array $state): ApiResult
+    {
+        $client = new AgentClient('http://custos.test', TestEnv::agentKey(1), $this->agentId,
+            $this->app->keys()->publicPem(), TestEnv::transport($this->app));
+        $response = $client->call('POST', 'agent/heartbeat', $state + [
+            'agent_version' => '2.0.1', 'config_revision' => 1, 'time_zone' => 'UTC', 'state' => 'idle', 'queue' => [],
+        ]);
+        $this->assertTrue($response->ok(), $response->describe());
+        return $response;
+    }
+
+    private function template(string $name = 'Shared', string $kind = 'unc', bool $shorten = false): array
     {
         $task = TaskForm::defaults();
         $task['name'] = $name;
-        $task['sources'] = [['id' => Crypto::uuid4(), 'kind' => 'folder', 'path' => 'D:\\Data']];
-        $account = Crypto::uuid4();
-        $task['destinations'] = [['id' => Crypto::uuid4(), 'kind' => 'unc', 'path' => '//nas/backups', 'credential_id' => $account]];
+        $task['sources'] = [['id' => Crypto::uuid4(), 'kind' => 'folder', 'path' => $kind === 'unc' ? 'D:\\Data' : '/srv/data']];
+        if ($shorten) {
+            $task['layout']['shorten_incompatible_paths'] = true;
+        }
+        $credentials = $kind === 'unc' ? [Crypto::uuid4() => ['kind' => 'windows', 'user' => 'backup']] : [];
+        $task['destinations'] = [['id' => Crypto::uuid4(), 'kind' => $kind, 'path' => $kind === 'unc' ? '//nas/backups' : 'Backups',
+            'credential_id' => array_key_first($credentials)]];
         $templates = $this->app->templates();
-        return $templates->find($templates->save(null, $task, [$account => ['kind' => 'windows', 'user' => 'backup']], 'admin'));
+        return $templates->find($templates->save(null, $task, $credentials, 'admin'));
+    }
+
+    private function revise(array $template): array
+    {
+        $templates = $this->app->templates();
+        $template['task']['comment'] = 'Second revision';
+        $templates->save($template['id'], $template['task'], $template['credential_list'], 'admin', 1);
+        return $templates->find($template['id']);
     }
 
     private function apply(array $template): string
@@ -52,6 +83,175 @@ final class TemplateDeliveryTest extends TestCase
         $sent = $this->app->templates()->apply($template, [$agent], $passwords, self::USER)[0];
         $this->assertNull($sent['error']);
         return $sent['command'];
+    }
+
+    private function expireAndClean(string $id): void
+    {
+        $now = time();
+        $commands = $this->app->commands();
+        $commands->expire($now + 8 * 86400);
+        $this->assertSame('expired', $commands->find($id)['status']);
+        $this->app->settings()->set('history_months', '1');
+        $this->app->maintenance()->cleanup($now + 40 * 86400);
+        $this->assertNull($commands->find($id));
+    }
+
+    public function testTemplateCreateAndUpdateMatchTheLinuxServiceFixture(): void
+    {
+        $linux = ['edition' => 'linux'];
+        $this->assertSame([], $this->heartbeat($linux));
+        $task = TaskForm::defaults($linux);
+        $task['name'] = 'Panel template contract';
+        $task['enabled'] = false;
+        $task['comment'] = 'First revision';
+        $task['schedule']['type'] = 'manual';
+        $task['sources'] = [['id' => Crypto::uuid4(), 'kind' => 'folder', 'path' => '/srv/custos-fixture/source']];
+        $task['destinations'] = [['id' => Crypto::uuid4(), 'kind' => 'local', 'path' => '/srv/custos-fixture/destination']];
+        $templates = $this->app->templates();
+        $template = $templates->find($templates->save(null, $task, [], 'admin'));
+        $answers = [];
+        foreach ([1, 2] as $revision) {
+            $id = $this->apply($template);
+            $response = $this->heartbeatResponse($linux + ['config_revision' => $revision]);
+            // Keep empty objects distinct from lists when passing the actual A.4 commands to .NET.
+            $commands = json_decode($response->body, flags: JSON_THROW_ON_ERROR)->commands;
+            $this->assertSame([$id], array_column($commands, 'id'));
+            $this->assertSame($revision - 1, $commands[0]->payload->base_revision);
+            $this->assertSame($revision - 1, $commands[0]->payload->task->revision);
+            $answers[] = ['commands' => $commands];
+            if ($revision === 1) {
+                $this->app->commands()->result($this->agentId, $id, new Input(['status' => 'done']));
+                $installed = $response->data()['commands'][0]['payload']['task'];
+                $installed['revision'] = 1;
+                $this->snapshot(2, [$installed]);
+                $template = $this->revise($template);
+            }
+        }
+
+        // A single map preserves identity across revisions, including the source and destination.
+        $ids = [];
+        $stableId = function (string $id) use (&$ids): string {
+            $this->assertMatchesRegularExpression('/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/D', $id);
+            return $ids[$id] ??= sprintf('10000000-0000-4000-8000-%012d', count($ids) + 1);
+        };
+        foreach ($answers as $answer) {
+            $command = $answer['commands'][0];
+            $task = $command->payload->task;
+            $command->id = $stableId($command->id);
+            $task->id = $stableId($task->id);
+            $task->sources[0]->id = $stableId($task->sources[0]->id);
+            $task->destinations[0]->id = $stableId($task->destinations[0]->id);
+            $this->assertSame($task->updated_at, Time::iso(Time::parseIso($task->updated_at)));
+            $this->assertSame($command->expires_at, Time::iso(Time::parseIso($command->expires_at)));
+            $this->assertGreaterThan($task->updated_at, $command->expires_at);
+            $task->updated_at = '2030-01-01T00:00:00Z';
+            $command->expires_at = '2030-01-08T00:00:00Z';
+        }
+        $fixture = dirname(__DIR__, 3) . '/client/tests/fixtures/panel/template-delivery.json';
+        $this->assertJsonStringEqualsJsonFile($fixture, json_encode($answers, JSON_THROW_ON_ERROR));
+    }
+
+    public function testShorteningWaitsForSupportWithoutAConfigurationChange(): void
+    {
+        $id = $this->apply($this->template(shorten: true));
+        $this->assertSame([], $this->heartbeat(['agent_version' => '1.7.1']));
+        $this->assertSame('queued', $this->app->commands()->find($id)['status']);
+
+        $supported = ['agent_version' => '1.7.2'];
+        $sent = $this->heartbeat($supported);
+        $this->assertSame([$id], array_column($sent, 'id'));
+        $this->assertTrue($sent[0]['payload']['task']['layout']['shorten_incompatible_paths']);
+        $this->assertSame([], $this->heartbeat($supported));
+    }
+
+    public function testUndeliveredFirstAssignmentCanBeRetriedAfterExpiryAndCleanup(): void
+    {
+        $template = $this->template(shorten: true);
+        $id = $this->apply($template);
+        $this->assertSame([], $this->heartbeat(['agent_version' => '1.7.1']));
+        $queued = $this->app->commands()->find($id);
+        $this->assertSame('queued', $queued['status']);
+        $this->assertNull($queued['delivered_at']);
+        $this->assertNull($this->app->tasks()->find($this->agentId, $queued['task_id']));
+        $this->expireAndClean($id);
+
+        $this->assertSame([], $this->heartbeat());
+        $retry = $this->apply($template);
+        $this->assertNotSame($id, $retry);
+        $sent = $this->heartbeat();
+        $this->assertSame([$retry], array_column($sent, 'id'));
+        $this->assertSame($queued['task_id'], $sent[0]['payload']['task']['id']);
+        $this->assertSame(0, $sent[0]['payload']['base_revision']);
+        $this->assertTrue($sent[0]['payload']['require_base_revision']);
+    }
+
+    public function testUnansweredDeliveryStillBlocksReplacementAfterExpiryAndCleanup(): void
+    {
+        $template = $this->template();
+        $id = $this->apply($template);
+        $this->assertSame([$id], array_column($this->heartbeat(), 'id'));
+        $this->assertNotNull($this->app->commands()->find($id)['delivered_at']);
+        $this->expireAndClean($id);
+
+        $templates = $this->app->templates();
+        $this->assertNull($templates->links($template['id'])[0]['command_done']);
+        $agent = $this->app->agents()->find($this->agentId);
+        $passwords = array_fill_keys(array_keys($template['credential_list']), 'example-password');
+        $attempt = $templates->apply($this->revise($template), [$agent], $passwords, self::USER)[0];
+        $this->assertSame('templates.apply.link_conflict', $attempt['error']['key']);
+        $this->assertNull($attempt['command']);
+        $this->assertSame([], $this->heartbeat());
+    }
+
+    public function testLinuxCloudTemplateWaitsForCloudSupportWithTheSameAccount(): void
+    {
+        $account = ['id' => Crypto::uuid4(), 'kind' => 'gdrive', 'user' => 'sample-account', 'has_secret' => true];
+        $this->snapshot(2, [], [$account]);
+        $linux = ['edition' => 'linux', 'config_revision' => 2];
+        $supported = $linux + ['cloud_destinations' => true];
+        $this->heartbeat($supported);
+        $id = $this->apply($this->template(kind: 'gdrive'));
+        $this->assertSame([], $this->heartbeat($linux + ['cloud_destinations' => false]));
+        $this->assertSame('queued', $this->app->commands()->find($id)['status']);
+
+        $sent = $this->heartbeat($supported);
+        $this->assertSame([$id], array_column($sent, 'id'));
+        $this->assertSame($account['id'], $sent[0]['payload']['task']['destinations'][0]['credential_id']);
+        $this->assertSame([$account['id'] => hash('sha256', $account['user'])], $sent[0]['payload']['cloud_bindings']);
+        $this->assertSame([], $this->heartbeat($supported));
+    }
+
+    public function testEditingATemplateDoesNotReplaceTheConfirmedRevisionInTransit(): void
+    {
+        $template = $this->template();
+        $id = $this->apply($template);
+        $this->assertSame(2, (int) $this->revise($template)['revision']);
+        $sent = $this->heartbeat();
+        $this->assertSame([$id], array_column($sent, 'id'));
+        $this->assertSame($template['task']['comment'], $sent[0]['payload']['task']['comment']);
+        $this->assertSame(1, (int) $this->app->templates()->links($template['id'])[0]['template_revision']);
+        $this->assertSame([], $this->heartbeat());
+    }
+
+    public function testLateResultForExpiredDeliveryCannotConfirmANewerDistribution(): void
+    {
+        $commands = $this->app->commands();
+        $template = $this->template();
+        $first = $this->apply($template);
+        $this->assertSame([$first], array_column($this->heartbeat(), 'id'));
+        $commands->expire(time() + 8 * 86400);
+        $this->assertSame('expired', $commands->find($first)['status']);
+        $second = $this->apply($this->revise($template));
+
+        $commands->result($this->agentId, $first, new Input(['status' => 'done']));
+        $commands->result($this->agentId, $first, new Input(['status' => 'rejected']));
+        $this->assertSame('done', $commands->find($first)['status']);
+        $link = $this->app->templates()->links($template['id'])[0];
+        $this->assertSame($second, $link['command_id']);
+        $this->assertNull($link['command_done']);
+        $this->assertSame('queued', $link['command_status']);
+        $this->assertSame([$second], array_column($this->heartbeat(), 'id'));
+        $this->assertSame([], $this->heartbeat());
     }
 
     public function testDeliveryWaitsForSnapshotAndRefusesAnInterveningEdit(): void

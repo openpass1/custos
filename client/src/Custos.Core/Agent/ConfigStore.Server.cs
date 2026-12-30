@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Custos.Core.Backup;
@@ -262,13 +263,22 @@ public sealed partial class ConfigStore
     /// </summary>
     /// <exception cref="ConfigException">The task or an account is not valid.</exception>
     public ServerTaskChange UpsertFromServer(JsonElement taskJson, int baseRevision, IReadOnlyList<ServerCredential> credentials,
-        DateTimeOffset now, bool requireBaseRevision = false)
+        DateTimeOffset now, bool requireBaseRevision = false, JsonElement cloudBindings = default)
     {
         ArgumentNullException.ThrowIfNull(credentials);
+        // A.4 delivery metadata must never become task extension data or travel with an export.
+        if (taskJson.ValueKind == JsonValueKind.Object && taskJson.TryGetProperty("cloud_bindings", out _))
+        {
+            throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+        }
         TaskDefinition task;
         try
         {
             task = taskJson.Deserialize(ConfigJsonContext.Default.TaskDefinition) ?? throw new ConfigException(Messages.MonitorTaskNotObject);
+        }
+        catch (JsonException) when (cloudBindings.ValueKind != JsonValueKind.Undefined)
+        {
+            throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
         }
         catch (JsonException ex)
         {
@@ -284,6 +294,12 @@ public sealed partial class ConfigStore
 
         lock (_lock)
         {
+            // A local reconnect can reuse a credential ID without editing this task. Compare the A.6
+            // labels while holding the same lock as SaveCloudAccount, before touching any credentials.
+            if (cloudBindings.ValueKind != JsonValueKind.Undefined && (!requireBaseRevision || !MatchesCloudBindings(task, cloudBindings)))
+            {
+                throw new ConfigException(ServerTaskRevision.Conflict) { IsConflict = true };
+            }
             Normalize(task);
             var existing = Find(task.Id);
             // The heartbeat used to deliver a template can race a local save. Check the same task
@@ -384,6 +400,53 @@ public sealed partial class ConfigStore
             WriteTasks(tasks);
             return new ServerTaskChange(task.Clone(), existing?.Clone(), conflict ? existing!.Clone() : null);
         }
+    }
+
+    private bool MatchesCloudBindings(TaskDefinition task, JsonElement bindings)
+    {
+        if (bindings.ValueKind != JsonValueKind.Object || task.Destinations is not { Count: > 0 })
+        {
+            return false;
+        }
+        var expected = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var destination in task.Destinations)
+        {
+            if (destination is null)
+            {
+                return false;
+            }
+            var id = destination.CredentialId;
+            var stored = id is null ? null : FindCredential(id);
+            if (!DestinationKinds.IsCloudDrive(destination.Kind))
+            {
+                if (CredentialKinds.IsCloud(stored?.Credential.Kind))
+                {
+                    return false;
+                }
+                continue;
+            }
+            if (id is not { Length: 36 } || !Guid.TryParseExact(id, "D", out var key) || key == Guid.Empty
+                || stored?.SecretDpapi is not { Length: > 0 } || stored.Credential.Kind != DestinationKinds.CredentialKind(destination.Kind)
+                || string.IsNullOrWhiteSpace(stored.Credential.User))
+            {
+                return false;
+            }
+            // Several destinations may use one account. Hash exactly the UTF-8 label sent in A.6.
+            expected[id] = MonitorCrypto.Sha256Hex(Encoding.UTF8.GetBytes(stored.Credential.User));
+        }
+        if (expected.Count == 0)
+        {
+            return false;
+        }
+        foreach (var pair in bindings.EnumerateObject())
+        {
+            // Enumerating the wire object and removing each match also rejects duplicate and extra IDs.
+            if (!expected.Remove(pair.Name, out var digest) || pair.Value.ValueKind != JsonValueKind.String || !pair.Value.ValueEquals(digest))
+            {
+                return false;
+            }
+        }
+        return expected.Count == 0;
     }
 
     /// <summary><c>task.enable</c> and <c>task.disable</c> (A.4): a new revision with the other state.</summary>

@@ -7,6 +7,7 @@ namespace Custos\Http\Web\Controller;
 use Custos\Domain\Agents;
 use Custos\Domain\ApplicationTasks;
 use Custos\Domain\Commands;
+use Custos\Domain\Reports;
 use Custos\Domain\TaskDiff;
 use Custos\Domain\TaskEdits;
 use Custos\Domain\TaskForm;
@@ -114,7 +115,8 @@ final class TasksController extends Controller
         $sftp = in_array('sftp', array_column((array) ($task['def']['destinations'] ?? []), 'kind'), true);
         $access = Workspace::protectedTask($task) || $application || $sftp ? $workspace->access($agent, (int) $this->user()['id']) : null;
         $runs = $db->all(
-            'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ? ORDER BY r.started_at DESC LIMIT 20',
+            'SELECT r.*, ? AS task_name FROM runs r WHERE r.agent_id = ? AND r.task_id = ?
+             ORDER BY ' . Reports::LATEST_SQL . ' LIMIT 20',
             [$task['name'], $agentId, $taskId]
         );
         foreach ($runs as $i => $run) {
@@ -140,7 +142,11 @@ final class TasksController extends Controller
                 [$agentId, $taskId]
             ),
             'slots' => $db->all(
-                'SELECT * FROM expected_slots WHERE agent_id = ? AND task_id = ? AND slot_at >= ? ORDER BY slot_at DESC LIMIT 200',
+                'SELECT s.slot_at, s.kind, s.result, s.closed_at, s.closed_by, r.id AS run_id, c.id AS closed_run_id
+                 FROM expected_slots s
+                 LEFT JOIN runs r ON r.id = s.run_id AND r.agent_id = s.agent_id AND r.task_id = s.task_id
+                 LEFT JOIN runs c ON c.id = s.closed_run_id AND c.agent_id = s.agent_id AND c.task_id = s.task_id
+                 WHERE s.agent_id = ? AND s.task_id = ? AND s.slot_at >= ? ORDER BY s.slot_at DESC LIMIT 200',
                 [$agentId, $taskId, Time::db(time() - self::SLOT_DAYS * 86400)]
             ),
             'runs' => $runs,
@@ -325,7 +331,12 @@ final class TasksController extends Controller
         if (!$form->valid()) {
             return $this->editor($agent, $form->view, $form->errors, null, true, 422);
         }
-        $this->app->taskEdits()->save($agent, $form, 0, $this->user());
+        try {
+            $this->app->taskEdits()->save($agent, $form, 0, $this->user());
+        } catch (\DomainException $e) {
+            $this->session->flash('error', $this->t($e->getMessage()));
+            return $this->redirect('/agents/' . $agent['id']);
+        }
         $this->audit('task.create', 'agent', $agent['id'], ['name' => Agents::name($agent), 'task' => $form->view['name']]);
         $this->session->flash('info', $this->t('task_form.flash.created'));
         return $this->redirect('/agents/' . $agent['id'] . '/tasks/' . $base['id']);

@@ -12,31 +12,48 @@ internal sealed partial class AgentService
     // The runner leaves each request visible and cancellable while it waits on updates and checks permissions.
     private readonly Lock _queueGate = new();
 
+    internal TimeProvider ScheduleClock { private get; init; } = TimeProvider.System;
+
+    // A null value means the slot was in the future at startup. A refusal stays until its delete commits.
+    private readonly Dictionary<QueuedRun, string?> _waitingForClock = [];
+
+    private static string? MissedOnRestart(TaskDefinition task, ScheduledRun pending, DateTimeOffset now)
+    {
+        var limit = task.Schedule.CatchUp ? SlotPlanner.CatchUpWindow : SlotPlanner.Grace;
+        return !pending.Expired && now - pending.ScheduledFor <= limit ? null
+            : Messages.Format(task.Schedule.CatchUp ? Messages.MissedTooOld : Messages.MissedNoCatchUp,
+                task.Name, pending.ScheduledFor.ToLocalTime().ToString("g", Messages.FormatCulture));
+    }
+
     private void RecoverScheduledRuns(DateTimeOffset now)
     {
         foreach (var pending in Database.PendingScheduledRuns())
         {
             var task = _config.GetTask(pending.TaskId);
             string? refusal;
+            bool expired = false;
             if (task is null)
             {
                 refusal = Messages.ConfigTaskGone;
             }
-            else if (!pending.Matches(task) || pending.ScheduledFor > now || !_lastSlots.TryGetValue(task.Id, out var slot)
+            else if (!pending.Matches(task) || !_lastSlots.TryGetValue(task.Id, out var slot)
                 || slot < pending.ScheduledFor || pending.Trigger is not (RunTriggers.Schedule or RunTriggers.CatchUp))
             {
                 refusal = Messages.HelperPlanExpired;
             }
-            else if (now - pending.ScheduledFor > SlotPlanner.CatchUpWindow ||
-                     !task.Schedule.CatchUp && now - pending.ScheduledFor > SlotPlanner.Grace)
+            else if (MissedOnRestart(task, pending, now) is { } missed)
             {
-                refusal = Messages.Format(task.Schedule.CatchUp ? Messages.MissedTooOld : Messages.MissedNoCatchUp,
-                    task.Name, pending.ScheduledFor.ToLocalTime().ToString("g", Messages.FormatCulture));
+                refusal = missed;
+                expired = true;
             }
             else
             {
                 // Enqueue reconstructs only local scheduling metadata, never a user or a remote approval.
                 refusal = Enqueue(task, pending.Trigger, pending.ScheduledFor, null, recovered: pending);
+                if (refusal is null && pending.ScheduledFor > now && _queue.Find(task.Id) is { } queued)
+                {
+                    _waitingForClock.Add(queued, null);
+                }
                 // The worker starts before the first normal schedule check. Coalesce any later slot
                 // missed during downtime while the original accepted run is still in the queue.
                 if (refusal is null && SlotPlanner.Check(task.Schedule, slot, now, TimeZoneInfo.Local).Slot is { } later)
@@ -48,9 +65,84 @@ internal sealed partial class AgentService
             }
             if (refusal is not null)
             {
-                Database.CancelScheduledRun(pending);
-                Log(LogLineLevels.Warning, Messages.Format(Messages.RemovedFromQueue, task?.Name ?? pending.TaskId, refusal), pending.TaskId);
+                string message = Messages.Format(Messages.RemovedFromQueue, task?.Name ?? pending.TaskId, refusal);
+                if (TryDatabase(db =>
+                {
+                    if (expired)
+                    {
+                        db.MarkScheduledRunExpired(pending);
+                    }
+                    db.CancelScheduledRun(pending);
+                    return true;
+                }))
+                {
+                    Log(LogLineLevels.Warning, message, pending.TaskId);
+                }
+                else if (expired && task is not null && Enqueue(task, pending.Trigger, pending.ScheduledFor, null, recovered: pending) is null
+                    && _queue.Find(task.Id) is { } queued)
+                {
+                    // Retry the failed cancellation without blocking startup or admitting the expired backup.
+                    _waitingForClock.Add(queued, message);
+                }
             }
+        }
+    }
+
+    // The scheduler checks even during a long backup. Once a slot is admitted, time spent in the
+    // queue no longer counts against its grace period. A replacement must never inherit this check.
+    private void CheckRecoveredSlots(DateTimeOffset now)
+    {
+        lock (_queueGate)
+        {
+            foreach (var queued in _waitingForClock.Keys.ToArray())
+            {
+                CheckRecoveredSlot(queued, now);
+            }
+        }
+    }
+
+    private bool CheckRecoveredSlot(QueuedRun queued, DateTimeOffset now)
+    {
+        lock (_queueGate)
+        {
+            if (queued.PendingSlot is not { } pending || !_waitingForClock.TryGetValue(queued, out var refusal))
+            {
+                return true;
+            }
+            if (_queue.Find(queued.TaskId) != queued)
+            {
+                _waitingForClock.Remove(queued);
+                return false;
+            }
+            if (refusal is null)
+            {
+                if (pending.ScheduledFor > now)
+                {
+                    return false;
+                }
+                if (_config.GetTask(pending.TaskId) is { } task && pending.Matches(task)
+                    && MissedOnRestart(task, pending, now) is { } reason)
+                {
+                    refusal = Messages.Format(Messages.RemovedFromQueue, task.Name, reason);
+                    _waitingForClock[queued] = refusal;
+                }
+            }
+            if (refusal is not null)
+            {
+                try
+                {
+                    Database.MarkScheduledRunExpired(pending);
+                    RefuseQueued(queued, refusal);
+                }
+                catch (Microsoft.Data.Sqlite.SqliteException ex)
+                {
+                    // Retry only this refusal. Even another clock correction cannot readmit the slot.
+                    ServiceLog.DatabaseFailed(logger, ex);
+                    return false;
+                }
+            }
+            _waitingForClock.Remove(queued);
+            return refusal is null;
         }
     }
 
@@ -231,6 +323,11 @@ internal sealed partial class AgentService
             }
             if (queued.PendingSlot is { } pending)
             {
+                // The clock may have moved back while waiting for an update or checking permissions.
+                if (record.StartedAt < pending.ScheduledFor || pending.ScheduledFor > ScheduleClock.GetUtcNow())
+                {
+                    return false;
+                }
                 // SaveRun and removal commit together. This cannot use the best-effort history path.
                 if (_config.GetTask(task.Id) is not { } current || !pending.Matches(current)
                     || !Database.StartScheduledRun(pending, record, task))

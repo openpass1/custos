@@ -182,6 +182,43 @@ public sealed class AgentDatabaseTests : IDisposable
     }
 
     [Fact]
+    public void Expired_slot_survives_restart_as_refused_and_cannot_consume_a_replacement()
+    {
+        var task = new TaskDefinition { Revision = 1 };
+        var slot = ScheduledRun.For(task, RunTriggers.Schedule, Start, Start);
+        Assert.True(_database.QueueScheduledRun(slot));
+        _database.MarkScheduledRunExpired(slot);
+        _database.MarkScheduledRunExpired(slot);
+        string path = _temp.Combine("db", "custos.db");
+        var restart = new AgentDatabase(path);
+        var expired = Assert.Single(restart.PendingScheduledRuns());
+        Assert.Equal(slot with { Expired = true }, expired);
+        Assert.False(restart.QueueScheduledRun(expired));
+        var record = Record("refused", task.Id, Start, null);
+        Assert.False(restart.StartScheduledRun(expired, record, task));
+        Assert.False(restart.StartScheduledRun(slot, record, task)); // The runner still has the pre-expiry object.
+        Assert.Empty(restart.GetHistory(task.Id, 1));
+
+        // A service from before the expiry fix reads the binding literally on a package rollback.
+        using (var connection = new SqliteConnection($"Data Source={path};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "SELECT task_binding FROM scheduled_runs";
+            var oldReader = slot with { TaskBinding = Assert.IsType<string>(command.ExecuteScalar()) };
+            Assert.False(oldReader.Matches(task));
+        }
+
+        var next = ScheduledRun.For(task, RunTriggers.Schedule, Start.AddMonths(1), Start.AddMonths(1));
+        Assert.True(restart.QueueScheduledRun(next));
+        restart.MarkScheduledRunExpired(slot);
+        restart.CancelScheduledRun(expired);
+        Assert.Equal(next, Assert.Single(restart.PendingScheduledRuns()));
+        Assert.True(restart.StartScheduledRun(next, Record("next", task.Id, next.ScheduledFor, null), task));
+        Assert.Empty(restart.PendingScheduledRuns());
+    }
+
+    [Fact]
     public void Cancellation_does_not_rewind_the_cursor_or_cancel_a_newer_request()
     {
         var task = new TaskDefinition { Revision = 1 };

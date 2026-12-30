@@ -191,6 +191,8 @@ DemoScan	looking for files: 12 640	поиск файлов: 12 640
 DemoLocked	the file is in use by another program, taken from the shadow copy: Reports\2026-11 budget.xlsx	файл занят другой программой, взят из теневой копии: Reports\2026-11 budget.xlsx
 HistoryOpenLog	Double-click a run to see its log.	Двойной щелчок по запуску открывает его журнал.
 RestoreSetHint	{0} files · {1} · {2}	{0} файлов · {1} · {2}
+RestoreCopyFrom	Backup location — {0}	Место хранения копии — {0}
+RestoreTaskUnavailable	The selected task is missing from the current list. Reopen Restore after the list updates or choose a source manually.	Выбранного задания пока нет в списке. Откройте восстановление после обновления списка или выберите источник вручную.
 
 # ---- Cloud sign-in on Linux
 LinuxCloudAppMissing	Enter the client ID of your application for {0}, then continue signing in here.	Для входа в {0} укажите Client ID собственного приложения, затем продолжите вход в этом окне.
@@ -686,6 +688,8 @@ TemplateChangeDeadline	This plan is valid for 10 minutes. The service will check
 # Recovery receipts and instructions
 RecoveryReceipt	CUSTOS recovery receipt	Квитанция восстановления CUSTOS
 RecoveryHelp	Use a receipt from a trusted administrator. Save it on a separate device before you need to restore. A receipt kept with the backup can be replaced along with it.	Используйте квитанцию от доверенного администратора. Заранее сохраните её на отдельном носителе. Квитанцию рядом с копией можно подменить вместе с ней.
+RecoveryTrial	Trial restore with the service receipt	Пробное восстановление по квитанции службы
+RecoveryTrialConsent	I trust the receipt from the service history and have reviewed the instructions and warnings.	Я доверяю квитанции из истории службы и ознакомился с инструкцией и предупреждениями.
 RecoveryExport	Export receipt for this restore point…	Сохранить квитанцию выбранной точки…
 RecoveryExported	Receipt saved. Keep it separate from the backup and protect it from changes.	Квитанция сохранена. Храните её отдельно от копии и защитите от изменений.
 RecoveryOpen	Open a trusted receipt…	Открыть доверенную квитанцию…

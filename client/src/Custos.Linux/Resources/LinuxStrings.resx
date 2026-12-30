@@ -267,6 +267,12 @@ custos paths &lt;task name or ID&gt; --shorten on|off
   <data name="CliTestReport" xml:space="preserve">
     <value>Full report: {0}</value>
   </data>
+  <data name="CliTestRestore" xml:space="preserve">
+    <value>After the first backup, list the available dates as an administrator.
+  custos restore list --task {0}
+For a trial restore, replace RUN_ID with the selected ID and EMPTY_FOLDER with the absolute path to a separate empty folder. If the set is listed more than once, add --destination DEST_ID.
+  custos restore start --task {0} --set RUN_ID --to EMPTY_FOLDER --existing skip</value>
+  </data>
   <data name="CliQueued" xml:space="preserve">
     <value>Queued.</value>
   </data>

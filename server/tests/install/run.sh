@@ -12,16 +12,28 @@ set -euo pipefail
 base=$1
 package=$(realpath "$2")
 root=$(cd "$(dirname "$0")/../../.." && pwd)
-name="custos-install-test-$$"
 password='Test-password-1'
 work=$(mktemp -d)
+name="custos-install-${work##*/}"
+network=
+url=http://localhost
 
-cleanup() { docker rm -f "$name" > /dev/null 2>&1 || true; rm -rf "$work"; }
+cleanup() {
+    docker rm -f "$name" > /dev/null 2>&1 || true
+    if [ -n "$network" ]; then docker network rm "$network" > /dev/null || true; fi
+    rm -rf "$work"
+}
 trap cleanup EXIT
 
 step() { printf '\n### %s\n' "$*"; }
 fail() { printf '\n[FAIL] %s\n' "$*" >&2; exit 1; }
 in_box() { docker exec "$name" bash -c "$1"; }
+check_lan() {
+    [ -n "$network" ] || return 0
+    step "Check the HTTP login from another machine on the private network ($1)"
+    docker run --rm -i --pull never --network "$network" "$base" \
+        timeout 30 bash -s -- "$address" "$1" < "$root/server/tests/install/lan.sh"
+}
 
 step "Container $base"
 # --init: a small init process reaps the processes that the init scripts stop. Without it a stopped php-fpm stays
@@ -31,12 +43,22 @@ docker run -d --init --name "$name" \
     -v "$package:/opt/custos-server.zip:ro" \
     "$base" sleep infinity > /dev/null
 
+# Cover a LAN name and a LAN IP in the existing matrix. Keep the two localhost installations.
+# Only the installer needs the default bridge for system packages. The peer has no external route.
+if [ "$base" = debian:13 ] || [ "$base" = ubuntu:24.04 ]; then
+    network=$(docker network create --internal "$name-lan")
+    docker network connect --alias panel.test "$network" "$name"
+    address=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$name-lan\").IPAddress}}" "$name")
+    if [ "$base" = debian:13 ]; then url=http://panel.test; else url="http://$address"; fi
+fi
+
 step "Install without questions"
 docker exec -e CUSTOS_ADMIN_PASSWORD="$password" "$name" \
-    bash /opt/install.sh --yes --package=/opt/custos-server.zip --url=http://localhost --admin=admin \
+    bash /opt/install.sh --yes --package=/opt/custos-server.zip --url="$url" --admin=admin \
         --language=en --timezone=Europe/Berlin | tee "$work"/install.txt | sed '/Connection string:/d'
 connection=$(sed -nE 's/^[[:space:]]*Connection string:[[:space:]]+(http[^ ]+).*/\1/p' "$work"/install.txt | tail -n 1)
 [ -n "$connection" ] || fail "The script printed no connection string."
+[[ "$connection" == "$url#"* ]] || fail "The connection string did not keep the requested HTTP address."
 grep -qE "^  Connection string:  $connection\$" "$work"/install.txt \
     || fail "The summary at the end does not show the connection string."
 grep -q 'Add a cron job' "$work"/install.txt && fail "The output asks to add the cron job that the script has added."
@@ -68,6 +90,10 @@ echo "$health"
 in_box 'grep -q "cron.php" /etc/cron.d/custos' || fail "No cron job."
 [ "$(in_box 'stat -c "%U %a" /var/www/custos/server/config/config.php')" = 'custos 600' ] \
     || fail "config.php must belong to custos with mode 600."
+old=$(unzip -p "$package" server/src/App.php | sed -nE "s/.*const VERSION = '([^']+)'.*/\1/p")
+[ -n "$old" ] || fail "No version in the package."
+in_box 'cd /var/www/custos/server && sha256sum config/config.php config/keys/server.{key,pub} > /tmp/installed.sha256'
+check_lan "$old"
 
 step "A fake agent registers"
 in_box "cd /var/www/custos/server && runuser -u custos -- php$php tools/fake-agent.php --connect='$connection' --once" \
@@ -94,8 +120,6 @@ health=$(in_box 'curl -s http://localhost/api/health')
 
 step "Update to a newer version, then an older package is refused"
 # The same package with the version X.Y.Z.1, zipped the way the Release workflow zips it.
-old=$(unzip -p "$package" server/src/App.php | sed -nE "s/.*const VERSION = '([^']+)'.*/\1/p")
-[ -n "$old" ] || fail "No version in the package."
 newer="$old.1"
 (cd "$work" && unzip -q "$package" \
     && sed -i "s/const VERSION = '[^']*'/const VERSION = '$newer'/" server/src/App.php \
@@ -108,6 +132,8 @@ grep -qF "==> Done: CUSTOS Control Panel $old -> $newer" "$work"/newer.txt || fa
     || fail "The files of the site are not $newer."
 health=$(in_box 'curl -s http://localhost/api/health')
 [[ "$health" == *'"status":"ok"'* ]] || fail "/api/health is not ok after the update to $newer: $health"
+in_box 'cd /var/www/custos/server && sha256sum --quiet -c /tmp/installed.sha256'
+check_lan "$newer"
 docker exec "$name" bash /opt/install.sh --update --package=/opt/custos-server.zip | tee "$work"/older.txt
 grep -q 'is older than the installed version' "$work"/older.txt || fail "An older package was not refused."
 

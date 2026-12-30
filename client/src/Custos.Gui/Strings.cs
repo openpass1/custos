@@ -54,7 +54,12 @@ internal static partial class Strings
             line += " " + Format(HistoryWarnings, Number(result.Warnings));
         }
 
-        return result.SourceIncomplete ? line + Environment.NewLine + Core.Messages.RestoreSetIncomplete : line;
+        if (result.SourceIncomplete)
+        {
+            line += Environment.NewLine + Core.Messages.RestoreSetIncomplete;
+        }
+
+        return result.FilesSkipped > 0 ? line + Environment.NewLine + Core.Messages.RestoreSkippedCheck : line;
     }
 
     private static string Get(string name) => Resources.GetString(name, UiCulture) ?? name;

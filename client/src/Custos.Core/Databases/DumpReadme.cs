@@ -22,6 +22,10 @@ public static class DumpReadme
         text.AppendLine(Messages.Format(Messages.ReadmeTitle, header.SetName,
             header.StartedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture), header.Computer));
         text.AppendLine();
+        if (header.HasOrdinaryFileSources && dumps.Any(d => d.Complete && !d.Database.IsUsers))
+        {
+            text.AppendLine(Messages.MixedCaptureResult);
+        }
         if (dumps.Any(d => DbEngines.IsBinary(d.Database.Engine)))
         {
             text.AppendLine(Messages.ReadmeBinary);

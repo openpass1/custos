@@ -14,6 +14,10 @@ How to write it:
 
 ## 2.0.2
 
+### Added
+- Review machines, schedule changes and skipped recipients before confirming a template distribution.
+- Compare installed components with the versions listed in a newer Control Panel package.
+
 ### Improved
 - See a warning before signing in over unencrypted HTTP.
 - Wall refreshes no longer send the display token in the URL. New nginx installations keep links out of access logs.
@@ -27,13 +31,22 @@ How to write it:
 - Check what each destination received and why folder management may require HTTPS or local permission.
 - Rotate all wall incidents, see stale reports and hide sensitive names on a shared display.
 - Owners can check installed PHP, PHPMailer and Chart.js versions and see the last successful release check in Updates.
-- Email notifications use PHPMailer 7.5.2 with security fixes.
+- Email notifications use PHPMailer 7.5.3.
 - Task charts use Chart.js 4.6.4.
 - The Windows installer includes the PHP 8.5.14 security update.
 - Set machine history to 7, 14 or 30 days per account and browser, or let it fit the available space automatically.
 - The wall display uses larger machine names and clearer labels for problems, running tasks and free space.
 
 ### Fixed
+- Refresh task results and backup sizes from retained reports when upgrading the Control Panel again after a rollback.
+- Keep the latest task result and size in Zabbix after history expires. Hide links to expired reports in the Panel.
+- Keep queued templates for a compatible agent when cloud storage or path shortening support changes before delivery.
+- See the last requested template revision and its outcome separately. Retry undelivered requests even after history cleanup.
+- Ignore unchanged agent defaults and show accented cloud account names and apostrophes in template previews.
+- Keep an error or warning visible when two backups have identical start, finish and receipt times.
+- Keep the latest task result and open incidents consistent when the same machine sends multiple reports at once.
+- Stop a queued template if a selected cloud account changes before delivery. Review older queued cloud templates again.
+- Keep the password on the machine when replacing a pending template update with an empty password field.
 - Check database snapshot integrity before rollback and keep the site in maintenance mode after an interrupted manual rollback.
 - Preserve the original Panel identity on reinstalls by requiring an explicit choice after permanent key loss.
 - Detect outdated task controls, stale editing forms and changed definitions after agent re-registration.
@@ -41,6 +54,7 @@ How to write it:
 - With --https, issue the connection string only after certificate setup and a matching site address.
 - Restore database snapshots containing problem history, including snapshots created by earlier Panel versions.
 - The wall reports an incomplete write when the matching backup set has known omissions.
+- Keep the warning for an incomplete set when an older agent only checks its bytes.
 - Keep proxy passwords, tokens and sensitive error details out of notification history and diagnostic messages.
 
 ## 2.0.0

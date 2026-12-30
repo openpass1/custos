@@ -19,6 +19,30 @@ public sealed class BackupForecastTests : IDisposable
         Assert.Equal(TimeSpan.MaxValue, BackupEngine.StoredCheckInterval(int.MaxValue));
 
     [Theory]
+    [InlineData("ru-RU", "приостановите запись")]
+    [InlineData("en-US", "Pause application writes")]
+    public void The_mixed_capture_warning_is_localized_and_leaves_managed_plans_to_their_own_review(string language, string action)
+    {
+        Messages.Culture = CultureInfo.GetCultureInfo(language);
+        var task = new TaskDefinition
+        {
+            Sources = [new TaskSource { Path = "PRIVATE" }],
+            DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = "PRIVATE" }],
+        };
+        var warning = BackupForecast.MixedCaptureWarning(task);
+        Assert.Contains(action, warning, StringComparison.Ordinal);
+        Assert.DoesNotContain("PRIVATE", warning, StringComparison.Ordinal);
+        task.Application = new ApplicationReference("wordpress", "plan");
+        Assert.Null(BackupForecast.MixedCaptureWarning(task));
+        task.Application = null;
+        task.DbServers[0].WorkspaceInstanceId = "instance";
+        Assert.Null(BackupForecast.MixedCaptureWarning(task));
+        task.DbServers[0].WorkspaceInstanceId = null;
+        task.Sources[0].Kind = SourceKinds.Ssh;
+        Assert.Null(BackupForecast.MixedCaptureWarning(task));
+    }
+
+    [Theory]
     [InlineData("ru-RU", "инкрементальная", "полная")]
     [InlineData("en-US", "incremental", "full")]
     public void Forecast_uses_commit_counters_and_keeps_paths_and_credentials_private(string language, string incremental, string full)

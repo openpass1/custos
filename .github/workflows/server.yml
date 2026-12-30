@@ -1,18 +1,20 @@
 name: Server
 
 # Tests the monitoring server against MariaDB and packs it with its dependencies for installation.
-# Runs only when the server (or this file) changes.
+# The template delivery test shares its expected commands with the Linux agent.
 on:
   push:
     branches: [main]
     paths:
       - 'server/**'
+      - 'client/tests/fixtures/panel/**'
       - '.github/workflows/server.yml'
       - '.github/scripts/panel-package.py'
       - 'LICENSE'
   pull_request:
     paths:
       - 'server/**'
+      - 'client/tests/fixtures/panel/**'
       - '.github/workflows/server.yml'
       - '.github/scripts/panel-package.py'
       - 'LICENSE'

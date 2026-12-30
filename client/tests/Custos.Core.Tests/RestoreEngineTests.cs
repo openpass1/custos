@@ -76,7 +76,11 @@ public sealed class RestoreEngineTests : IDisposable
         Assert.Equal("newer local", File.ReadAllText(a));
 
         var skip = Restore(sets, sets[2], target, RestoreExisting.Skip);
+        Assert.Equal(RunStatuses.Success, skip.Status);
+        Assert.Equal(0, skip.FilesRestored);
+        Assert.Equal(0, skip.Warnings);
         Assert.Equal(2, skip.FilesSkipped);
+        Assert.Contains((RunLogLevel.Info, Messages.RestoreSkippedCheck), _log.Lines);
         Assert.Equal("newer local", File.ReadAllText(a));
 
         var older = Restore(sets, sets[2], target, RestoreExisting.OverwriteOlder);
@@ -84,7 +88,9 @@ public sealed class RestoreEngineTests : IDisposable
         Assert.Equal("gamma", File.ReadAllText(c));
         Assert.Equal(1, older.FilesSkipped);
 
+        _log.Lines.Clear();
         Restore(sets, sets[2], target, RestoreExisting.Overwrite);
+        Assert.DoesNotContain(_log.Lines, line => line.Message == Messages.RestoreSkippedCheck);
         Assert.Equal("alpha 2", File.ReadAllText(a));
     }
 
@@ -229,6 +235,7 @@ public sealed class RestoreEngineTests : IDisposable
         string target = _temp.Combine("Recovered");
         var result = Restore([sets[0], sets[2]], sets[2], target);
         Assert.Equal(RunStatuses.Error, result.Status);
+        Assert.True(result.SourceIncomplete);
         Assert.Equal(1, result.FilesFailed);
         Assert.False(File.Exists(Path.Combine(target, "Data", "a.txt")));
         Assert.Equal("gamma", Read(target, "Data", "c.txt"));

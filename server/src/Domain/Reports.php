@@ -18,6 +18,18 @@ final class Reports
     public const FINAL_STATUSES = ['success', 'warning', 'error', 'aborted'];
     public const MAX_LOG_TAIL = 1024 * 1024;
     /**
+     * A.5 records start, finish and receipt to the second. When none of those distinguishes
+     * two runs, keep the worse outcome visible. A UUID only breaks ties between equal outcomes.
+     * Use the same order for incidents, the task cache and the operator's run history.
+     */
+    public const LATEST_SQL = 'r.started_at DESC, ' . self::TIE_SQL;
+    // Only a summary pruned before migration 029 may lack a finish in this comparison.
+    // An equal start does not prove a newly received report supersedes that summary.
+    public const SUMMARY_SQL = 'r.started_at DESC, (r.finished_at IS NULL) DESC, ' . self::TIE_SQL;
+    private const TIE_SQL = "r.finished_at DESC, r.received_at DESC,
+        CASE r.status WHEN 'error' THEN 3 WHEN 'warning' THEN 2 WHEN 'aborted' THEN 1 ELSE 0 END DESC, r.id DESC";
+
+    /**
      * Existing A.5 rows can have an error without the optional ok flag. Match SetCatalog: null and "" mean
      * no error. Use JSON_TABLE for ordinality only, avoiding scalar JSON null conversion before MySQL 8.0.21.
      */
@@ -141,7 +153,7 @@ final class Reports
 
         $this->db->transaction(function () use ($agentId, $runId, $taskId, $finishedAt, $fields, $destinations, $log) {
             $existing = $this->ownRun($agentId, $runId, $taskId);
-            if ($existing !== null && $existing['finished_at'] !== null) {
+            if ($existing !== null && $existing['finished']) {
                 return;
             }
             if ($existing === null) {
@@ -263,6 +275,19 @@ final class Reports
                     continue;
                 }
                 $location = $dest !== null ? StorageLocation::inventoryKey($dest) : null;
+                // Older inventories can recheck the bytes without knowing what the manifest omitted.
+                // Keep only a negative finding, and only for the same set at the same configured place.
+                $incomplete = [];
+                if ($location !== null && in_array(null, array_column($d['sets'], 6), true)) {
+                    foreach ($this->db->all(
+                        'SELECT name, set_type, set_time, bytes FROM storage_sets
+                         WHERE agent_id = ? AND task_id = ? AND destination_id = ? AND location_key = ?
+                         AND incomplete = 1 AND set_time IS NOT NULL AND set_type IS NOT NULL AND bytes IS NOT NULL',
+                        [$agentId, $taskId, $d['destination_id'], $location]
+                    ) as $old) {
+                        $incomplete[serialize([$old['name'], $old['set_type'], $old['set_time'], (int) $old['bytes']])] = true;
+                    }
+                }
                 $this->db->exec(
                     'INSERT INTO storage_space (agent_id, task_id, destination_id, kind, path, total_bytes, free_bytes, recorded_at, location_key)
                      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -273,6 +298,9 @@ final class Reports
                     [$agentId, $d['task_id'], $d['destination_id']]
                 );
                 foreach ($d['sets'] as $set) {
+                    if ($set[6] === null && $incomplete !== []) {
+                        $set[6] = $incomplete[serialize([$set[0], $set[1], $set[2], $set[3]])] ?? null;
+                    }
                     $this->db->exec(
                         'INSERT INTO storage_sets (agent_id, task_id, destination_id, name, set_type, set_time, bytes, verified_at, verify_ok, incomplete, updated_at, location_key)
                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
@@ -287,12 +315,19 @@ final class Reports
         }
     }
 
-    /** Returns the run if it exists and belongs to this agent and task, null if it does not exist. */
+    /** A retained summary also acknowledges retries after the full history row has expired. */
     private function ownRun(string $agentId, string $runId, string $taskId): ?array
     {
-        $run = $this->db->one('SELECT agent_id, task_id, started_at, finished_at FROM runs WHERE id = ? FOR UPDATE', [$runId]);
+        // A.5 may arrive before the first task snapshot. Lock the agent first, like A.6, so that
+        // concurrent finishes of distinct runs see each other's committed task and incident updates.
+        $this->db->value('SELECT id FROM agents WHERE id = ? FOR UPDATE', [$agentId]);
+        $run = $this->db->one('SELECT agent_id, task_id, started_at, finished_at IS NOT NULL AS finished FROM runs WHERE id = ? FOR UPDATE', [$runId]);
         if ($run !== null && ($run['agent_id'] !== $agentId || $run['task_id'] !== $taskId)) {
             throw new InvalidInput("run $runId belongs to another agent or task");
+        }
+        if (($run === null || !$run['finished']) && $this->db->value('SELECT 1 FROM tasks WHERE agent_id = ? AND id = ?
+            AND ? IN (last_run_id, last_result_run_id, last_success_run_id)', [$agentId, $taskId, $runId])) {
+            return ['finished' => true];
         }
         return $run;
     }

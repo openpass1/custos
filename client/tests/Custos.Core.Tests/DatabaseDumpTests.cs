@@ -354,6 +354,7 @@ public sealed class DatabaseDumpTests : IDisposable
         Assert.Null(blog.File);
         Assert.Contains("2", blog.Error, StringComparison.Ordinal);
         Assert.Contains(_log.Lines, l => l.Message == Messages.DbSetKeptNotCommitted);
+        Assert.Contains((RunLogLevel.Info, Messages.MixedCaptureResult), _log.Lines);
 
         // Not committed: the next incremental run is a full one again.
         task.BackupType = BackupTypes.Incremental;
@@ -1043,6 +1044,7 @@ public sealed class DatabaseDumpTests : IDisposable
         var readme = DumpReadme.Build(new SetManifestHeader(), _temp.Path,
             [(mysql, _temp.Combine("shop.sql"), true), (postgres, _temp.Combine("second.sql"), true)]);
 
+        Assert.DoesNotContain(Messages.MixedCaptureResult, readme, StringComparison.Ordinal);
         Assert.Contains("mariadb --protocol=TCP -h localhost -P 3307", readme, StringComparison.Ordinal);
         Assert.Contains("psql -h localhost -p 5432 -U postgres -d \"dbname='dbname=shop'\"", readme, StringComparison.Ordinal);
     }

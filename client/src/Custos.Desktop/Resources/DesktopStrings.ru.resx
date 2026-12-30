@@ -574,6 +574,12 @@
   <data name="RestoreSetHint" xml:space="preserve">
     <value>{0} файлов · {1} · {2}</value>
   </data>
+  <data name="RestoreCopyFrom" xml:space="preserve">
+    <value>Место хранения копии — {0}</value>
+  </data>
+  <data name="RestoreTaskUnavailable" xml:space="preserve">
+    <value>Выбранного задания пока нет в списке. Откройте восстановление после обновления списка или выберите источник вручную.</value>
+  </data>
   <data name="LinuxCloudAppMissing" xml:space="preserve">
     <value>Для входа в {0} укажите Client ID собственного приложения, затем продолжите вход в этом окне.</value>
   </data>
@@ -2012,6 +2018,12 @@
   </data>
   <data name="RecoveryHelp" xml:space="preserve">
     <value>Используйте квитанцию от доверенного администратора. Заранее сохраните её на отдельном носителе. Квитанцию рядом с копией можно подменить вместе с ней.</value>
+  </data>
+  <data name="RecoveryTrial" xml:space="preserve">
+    <value>Пробное восстановление по квитанции службы</value>
+  </data>
+  <data name="RecoveryTrialConsent" xml:space="preserve">
+    <value>Я доверяю квитанции из истории службы и ознакомился с инструкцией и предупреждениями.</value>
   </data>
   <data name="RecoveryExport" xml:space="preserve">
     <value>Сохранить квитанцию выбранной точки…</value>

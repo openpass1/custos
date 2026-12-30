@@ -9,7 +9,9 @@ use Custos\Http\Web\Controller\InstallController;
 use Custos\Http\Web\Controller\TasksController;
 use Custos\Http\Web\View;
 use Custos\Http\Request;
+use Custos\Domain\Maintenance;
 use Custos\Domain\Settings;
+use Custos\Domain\Tasks;
 use Custos\Infra\Db;
 use Custos\Infra\Crypto;
 use Custos\Tests\TestEnv;
@@ -90,6 +92,7 @@ final class WebTest extends TestCase
         // The list lags behind both published Monitor tags. The normal Check and Install buttons must still work.
         file_put_contents("$dir/server-v9.9.0.json", json_encode([
             'tag_name' => 'server-v9.9.0', 'html_url' => 'https://github.example/releases/server-v9.9.0', 'published_at' => '2026-11-14T10:00:00Z',
+            'body' => 'CUSTOS Panel 9.9.0 — PHPMailer ' . \PHPMailer\PHPMailer\PHPMailer::VERSION . ', Chart.js 0.1.2, PHP 19.8.7 (Windows).',
             'assets' => [$asset('custos-server-9.9.0.zip'), $asset('SHA256SUMS.txt', false)],
         ]));
         file_put_contents("$dir/server-v9.10.0.json", json_encode([
@@ -296,6 +299,112 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('Готово: error', gzdecode($gz));
     }
 
+    #[Depends('testAgentRegistersAndIsApproved')]
+    public function testHistoryCleanupKeepsTheLastResultWithoutDeadReportLinks(): void
+    {
+        $db = $this->db();
+        $agent = $db->value("SELECT id FROM agents WHERE status = 'approved' LIMIT 1");
+        $task = Crypto::uuid4();
+        $run = Crypto::uuid4();
+        $at = '2001-02-03 04:05:00';
+        $data = ['backup_type' => 'full', 'schedule' => ['type' => 'manual'], 'destinations' => []];
+        $db->exec("INSERT INTO tasks (agent_id,id,revision,name,enabled,data,first_seen_at) VALUES (?,?,1,'Retention',1,?,?)",
+            [$agent, $task, json_encode($data), $at]);
+        try {
+            $db->exec("INSERT INTO runs (id,agent_id,task_id,task_revision,started_at,finished_at,received_at,status)
+                VALUES (?,?,?,1,?,?,?,'warning')", [$run, $agent, $task, $at, $at, $at]);
+            (new Tasks($db))->refreshRunCache($agent, $task);
+            // Slot evidence can outlive the run that covered it or closed a missed slot.
+            $db->exec("INSERT INTO expected_slots (agent_id,task_id,slot_at,result,run_id,closed_at,closed_by,closed_run_id)
+                VALUES (?,?,UTC_TIMESTAMP(),'ok',?,NULL,NULL,NULL),
+                       (?,?,UTC_TIMESTAMP() - INTERVAL 1 HOUR,'missed',NULL,UTC_TIMESTAMP(),'run',?)",
+                [$agent, $task, $run, $agent, $task, $run]);
+            $signatures = [];
+            foreach ([true, false] as $available) {
+                if (!$available) {
+                    $deleted = (new Maintenance($db, new Settings($db)))->cleanup(time());
+                    $this->assertSame(1, $deleted['runs']);
+                }
+                foreach (['/' => null, '/tasks' => "$agent/$task", "/agents/$agent" => $task, "/agents/$agent/tasks/$task" => null] as $path => $key) {
+                    if ($path === '/' && !$available) {
+                        [$status, $json] = $this->http('GET', '/dashboard/live', null, ['X-Custos-Fleet: ' . $signatures['/'][0]]);
+                        $page = json_decode($json, true)['parts']['attention'] ?? '';
+                    } else {
+                        [$status, $page] = $this->http('GET', $path, null, $available ? [] : ['X-Custos-Live: 1']);
+                    }
+                    $this->assertSame(200, $status, $path);
+                    if ($key !== null) {
+                        $this->assertSame(1, preg_match('~<tr [^>]*data-key="t' . $key . '"\s+data-sig="([^"]*)".*?</tr>~s', $page, $row), $path);
+                        $page = $row[0];
+                        $signatures[$path][] = $row[1];
+                    } elseif ($path === '/') {
+                        $this->assertSame(1, preg_match('/data-fleet-revision="([^"]+)"/', $page, $revision));
+                        $signatures[$path][] = $revision[1];
+                    }
+                    $this->assertSame($available, str_contains($page, "href=\"/runs/$run\""), $path);
+                    if ($path === "/agents/$agent/tasks/$task" && $available) {
+                        $this->assertGreaterThanOrEqual(3, substr_count($page, "href=\"/runs/$run\""));
+                    }
+                    $this->assertStringContainsString('03.02.2001 04:05', $page, $path);
+                    $this->assertStringContainsString('с предупреждениями', $page, $path);
+                }
+            }
+            foreach ($signatures as $path => [$before, $after]) {
+                $this->assertNotSame($before, $after, $path);
+            }
+        } finally {
+            $db->exec('DELETE FROM runs WHERE id = ?', [$run]);
+            $db->exec('DELETE FROM expected_slots WHERE agent_id = ? AND task_id = ?', [$agent, $task]);
+            $db->exec('DELETE FROM tasks WHERE agent_id = ? AND id = ?', [$agent, $task]);
+        }
+    }
+
+    #[Depends('testAgentRegistersAndIsApproved')]
+    public function testTiedRunHistoryHasTheSameOrderOnEveryPageAndInCsv(): void
+    {
+        $db = $this->db();
+        $run = $db->one("SELECT agent_id, task_id FROM runs WHERE status = 'error' LIMIT 1");
+        $this->assertNotNull($run);
+        $agent = $run['agent_id'];
+        $task = $run['task_id'];
+        $at = $db->value('SELECT MAX(started_at) + INTERVAL 1 SECOND FROM runs');
+        // Make neither ascending nor descending UUID order match the expected severity order.
+        $ids = [
+            'success' => '10000000-0000-4000-8000-000000000001',
+            'aborted' => 'f0000000-0000-4000-8000-000000000002',
+            'warning' => '30000000-0000-4000-8000-000000000003',
+            'error'   => '80000000-0000-4000-8000-000000000004',
+        ];
+        $expected = [$ids['error'], $ids['warning'], $ids['aborted'], $ids['success']];
+        $expectedLinks = array_map(fn($id) => "/runs/$id", $expected);
+        $filter = "?agent=$agent&task=$task";
+        try {
+            foreach ($ids as $status => $id) {
+                $db->exec('INSERT INTO runs (id, agent_id, task_id, started_at, finished_at, received_at, status)
+                           VALUES (?, ?, ?, ?, ?, ?, ?)', [$id, $agent, $task, $at, $at, $at, $status]);
+            }
+            foreach (["/agents/$agent" => 'runs', "/agents/$agent/tasks/$task" => 'runs', "/runs$filter" => 'list'] as $path => $part) {
+                foreach ([[], ['X-Custos-Live: 1']] as $headers) {
+                    [$status, $page] = $this->http('GET', $path, null, $headers);
+                    $this->assertSame(200, $status, $path);
+                    // Task summaries and problem cards can link to the same runs outside the history table.
+                    $document = new \DOMDocument();
+                    @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
+                    $links = (new \DOMXPath($document))->query("//*[@data-part='$part']//tbody/tr/td[1]/a/@href");
+                    $hrefs = array_map(fn($link) => $link->value, iterator_to_array($links));
+                    $this->assertSame($expectedLinks, array_slice($hrefs, 0, count($expected)), $path);
+                }
+            }
+            [$status, $csv] = $this->http('GET', "/runs/export$filter");
+            $this->assertSame(200, $status);
+            // Column 18 is the run ID. Skip the header and the fake agent's earlier runs.
+            $rows = array_slice(explode("\r\n", $csv), 1, count($expected));
+            $this->assertSame($expected, array_map(fn($row) => str_getcsv($row, ';', '"', '')[17], $rows));
+        } finally {
+            $db->exec('DELETE FROM runs WHERE id IN (?, ?, ?, ?)', array_values($ids));
+        }
+    }
+
     #[Depends('testLogin')]
     public function testUsersSettingsAndAudit(): void
     {
@@ -477,7 +586,7 @@ final class WebTest extends TestCase
         $this->assertStringContainsString('class="toasts"', $machine, 'the message waits for the page the person opens');
         foreach (['/agents' => ['pending', 'chips', 'list'], "/agents/$agentId/tasks/$taskId" => ['head', 'state', 'problems', 'slots', 'runs', 'commands'],
                   '/tasks' => ['create-task', 'chips', 'list'], '/runs' => ['list'], '/problems' => ['open', 'closed'], '/notices' => ['head', 'list'],
-                  '/updates' => ['site', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'sevenzip-check', 'installer-client', 'installer-desktop', 'saved-files'],
+                  '/updates' => ['site', 'components', 'machines', 'package-agent', 'package-linux', 'package-7zip', 'sevenzip-check', 'installer-client', 'installer-desktop', 'saved-files'],
                   "/agents/$agentId/settings" => ['state', 'form']] as $path => $parts) {
             [$status, $page] = $this->http('GET', $path, null, ['X-Custos-Live: 1']);
             $this->assertSame(200, $status, $path);
@@ -806,12 +915,21 @@ final class WebTest extends TestCase
         [, $template] = $this->http('GET', $templateUrl);
         $this->assertStringContainsString('Шаблон «Office documents» создан.', $template);
         $fields = self::withValues(self::formFields($template, "$templateUrl/apply"), ['agent_ids[]' => basename($agentUrl)]);
-        [$status] = $this->http('POST', "$templateUrl/apply", self::encode($fields));
-        $this->assertSame(303, $status);
-        [, $template] = $this->http('GET', $templateUrl);
-        $this->assertStringContainsString('WEB-PC-01: не применён — нужен пароль для svc-backup', $template);
-        $fields = array_map(fn($f) => str_starts_with($f[0], 'passwords[') ? [$f[0], 'share-password'] : $f, $fields);
-        $this->http('POST', "$templateUrl/apply", self::encode($fields));
+        $this->assertStringNotContainsString('name="passwords[', $template);
+        [$status, $preview] = $this->http('POST', "$templateUrl/apply", self::encode($fields));
+        $this->assertSame(200, $status);
+        $this->assertStringContainsString('data-template-action="create"', $preview);
+        $this->assertStringContainsString('WEB-PC-01', $preview);
+        $this->assertStringContainsString('svc-backup', $preview);
+        $review = self::formFields($preview, "$templateUrl/apply");
+        $this->assertContains('review_token', array_column($review, 0));
+        [$status, $retry] = $this->http('POST', "$templateUrl/apply", self::encode($review));
+        $this->assertSame(422, $status);
+        $this->assertStringContainsString('Заполните все обязательные поля', $retry);
+        $this->assertSame(0, (int) $this->db()->value('SELECT COUNT(*) FROM template_links'));
+        $fields = array_map(fn($f) => str_starts_with($f[0], 'passwords[') ? [$f[0], 'share-password'] : $f,
+            self::formFields($retry, "$templateUrl/apply"));
+        $this->assertSame(303, $this->http('POST', "$templateUrl/apply", self::encode($fields))[0]);
         [, $template] = $this->http('GET', $templateUrl);
         $this->assertStringContainsString('Шаблон «Office documents» отправлен машинам: 1.', $template);
 
@@ -922,9 +1040,11 @@ final class WebTest extends TestCase
         $banner = file_get_contents(dirname(__DIR__, 2) . '/public/assets/vendor/chart.umd.min.js', false, null, 0, 256);
         $this->assertSame(1, preg_match('/Chart\.js v([0-9.]+)/', $banner, $chart));
         foreach ([PHP_VERSION, \PHPMailer\PHPMailer\PHPMailer::VERSION, 'Chart.js', $chart[1],
-            'Последняя успешная проверка', 'Стабильный', '9.9.0'] as $label) {
+            'Последняя успешная проверка', 'Стабильный', '9.9.0', 'В комплекте 9.9.0 без изменений',
+            'В комплекте 9.9.0 более ранняя версия 0.1.2'] as $label) {
             $this->assertStringContainsString($label, $components[1]);
         }
+        $this->assertStringNotContainsString('19.8.7', $components[1], 'the ZIP does not replace PHP');
         $this->assertStringNotContainsString('9.10.0', $updates, 'pre-releases are skipped');
         $this->assertStringContainsString('action="/updates/releases/client"', $updates);
         $this->assertStringContainsString('action="/updates/releases/linux"', $updates, 'the first Linux agent needs a package too');
@@ -1083,6 +1203,34 @@ final class WebTest extends TestCase
     }
 
     #[Depends('testReleasesFromTheSite')]
+    public function testComponentDetailsAreOwnerOnlyAcrossRefreshes(): void
+    {
+        [, $live] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        // Only the content inside the fold is replaced. The open attribute belongs to the outer details element.
+        $this->assertMatchesRegularExpression(
+            '~<details[^>]*id="components"[^>]*>\s*<summary>.*?</summary>\s*<div[^>]*data-part="components"[^>]*>.*?В комплекте 9\.9\.0~s',
+            $live
+        );
+        $credentials = ['login' => 'package-reader', 'password' => self::PASSWORD];
+        $this->assertSame(303, $this->post('/users', $credentials)[0]);
+        $jar = self::$cookies;
+        self::$cookies = TestEnv::dir() . '/cookies-package-reader.txt';
+        try {
+            $this->assertSame(303, $this->post('/login', $credentials)[0]);
+            foreach ([[], ['X-Custos-Live: 1']] as $headers) {
+                [$status, $page] = $this->http('GET', '/updates', null, $headers);
+                $this->assertSame(200, $status);
+                $this->assertStringContainsString('data-part="site"', $page);
+                $this->assertStringNotContainsString('id="components"', $page);
+                $this->assertStringNotContainsString('data-part="components"', $page);
+                $this->assertStringNotContainsString('В комплекте 9.9.0', $page);
+            }
+        } finally {
+            self::$cookies = $jar;
+        }
+    }
+
+    #[Depends('testReleasesFromTheSite')]
     public function testWindowsMonitorDownloadsTheMatchingInstaller(): void
     {
         $settings = new Settings($this->db());
@@ -1107,6 +1255,8 @@ final class WebTest extends TestCase
             [$status, $page] = $this->http('GET', '/updates');
             $this->assertSame(200, $status);
             $this->assertStringContainsString('Установщик Windows перезапустит службы панели.', $page);
+            $this->assertStringContainsString('В комплекте 9.9.0 более ранняя версия 0.1.2', $page);
+            $this->assertStringContainsString('В комплекте 9.9.0 — 19.8.7', $page);
             $document = new \DOMDocument();
             @$document->loadHTML('<?xml encoding="UTF-8">' . $page);
             $links = (new \DOMXPath($document))->query('//a[@class="button-link primary" and normalize-space(.)="Скачать установщик 9.9.0"]');
@@ -1119,6 +1269,7 @@ final class WebTest extends TestCase
             [$status, $page] = $this->http('GET', '/updates');
             $this->assertSame(200, $status);
             $this->assertStringNotContainsString('Скачать установщик 9.9.0', $page);
+            $this->assertStringNotContainsString('В комплекте 9.9.0', $page, 'no matching Setup');
             $this->assertStringNotContainsString('https://downloads.example.test/', $page);
 
             $version = \Custos\App::VERSION;
@@ -1128,6 +1279,7 @@ final class WebTest extends TestCase
             [$status, $page] = $this->http('GET', '/updates');
             $this->assertSame(200, $status);
             $this->assertStringNotContainsString("Скачать установщик $version", $page);
+            $this->assertStringNotContainsString("В комплекте $version", $page, 'no newer release');
             $this->assertStringNotContainsString('https://downloads.example.test/current.exe', $page);
         } finally {
             self::$base = $originalBase;
@@ -1144,6 +1296,9 @@ final class WebTest extends TestCase
         [, $updates] = $this->http('GET', '/updates');
         $this->assertStringContainsString('value="preview" selected', $updates);
         $this->assertStringContainsString('preview:9.10.0:preview', $updates);
+        [, $live] = $this->http('GET', '/updates', null, ['X-Custos-Live: 1']);
+        $this->assertMatchesRegularExpression('~data-part="components"[^>]*>.*?<strong>9\.10\.0</strong>.*?</details>~s', $live);
+        $this->assertStringNotContainsString('В комплекте 9.9.0', $live, 'no stable inventory for the preview without one');
         $this->assertStringContainsString('preview:1.2.5:preview', $updates);
         $this->assertStringContainsString('action="/updates/releases/macos"', $updates);
         $this->assertStringContainsString('action="/updates/releases/legacy"', $updates);
@@ -2414,6 +2569,15 @@ final class WebTest extends TestCase
             $page = $read($path);
             $this->assertStringContainsString("href=\"/runs/$run\">12.10.2026 10:30", $page);
             $this->assertStringContainsString('последний успех 11.10.2026 09:00', $page);
+        }
+        // After retention, the heartbeat still matches a finish report the server received.
+        $this->db()->exec('DELETE FROM runs WHERE id IN (?, ?)', [$previous, $run]);
+        foreach ($paths as $path) {
+            $page = $read($path);
+            $this->assertStringNotContainsString("href=\"/runs/$run\"", $page);
+            $this->assertStringNotContainsString('Нет итогового отчёта', $page);
+            $this->assertStringContainsString('12.10.2026 10:30', $page);
+            $this->assertStringContainsString('прервано', $page);
         }
         $retry = Crypto::uuid4();
         $this->assertSame(200, $beat(['run_id' => $retry, 'started_at' => '2026-10-13T04:00:00Z', 'status' => 'success'],

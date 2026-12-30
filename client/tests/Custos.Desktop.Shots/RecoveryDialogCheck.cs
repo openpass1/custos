@@ -9,7 +9,7 @@ using Custos.Gui;
 
 namespace Custos.Desktop.Shots;
 
-/// <summary>One service exports a real receipt. A second service has no tasks or accounts.
+/// <summary>One service issues a real receipt for a trial or export. A second service has no tasks or accounts.
 /// Only temporary receipt and instruction files are read or written. Service requests are simulated.</summary>
 internal static class RecoveryDialogCheck
 {
@@ -44,10 +44,12 @@ internal static class RecoveryDialogCheck
                 Console.WriteLine("Recovery: failed to export a receipt without replacing another file.");
                 return false;
             }
+            bool pending = PendingSelection(task);
+            bool trial = Trial(Set(destination.Id), proof, target, other, capture);
             bool revoked = FromFolder(revoke: true);
             bool applied = FromFolder(revoke: false);
-            Console.WriteLine($"Recovery dialog: export={exported}, clean install={applied}, revoked={revoked}.");
-            return applied && revoked;
+            Console.WriteLine($"Recovery dialog: export={exported}, trial={trial}, pending selection={pending}, clean install={applied}, revoked={revoked}.");
+            return trial && pending && applied && revoked;
 
             RestoreSetInfo Set(string? id) => new()
             {
@@ -227,7 +229,7 @@ internal static class RecoveryDialogCheck
         }
     }
 
-    private static void Capture(RestoreDialog dialog, Action<Window, string> capture)
+    private static void Capture(RestoreDialog dialog, Action<Window, string> capture, string name = "recovery-receipt")
     {
         // Include all controls, including the warning and the separate confirmation below the guide.
         var pane = dialog.GetVisualDescendants().OfType<ScrollViewer>().Single(view => view.Content is FormView);
@@ -239,7 +241,7 @@ internal static class RecoveryDialogCheck
             dialog.Height = height;
             Program.Pump();
         }
-        capture(dialog, "recovery-receipt");
+        capture(dialog, name);
     }
 
     private static string Guide(RestoreSetInfo set, RecoveryRequest request)
@@ -283,6 +285,171 @@ internal static class RecoveryDialogCheck
             var expected = new RecoveryExportRequest(task.Id, set.Header.RunId, set.DestinationId!);
             return refused && requests.Count > 0 && requests.All(request => request == expected)
                 && File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(bytes);
+        }
+        finally
+        {
+            dialog.Close();
+        }
+    }
+
+    private static bool PendingSelection(TaskDefinition saved)
+    {
+        using var vm = new MainViewModel(new ServiceMonitor(), demo: true);
+        var previous = new TaskDefinition { Name = "A previous task" };
+        vm.Monitor.SimulateSnapshot(new AgentSnapshot { Version = 1, Tasks = [previous] });
+        vm.SelectWhenShown(saved.Id);
+        bool pending = vm.SelectedTask?.TaskId == previous.Id && vm.RestoreTaskId == saved.Id;
+        var missing = new RestoreDialog(vm.Monitor, vm.RestoreTaskId);
+        try
+        {
+            missing.Show();
+            Program.Pump();
+            pending &= missing.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreByFolder).On
+                && missing.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Text == DesktopStrings.RestoreTaskUnavailable);
+        }
+        finally
+        {
+            missing.Close();
+        }
+        vm.Monitor.SimulateSnapshot(new AgentSnapshot { Version = 2, Tasks = [previous, saved] });
+        var ready = new RestoreDialog(vm.Monitor, vm.RestoreTaskId);
+        try
+        {
+            ready.Show();
+            Program.Pump();
+            pending &= vm.SelectedTask?.TaskId == saved.Id && vm.RestoreTaskId == saved.Id
+                && ready.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreByTask).On
+                && ready.Items.OfType<ChoiceItem>().Any(item => item.Options.Count == 2 && item.Selected == 1
+                    && item.Options[1] == saved.Name);
+        }
+        finally
+        {
+            ready.Close();
+        }
+        var delayed = new TaskDefinition { Name = "Another task" };
+        vm.SelectWhenShown(delayed.Id);
+        vm.Select([vm.Tasks.Single(row => row.TaskId == previous.Id)]);
+        vm.Monitor.SimulateSnapshot(new AgentSnapshot { Version = 3, Tasks = [previous, saved, delayed] });
+        return pending && vm.RestoreTaskId == previous.Id && vm.SelectedTask?.TaskId == previous.Id;
+    }
+
+    private static bool Trial(RestoreSetInfo selected, RecoveryReceipt proof, string target, string other, Action<Window, string> capture)
+    {
+        var first = new TaskDestination { Kind = DestinationKinds.Local, Path = other };
+        var second = new TaskDestination { Id = proof.DestinationId, Kind = DestinationKinds.Local, Path = selected.Where };
+        var task = new TaskDefinition { Id = proof.TaskId, Name = selected.Header.TaskName, Destinations = [first, second] };
+        var newer = new RestoreSetInfo
+        {
+            Where = other, DestinationId = first.Id, Location = Path.Combine(other, "2026-11-19_153112.zip"), Storage = ArchiveFormats.Zip,
+            Header = new()
+            {
+                SetName = "2026-11-19_153112", TaskName = task.Name, TaskId = task.Id, RunId = TaskDefinition.NewId(),
+                BackupType = BackupTypes.Full, StartedAt = selected.Header.StartedAt.AddDays(1), Status = RunStatuses.Success,
+            },
+        };
+        using var monitor = new ServiceMonitor();
+        monitor.SimulateSnapshot(new AgentSnapshot { Version = 1, Tasks = [task] });
+        var exports = new List<RecoveryExportRequest>();
+        var previews = new List<RecoveryRequest>();
+        var sibling = new RestoreSetInfo
+        {
+            Header = selected.Header, Where = other, DestinationId = first.Id, Storage = selected.Storage,
+            Location = Path.Combine(other, Path.GetFileName(selected.Location)),
+        };
+        var questions = new List<string>();
+        byte[]? receipt = null;
+        string guide = string.Empty;
+        var starts = new List<RecoveryRequest>();
+        int picks = 0, confirmations = 0;
+        Action? onConfirm = null;
+        var actions = new RecoveryActions(() => true, () => Task.FromResult(true),
+            request =>
+            {
+                exports.Add(request);
+                return Task.FromResult(new RecoveryExportResult(receipt ?? throw new ServiceUnavailableException(Core.Messages.RecoveryUnverified)));
+            },
+            request =>
+            {
+                previews.Add(request);
+                guide = Guide(selected, request);
+                return Task.FromResult(new RecoveryPreviewResult(guide));
+            },
+            request => { starts.Add(request); return Task.FromResult(new RestoreStartResult { JobId = Job, LogFile = "restore.log" }); },
+            (_, _) => { picks++; return Task.FromResult<string?>(null); },
+            question => { questions.Add(question); confirmations++; onConfirm?.Invoke(); return Task.FromResult(true); });
+        var dialog = new RestoreDialog(monitor, task.Id, actions);
+        try
+        {
+            dialog.Show();
+            dialog.ShowSets(new RestoreListResult { Sets = [newer, selected, sibling] });
+            Program.Pump();
+            dialog.SetItems[1].On = true;
+            string selectedId = "ID " + second.Id[^8..];
+            string siblingId = "ID " + first.Id[^8..];
+            bool distinct = dialog.SetItems[1].Title.Contains(selected.Where, StringComparison.Ordinal)
+                && dialog.SetItems[1].Title.Contains(selectedId, StringComparison.Ordinal)
+                && dialog.SetItems[2].Title.Contains(other, StringComparison.Ordinal)
+                && dialog.SetItems[2].Title.Contains(siblingId, StringComparison.Ordinal);
+            var original = dialog.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreToOriginal);
+            var to = dialog.Items.OfType<RadioItem>().Single(item => item.Title == Strings.RestoreToFolder);
+            var existing = dialog.Items.OfType<ChoiceItem>().Single(item => item.Label == Strings.RestoreExisting.TrimEnd(':', ' '));
+            original.On = true;
+            existing.Selected = 1;
+            dialog.RestoreTarget.Text = other;
+            bool Blocked() => !dialog.Start.IsDefault && !dialog.Start.IsEnabled && !Available(dialog, DesktopStrings.RecoveryPreview)
+                && to.On && !original.IsEnabled && !existing.IsEnabled && existing.Selected == 0;
+
+            // Neither a missing receipt nor one for the same run on another destination may arm ordinary restore.
+            Press(dialog, DesktopStrings.RecoveryTrial);
+            bool refused = Error(dialog) && Blocked() && dialog.RestoreTarget.Value.Length == 0;
+            dialog.RestoreTarget.Text = target;
+            refused &= Blocked();
+            receipt = RecoveryFile.Write(new RecoveryBundle(1, [proof with { DestinationId = first.Id }]));
+            Press(dialog, DesktopStrings.RecoveryTrial);
+            refused &= Error(dialog) && Blocked();
+            dialog.RestoreTarget.Text = target;
+            refused &= Blocked();
+
+            receipt = RecoveryFile.Write(new RecoveryBundle(1, [proof]));
+            Press(dialog, DesktopStrings.RecoveryTrial);
+            var expected = new RecoveryExportRequest(task.Id, proof.RunId, second.Id);
+            bool guarded = exports.Count == 3 && exports.All(request => request == expected) && !Error(dialog) && Blocked()
+                && dialog.RestoreTarget.IsEnabled && dialog.RestoreTarget.Value.Length == 0 && previews.Count == 0;
+            dialog.RestoreTarget.Text = target;
+            Press(dialog, DesktopStrings.RecoveryPreview);
+            var consent = dialog.Items.OfType<CheckItem>().Single(item => item.IsVisible && item.Title == DesktopStrings.RecoveryTrialConsent);
+            bool reviewed = previews is [var plan] && plan.Receipt?.SequenceEqual(receipt) == true
+                && plan.Restore is { Existing: RestoreExisting.Skip, Folder: null, Destination: null, DumpsFolder: null, ExpectedIncomplete: false }
+                && plan.Restore.TaskId == task.Id && plan.Restore.SetRunId == proof.RunId && plan.Restore.DestinationId == second.Id
+                && plan.Restore.Location == selected.Location && plan.Restore.Where == selected.Where && plan.Restore.TargetFolder == target
+                && dialog.Items.OfType<TextItem>().Any(item => item.IsVisible && item.Label == DesktopStrings.RecoveryPlan && item.Text == guide)
+                && !consent.On && !dialog.Start.IsEnabled && confirmations == 0 && starts.Count == 0;
+
+            Capture(dialog, capture, "recovery-trial");
+
+            // The confirmation belongs to just the reviewed date.
+            consent.On = true;
+            onConfirm = () => dialog.SetItems[0].On = true;
+            Start(dialog);
+            bool changed = confirmations == 1 && starts.Count == 0 && !consent.On && !consent.IsVisible && Blocked()
+                && dialog.StopRequest is null && picks == 0;
+
+            // A fresh review of the requested date must start exactly that operation once.
+            onConfirm = null;
+            dialog.SetItems[1].On = true;
+            Press(dialog, DesktopStrings.RecoveryTrial);
+            dialog.RestoreTarget.Text = target;
+            Press(dialog, DesktopStrings.RecoveryPreview);
+            bool fresh = !consent.On && !dialog.Start.IsEnabled;
+            consent.On = true;
+            Start(dialog);
+            bool started = fresh && confirmations == 2 && picks == 0 && exports.Count == 4 && exports[^1] == expected
+                && previews.Count == 2 && starts is [var accepted] && ReferenceEquals(previews[^1], accepted)
+                && accepted.Receipt?.SequenceEqual(receipt) == true && dialog.StopRequest?.JobId == Job && !dialog.Start.IsEnabled;
+            distinct &= questions.Count == 2 && questions.All(q => q.Contains(selected.Where, StringComparison.Ordinal)
+                && q.Contains(selectedId, StringComparison.Ordinal) && !q.Contains(other, StringComparison.Ordinal));
+            Console.WriteLine($"Trial restore: sources={distinct}, rejected={refused}, guarded={guarded}, reviewed={reviewed}, date changed={changed}, started={started}.");
+            return distinct && refused && guarded && reviewed && changed && started;
         }
         finally
         {

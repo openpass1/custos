@@ -89,6 +89,15 @@ def pins():
     return mail, ref, chart, php, digest
 
 
+def release_line(version, mail, chart, php):
+    """Keep the one-line inventory in sync with Releases::panelComponents()."""
+    require(match(SERVER / "src/App.php", rf"^ +public const VERSION = '({VERSION})';$") == version,
+            "The release version differs from the control panel version.")
+    require(all(re.fullmatch(r"[0-9]{1,6}(?:\.[0-9]{1,6}){2}", v) for v in (version, mail, chart, php)),
+            "Invalid version in the panel inventory.")
+    return f"CUSTOS Panel {version} — PHPMailer {mail}, Chart.js {chart}, PHP {php} (Windows)."
+
+
 def fetch(url):
     for attempt in range(2):
         try:
@@ -141,10 +150,15 @@ def audit(production):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--offline", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--offline", action="store_true")
+    mode.add_argument("--release-line", metavar="VERSION", help="Print the verified inventory for the release notes offline.")
     args = parser.parse_args()
     try:
         mail, ref, chart, php, digest = pins()
+        if args.release_line is not None:
+            print(release_line(args.release_line, mail, chart, php))
+            return 0
     except (OSError, AttributeError, KeyError, TypeError, ValueError) as error:
         report(f"Invalid panel pins. {error}", "error")
         return 1

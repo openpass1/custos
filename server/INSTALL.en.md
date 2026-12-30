@@ -289,7 +289,16 @@ In the client settings, paste it under **Control Panel** (**Monitoring server** 
 `custos-linux-<version>.zip` package under **Updates**, then run the command from **Headless Linux server** on
 the server. Approve the machine under **Machines**. [Linux agent requirements and commands](../client/README.md#custos-for-linux)
 
-**Set up the same task on several machines.** Open **Templates → New template**. The editor starts with a full backup, one empty source and one empty destination. Fill in the paths and schedule, save the template, then apply it to a group or to selected machines.
+**Set up the same task on several machines.** Open **Templates → New template**. The editor starts with a full backup, one empty source and one empty destination. Fill in the paths and schedule, then save the template.
+
+1. Choose a group, individual machines or previously linked tasks. Select **Review distribution**. This step does not queue any changes.
+2. Check names, time zones, current and proposed schedules, enabled states and storage destinations. The panel explains why each skipped machine is ineligible. Review pre- and post-backup commands and arguments in the template editor.
+3. Review the connections. A new password goes to every eligible machine using that account. A blank field preserves an existing password on the machine, even when replacing a pending distribution. Send separately to machines with different passwords. Cloud accounts must already be connected locally.
+4. Select **Confirm distribution**. A review is valid once for 15 minutes. If the group, task or settings change, reopen the template and review again. The panel queues a task creation or update. It sends no separate run command. An enabled task can start on schedule or catch up on a missed run. Wait for the agent to respond and try a restore.
+
+After upgrading, review pending cloud distributions again. The panel cancels old commands without a record of the selected cloud connection. Review again if the login changed after confirmation. Update the agent as well to check at execution time. If two accounts display the same name, verify the profile on the machine.
+
+These internal templates are for your own machines. Share a `.custos-template` file separately using a desktop client that includes the template wizard. Recipients check the author, choose their own paths and configure their own connections.
 
 ---
 
@@ -446,6 +455,15 @@ On **Updates**, choose **Stable** or **Preview** under **GitHub release channel*
 Stable is the default. Preview also includes published pre-releases. Both skip drafts. Switching to Stable
 cancels a queued pre-release update for the panel that has yet to start. Choose which stored packages to deploy
 separately under **For deployment**.
+
+Owners can expand **Updates → Components** to compare installed PHPMailer and Chart.js versions with the
+newer package on the selected channel. Bundled PHP applies only to Windows Setup. The ZIP leaves the system
+PHP version unchanged. Releases without a component inventory show installed versions only. If a request
+fails, check the time of the last successful check.
+
+When two runs share the same start, finish and receipt times down to the second, the Panel keeps the error
+or warning visible and records the last successful backup separately. Upgrading does not reopen historical
+incidents. The next finish report refreshes the task summary. Earlier runs remain in the journal.
 
 <a id="update-monitor-itself"></a>
 

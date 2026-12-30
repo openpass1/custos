@@ -25,7 +25,25 @@ and check the result. [Connect to CUSTOS Control Panel](#monitoring-server) if y
    Enter the archive password in the search dialog if the backup needs one.
 3. Pick a backup date. Under **Restore to**, choose **Another folder** and specify an empty folder outside the
    source and backup storage. Leave **Skip it** selected for existing files and choose **Restore**.
-4. Check the result in the restore dialog. Open several restored files and compare them with the originals.
+4. Check the restored and skipped file counts. With **Skip it** selected, the operation can succeed even when
+   every file already existed. In that case repeat the test in a new empty folder. Open several restored files
+   and compare them with the originals.
+
+### Trial restore with a service receipt
+
+In the standard Windows client or the Linux desktop client, open **Restore** → **Backups of the task**.
+Choose the task, date and destination, then **Trial restore with the service receipt**. The service
+looks up the receipt for that exact backup in its history. This step does not write any restored files.
+
+Choose an existing empty local folder outside the source and backup storage, with no links in its path.
+On Linux, root must own the folder with mode 0700 and other users must have no write access to its
+parent directories. Choose **Preview instructions without writing files**. Review the date, destination,
+path and warnings. Confirm that you trust the receipt, then choose **Restore with receipt** and confirm
+the start. Overwriting is disabled. Check the result and open several restored files.
+
+This option is for complete file sets with a known destination. It excludes mirrors, application sets
+and remote server backups. If history has expired, open a trusted receipt saved earlier for the same
+backup. Keep it separate from the backup data.
 
 ## Task settings and logs
 
@@ -55,6 +73,11 @@ local database. At restart it checks the saved task revision, permissions and ag
 With catch-up enabled a run can be up to seven days late. With catch-up disabled the grace period is
 five minutes. The service keeps one pending scheduled run per task. Check the journal for reasons a run
 was skipped.
+
+If the clock moves back, the service keeps a queued backup until its scheduled time. For example,
+a noon backup waits if the clock reads 11:59 after a restart. Other tasks can run in the meantime.
+The service records an expired request before removing it from the queue. Once recorded, that
+request stays expired even if the clock moves back and the service restarts.
 
 To clear a pending request, stop its task or choose to stop all tasks. Restarting the service preserves
 the schedule queue. Reissue manual and remote requests after a restart. For a backup that already
@@ -741,10 +764,17 @@ to read the previous result. Details require local administrator rights and the 
 examples in memory until a new check, a task change or a restart. The terminal output can contain private names and paths.
 The shared path diagnostics can still include the names of inaccessible files.
 
+When a task includes both files and databases, the preview card and the detailed report warn that the files
+and the database export can reflect different points in time. Pause writes to the application for the entire
+backup. After a test restore, open a record in the application and check that its attachment is the right version.
+
 Selecting a file directly includes it even when a folder filter would exclude it. A skipped directory counts once.
 The preview includes unchanged files. The actual set depends on the snapshot, history and storage at run time.
 The absence of a shared-volume warning does not prove that the drives are independent. Verify the first backup by
 restoring the selected date into an empty folder and opening a restored file.
+The preview ends with commands for this task. Replace `RUN_ID` with the selected backup ID from `restore list`
+and `EMPTY_FOLDER` with the absolute path to a new empty folder outside the sources and backup storage.
+Exit code 0 allows existing files to be skipped. If any were skipped, repeat the test in another empty folder.
 
 **Configure path shortening.** Use the task name or ID to read or change the saved setting.
 
@@ -893,6 +923,9 @@ only the ticked ones are dumped.
   `db\mysql\_users.sql` (users and grants). There is no need to copy the server's data folder as files.
 - If the server is not running (for example, OSPanel is off) or a dump breaks off, the run ends with an error, but the
   files and the other databases are copied and old backups are not deleted.
+- Files and database exports in the same backup may reflect different points in time. The run log, recovery plan
+  and `db/README.txt` include a reminder. Open several records in a test instance of the application and compare
+  their attachments with the restored files.
 - On restore the dumps are written as `.sql` files into the `db` folder together with `README.txt`, which gives the
   commands to load them into a server (run them in `cmd`, not in PowerShell). CUSTOS does not load dumps into a server
   itself. When restoring to the original locations, select a separate folder for database dumps. On macOS,
@@ -1182,7 +1215,8 @@ the panel connection is not configured. The settings show the address and last c
 - **If the agent key or binding is unavailable at startup**, the service pauses the Control Panel connection.
   Local jobs can continue if they have access to the data they need. When a Control Panel address is configured,
   run reports stay queued and the Control Panel retains control of updates. The service blocks account changes
-  while the key, binding or `credentials.json` is unavailable. Keep the original files in `config`. Restore the service's
+  while the key, binding or `credentials.json` is unavailable. Importing tasks from a transfer file is also blocked,
+  even when you select no new accounts. Keep the original files in `config`. Restore the service's
   access to `agent.key`, `server.json`, the accounts and the original key store, then restart the service.
   Compare the agent fingerprint with the Control Panel and test restoring an earlier backup to a separate folder.
 - If access to `settings.json` is blocked, the service stops during startup. The backup file could contain older

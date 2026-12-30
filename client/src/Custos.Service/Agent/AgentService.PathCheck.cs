@@ -74,13 +74,10 @@ internal sealed partial class AgentService
                 }
 
                 var inspected = InspectDestination(task, destination, work, check.IsTemplate, token);
+                string displayRoot = PreviewDestinationLabel(destination, inspected?.Root);
                 if (work.IncludePreview)
                 {
-                    // Unix opens each UNC on a new private mount. Compare and display
-                    // the chosen share, not the ephemeral local mount directory.
-                    string root = check.IsTemplate && destination.Kind == DestinationKinds.Unc
-                        ? destination.Path : inspected?.Root ?? DestinationStores.Label(destination);
-                    check.PreviewDestination(root, inspected?.Profile.VolumeIdentity);
+                    check.PreviewDestination(displayRoot, inspected?.Profile.VolumeIdentity);
                 }
                 if (inspected is null && check.IsTemplate)
                 {
@@ -94,7 +91,7 @@ internal sealed partial class AgentService
                 }
                 else
                 {
-                    check.AddDestination(label, inspected, setName, now);
+                    check.AddDestination(label, inspected, displayRoot, setName, now);
                 }
             }
             catch (Exception ex) when (ex is BackupException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or Custos.Core.Agent.ConfigException or System.ComponentModel.Win32Exception)
@@ -219,6 +216,15 @@ internal sealed partial class AgentService
             }
         }
     }
+
+    // On Unix the private SMB mount disappears when inspection ends. Keep the expanded share path in both previews.
+    internal static string PreviewDestinationLabel(TaskDestination destination, string? inspectedRoot) =>
+        destination.Kind == DestinationKinds.Unc ? destination.Path : inspectedRoot ?? DestinationStores.Label(destination);
+
+    internal static string PreviewChildPath(string root, string name) =>
+        !OperatingSystem.IsWindows() && BackupEngine.IsNetworkPath(root)
+            ? root.TrimEnd('/', '\\') + (root.StartsWith('\\') ? "\\" : "/") + name
+            : Path.Combine(root, name);
 
     private sealed record InspectedDestination(string Root, bool MayStage, DestinationPathProfile Profile, IReadOnlySet<string> TakenNames);
 
@@ -382,11 +388,12 @@ internal sealed partial class AgentService
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
 
-        public void AddDestination(string label, InspectedDestination store, string setName, DateTime now)
+        public void AddDestination(string label, InspectedDestination store, string displayRoot, string setName, DateTime now)
         {
             var profile = store.Profile;
             bool mirror = _task.BackupType == BackupTypes.Mirror;
-            var target = new TargetCheck(label, store.Root, profile.Limits);
+            // Measure the actual write paths, but report generated names below the same root as the preview.
+            var target = new TargetCheck(label, store.Root, profile.Limits) { DisplayRoot = displayRoot };
             _targets.Add(target);
             // Some servers never advertise their full path limit, even when the
             // write and name probes succeeded. Surface that limitation separately.
@@ -426,7 +433,8 @@ internal sealed partial class AgentService
                 }
                 catch (IOException ex)
                 {
-                    Issue(target, Path.Combine(store.Root, setName), ex.Message, null);
+                    string reason = store.Root == displayRoot ? ex.Message : ex.Message.Replace(store.Root, displayRoot, StringComparison.Ordinal);
+                    Issue(target, PreviewChildPath(displayRoot, setName), reason, null);
                     target.CheckSources = false;
                     return;
                 }
@@ -435,6 +443,7 @@ internal sealed partial class AgentService
                 string selected = store.MayStage && FilePathMap.StageUnderPartialName(profile.Limits, store.Root, folder) ? stage : folder;
                 CheckServiceName(target, selected);
                 target.Root = Path.Combine(store.Root, selected);
+                target.DisplayRoot = PreviewChildPath(displayRoot, selected);
             }
 
             if ((_task.Sources.Count > 1 && !_task.Layout.KeepTopDir)
@@ -459,7 +468,7 @@ internal sealed partial class AgentService
         {
             if (target.Limits.Problem(target.Root, relative) is { } problem)
             {
-                Issue(target, Path.Combine(target.Root, relative), problem, null);
+                Issue(target, PreviewChildPath(target.DisplayRoot, relative), problem, null);
             }
         }
 
@@ -763,6 +772,7 @@ internal sealed partial class AgentService
             public (PathCollisionIndex.Entry Existing, string Requested)? ParentCollision { get; set; }
             public string Label { get; } = label;
             public string Root { get; set; } = root;
+            public string DisplayRoot { get; set; } = root;
             public FilePathLimits Limits { get; } = limits;
             public string Details { get; set; } = string.Empty;
             public string? Bin { get; set; }

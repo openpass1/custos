@@ -296,9 +296,13 @@ public sealed class MainFormTests
         Assert.True(Sta.ShowsPart(view, Strings.TaskPreviewShared));
         Assert.False(Sta.Shows(view, Strings.PathCheckJournal));
         Assert.Equal(new TaskPreviewRequest(task.Id, 3, "test-id"), view.Preview?.Request);
+        Assert.False(Sta.ShowsPart(view, Core.Messages.MixedCaptureScope));
+        task.DbServers = [new TaskDatabaseServer { Engine = DbEngines.Sqlite, DatabasePath = @"C:\Data\orders.db" }];
         check.Incomplete = true;
         view.ShowResult(task, check, canEdit: true, isAdmin: true);
         Assert.True(Sta.Shows(view, Strings.PathCheckReport));
+        Assert.True(Sta.ShowsPart(view, Core.Messages.MixedCaptureScope));
+        task.DbServers.Clear();
         using var details = new TaskPreviewForm(task.Name, "one\ntwo");
         var text = Assert.Single(Sta.Find<TextBox>(details));
         Assert.True(text.ReadOnly);

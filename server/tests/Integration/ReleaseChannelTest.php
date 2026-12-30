@@ -63,6 +63,8 @@ final class ReleaseChannelTest extends TestCase
         $asset = static fn(string $name): array => ['name' => $name, 'browser_download_url' => "https://example.test/$name"];
         $stable = ['tag_name' => 'server-v9.9.0', 'assets' => [$asset('custos-server-9.9.0.zip')]];
         $preview = ['tag_name' => 'server-v9.10.0', 'prerelease' => true, 'assets' => [$asset('custos-server-9.10.0.zip')]];
+        $stable['body'] = 'CUSTOS Panel 9.9.0 — PHPMailer 7.5.2, Chart.js 4.6.4, PHP 8.5.14 (Windows).';
+        $preview['body'] = 'CUSTOS Panel 9.10.0 — PHPMailer 7.5.3, Chart.js 4.6.4, PHP 8.5.15 (Windows).';
         $lowerLinuxPreview = ['tag_name' => 'client-v1.3.0', 'prerelease' => true, 'assets' => [$asset('custos-linux-1.3.0.zip')]];
         $higherLinuxStable = ['tag_name' => 'client-v1.4.0', 'assets' => [$asset('custos-linux-1.4.0.zip')]];
         $response = [200, json_encode([$stable, $preview, $lowerLinuxPreview, $higherLinuxStable]), ''];
@@ -77,7 +79,9 @@ final class ReleaseChannelTest extends TestCase
         $app->settings()->set('releases_channel', 'unknown');
         $this->assertSame(Releases::STABLE, $releases->channel());
         $this->assertSame('9.9.0', $releases->latest('server')['version']);
+        $this->assertArrayNotHasKey('components', $releases->latest('server'));
         $this->assertTrue($releases->check($now));
+        $this->assertSame('7.5.2', $releases->latest('server')['components']['PHPMailer']);
         $this->assertSame(['site' => '9.9.0'], $releases->pass($now));
 
         $releases->setChannel(Releases::PREVIEW);
@@ -87,6 +91,7 @@ final class ReleaseChannelTest extends TestCase
         $response = [503, '', 'offline'];
         $this->assertFalse($releases->check($now));
         $this->assertSame('9.10.0', $releases->latest('server')['version']);
+        $this->assertSame('7.5.3', $releases->latest('server')['components']['PHPMailer']);
         $releases->setChannel(Releases::STABLE);
         $this->assertSame('9.9.0', $releases->latest('server')['version']);
         $this->assertSame([], $releases->pass($now));
@@ -97,6 +102,7 @@ final class ReleaseChannelTest extends TestCase
         $response = [200, json_encode([$stable]), ''];
         $this->assertTrue($releases->check($now));
         $this->assertSame('9.9.0', $releases->latest('server')['version'], 'a withdrawn preview no longer shadows stable');
+        $this->assertSame('7.5.2', $releases->latest('server')['components']['PHPMailer']);
 
         $preview['prerelease'] = false;
         $response = [200, json_encode([$stable, $preview]), ''];

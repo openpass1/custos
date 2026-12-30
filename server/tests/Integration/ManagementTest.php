@@ -14,6 +14,7 @@ use Custos\Domain\TaskForm;
 use Custos\Domain\Templates;
 use Custos\Domain\UpdateWatch;
 use Custos\Http\Request;
+use Custos\Infra\Crypto;
 use Custos\Tests\TestEnv;
 use Custos\Tests\Unit\TaskFormTest;
 use Custos\Tools\AgentClient;
@@ -185,7 +186,7 @@ final class ManagementTest extends TestCase
         $this->agentPass();
         $this->assertSame('Second revision', json_decode($this->app->tasks()->find($agent['id'], $machineTaskId)['data'], true)['comment']);
         $this->assertSame(0, (int) $templates->all()[0]['outdated']);
-        $this->assertSame(['id' => $id, 'name' => 'Shared folders', 'revision' => 2, 'template_revision' => 2],
+        $this->assertSame(['id' => $id, 'name' => 'Shared folders', 'revision' => 2, 'template_revision' => 2, 'command_status' => 'done'],
             array_map(fn($v) => is_numeric($v) ? (int) $v : $v, $templates->linkOf($agent['id'], $machineTaskId)));
 
         // A cloud drive in a template takes the account of that service connected on each machine; this one has none.
@@ -197,6 +198,105 @@ final class ManagementTest extends TestCase
         $result = $templates->apply($cloudTemplate, [$agent], [], self::USER);
         $this->assertSame('templates.apply.cloud_account', $result[0]['error']['key']);
         $this->assertNull($result[0]['command']);
+    }
+
+    #[RunInSeparateProcess]
+    public function testTemplatePagesTrackTheLastRequestedRevisionAfterCommandCleanup(): void
+    {
+        $agent = $this->approvedAgent();
+        $templates = $this->app->templates();
+        [$original] = $this->taskWithAccount($agent);
+        ['task' => $task, 'credentials' => $accounts] = $templates->fromTask($agent, $original);
+        $task['name'] = 'Shared folders';
+        $id = $templates->save(null, $task, $accounts, 'admin');
+        $login = 'admin';
+        $password = 'test-panel-password';
+        $this->app->users()->create($login, $password);
+        $this->app->handle(new Request('GET', '/login', https: true));
+        $this->assertSame(303, $this->app->handle(new Request('POST', '/login', https: true, post:
+            compact('login', 'password') + ['_csrf' => $_SESSION['csrf']]))->status);
+
+        $get = function (string $path): \DOMXPath {
+            $response = $this->app->handle(new Request('GET', $path, https: true));
+            $this->assertSame(200, $response->status, $path);
+            $doc = new \DOMDocument();
+            @$doc->loadHTML('<?xml encoding="UTF-8">' . $response->content());
+            return new \DOMXPath($doc);
+        };
+        $first = $templates->apply($templates->find($id), [$agent], [array_key_first($accounts) => 'share-password'], self::USER)[0];
+        $this->assertNull($first['error']);
+        $taskId = $this->command($first['command'])['task_id'];
+        $taskPath = "/agents/{$agent['id']}/tasks/$taskId";
+        $check = function (int $revision, string $status, ?int $newer = null) use ($get, $id, $taskPath, $task) {
+            $lang = $this->app->lang();
+            $template = $get("/templates/$id");
+            $card = $get($taskPath);
+            $row = "//*[@data-part='machines']//tbody/tr[td/a[@href='$taskPath']]";
+            $note = "//p[a[@href='/templates/$id']]";
+            $this->assertSame((string) $revision, $template->evaluate("normalize-space($row/td[2]/text()[1])"));
+            $this->assertStringContainsString($lang->get('templates.linked', ['n' => $revision]),
+                $template->evaluate("string(//*[@class='machine-list'])"));
+            $this->assertStringContainsString($lang->get('task.template', ['name' => $task['name'], 'revision' => $revision]),
+                $card->evaluate("string($note)"));
+            // A previous result in the command history or the pending edit banner must not satisfy this check.
+            foreach ([[$template, "$row/td[3]"], [$card, $note]] as [$page, $scope]) {
+                $badges = $page->query("$scope//span[starts-with(@class,'badge ')]");
+                $expected = [$lang->get("status.$status")];
+                if ($page === $card && $newer !== null) {
+                    $expected[] = $lang->get('task.template.outdated', ['revision' => $newer]);
+                }
+                $this->assertEqualsCanonicalizing($expected, array_map(fn($b) => trim($b->textContent), iterator_to_array($badges)));
+            }
+            foreach ([$template, $get('/templates')] as $page) {
+                $text = $page->evaluate('string(//body)');
+                $this->assertSame($status !== 'done', str_contains($text, $lang->get('templates.unconfirmed', ['n' => 1])));
+                $this->assertSame($newer !== null, str_contains($text, $lang->get('templates.outdated', ['n' => 1])));
+            }
+        };
+
+        $db = $this->app->db();
+        $this->assertNull($this->app->tasks()->find($agent['id'], $taskId));
+        $check(1, 'queued');
+        $this->app->commands()->deliver($agent['id'], configRevision: (int) $agent['config_revision']);
+        $rejected = $this->client()->call('POST', "agent/commands/{$first['command']}/result", ['status' => 'rejected']);
+        $this->assertTrue($rejected->ok(), $rejected->describe());
+        $this->assertNull($this->app->tasks()->find($agent['id'], $taskId));
+        $machine = "/agents/{$agent['id']}";
+        $row = "//*[@data-part='machines']//tbody/tr/td[1]";
+        $this->assertSame($machine, $get("/templates/$id")->evaluate("string($row/a/@href)"));
+        $get($machine);
+        $twin = $this->app->agents()->register(['hostname' => $agent['hostname'], 'machine_guid' => Crypto::uuid4(),
+            'os' => 'Windows 11', 'agent_version' => '2.0.1', 'time_zone' => 'UTC'], TestEnv::agentKey(2), '192.0.2.2');
+        $this->app->agents()->approve($twin['id']);
+        $this->assertStringContainsString('ID ' . substr($agent['id'], -8), $get("/templates/$id")->evaluate("string($row)"));
+        $first = $templates->apply($templates->find($id), [$agent], [array_key_first($accounts) => 'share-password'], self::USER)[0];
+        $this->assertNull($first['error']);
+        $check(1, 'queued');
+        $this->agentPass();
+        $check(1, 'done');
+        $db->exec('DELETE FROM commands WHERE id = ?', [$first['command']]);
+        $check(1, 'done');
+
+        $task['comment'] = 'Second revision';
+        $templates->save($id, $task, $accounts, 'admin', 1);
+        $check(1, 'done', newer: 2); // Editing the template does not send its new revision.
+        $agent = $this->app->agents()->find($agent['id']);
+        foreach (['failed', 'rejected'] as $status) {
+            $sent = $templates->apply($templates->find($id), [$agent], [], self::USER)[0];
+            $this->assertNull($sent['error']);
+            $check(2, 'queued');
+            $this->app->commands()->deliver($agent['id'], configRevision: (int) $agent['config_revision']);
+            $check(2, 'delivered');
+            $result = $this->client()->call('POST', "agent/commands/{$sent['command']}/result", ['status' => $status]);
+            $this->assertTrue($result->ok(), $result->describe());
+            $this->assertSame(1, (int) $this->app->tasks()->find($agent['id'], $taskId)['revision']);
+            $check(2, $status);
+            $db->exec('DELETE FROM commands WHERE id = ?', [$sent['command']]);
+            $check(2, 'failed'); // The retained flag no longer distinguishes failure from rejection.
+        }
+        $db->exec('UPDATE template_links SET command_done = NULL WHERE template_id = ?', [$id]);
+        $check(2, 'unconfirmed');
+        session_destroy();
     }
 
     #[RunInSeparateProcess]
@@ -256,8 +356,114 @@ final class ManagementTest extends TestCase
         $this->assertSame($changed['name'], $templates->find($id)['name']);
         $this->assertSame([], $templates->links($id));
         $this->assertSame(0, (int) $this->app->db()->value("SELECT COUNT(*) FROM commands WHERE kind = 'task.upsert'"));
-        $this->assertSame(303, $post("$path/apply", $apply + ['template_revision' => '2'])->status);
+        $form = $apply + ['target' => 'selected', 'template_revision' => '2'];
+        $preview = $post("$path/apply", $form);
+        $this->assertSame(200, $preview->status);
+        $this->assertSame([], $templates->links($id));
+        $this->assertSame(1, preg_match('/name="review_token" value="([a-f0-9]+)"/', $preview->content(), $match));
+        $confirm = ['template_revision' => '2', 'review_token' => $match[1], 'passwords' => $apply['passwords']];
+        $this->assertSame(303, $post("$path/apply", $confirm)->status);
         $this->assertSame('admin', $templates->links($id)[0]['applied_by']);
+        $this->assertSame(409, $post("$path/apply", $confirm)->status);
+        $this->assertSame(1, (int) $this->app->db()->value("SELECT COUNT(*) FROM commands WHERE kind = 'task.upsert'"));
+        session_destroy();
+    }
+
+    #[RunInSeparateProcess]
+    public function testTemplateReviewKeepsPasswordsOutOfTheSessionAndBindsTheRecipients(): void
+    {
+        $agent = $this->approvedAgent();
+        $templates = $this->app->templates();
+        [$original] = $this->taskWithAccount($agent);
+        ['task' => $task, 'credentials' => $accounts] = $templates->fromTask($agent, $original);
+        $task['name'] = 'Shared <example>';
+        $id = $templates->save(null, $task, $accounts, 'admin');
+        $other = $templates->save(null, ['name' => 'Second'] + $task, $accounts, 'admin');
+        $path = '/templates/' . $id;
+        $get = fn($url) => $this->app->handle(new Request('GET', $url, https: true))->content();
+        $post = fn($url, $data) => $this->app->handle(new Request('POST', $url, https: true, post: $data + ['_csrf' => $_SESSION['csrf']]));
+        $password = 'test-panel-password';
+        $this->app->users()->create('admin', $password);
+        $get('/login');
+        $this->assertSame(303, $post('/login', ['login' => 'admin', 'password' => $password])->status);
+        $this->assertStringNotContainsString('name="passwords[', $get($path));
+        $review = ['template_revision' => '1', 'target' => 'selected', 'agent_ids' => [$agent['id']]];
+        $secret = 'only-in-the-confirmation-request';
+        $secrets = ['passwords' => [array_key_first($accounts) => $secret]];
+        $read = function ($response, int $status = 200) use ($secret) {
+            $this->assertSame($status, $response->status);
+            $html = $response->content();
+            $this->assertStringContainsString('data-template-action="create"', $html);
+            $this->assertStringContainsString('Shared &lt;example&gt;', $html);
+            $this->assertStringNotContainsString($secret, $html);
+            $this->assertStringNotContainsString($secret, serialize($_SESSION));
+            $this->assertStringNotContainsString('name="agent_ids[]', $html);
+            $this->assertStringContainsString('name="passwords[', $html);
+            $this->assertSame(1, preg_match('/name="review_token" value="([a-f0-9]+)"/', $html, $match));
+            return ['template_revision' => '1', 'review_token' => $match[1]];
+        };
+        // Even old forms posting a password immediately cannot bypass the review.
+        $first = $read($post("$path/apply", $review + $secrets));
+        $second = $read($post("$path/apply", $review));
+        $this->assertNotSame($first, $second);
+        $this->assertSame(409, $post("/templates/$other/apply", $first + $secrets)->status);
+        $this->assertSame(409, $post("$path/apply", ['review_token' => 'invalid'] + $second + $secrets)->status);
+        $this->assertSame(400, $post("$path/apply", ['_csrf' => 'invalid'] + $second + $secrets)->status);
+        $retry = $read($post("$path/apply", $second), 422);
+        $this->assertNotSame($second, $retry);
+        $this->assertSame(409, $post("$path/apply", $second + $secrets)->status);
+        $this->assertSame([], $templates->links($id));
+        $this->assertSame([], $templates->links($other));
+        $this->assertSame(0, (int) $this->app->db()->value("SELECT COUNT(*) FROM commands WHERE kind = 'task.upsert'"));
+        $this->assertSame(303, $post("$path/apply", $retry + $secrets)->status);
+        $this->assertSame('admin', $templates->links($id)[0]['applied_by']);
+        $this->assertStringNotContainsString($secret, serialize($_SESSION));
+        $this->assertSame(409, $post("$path/apply", $retry + $secrets)->status);
+        session_destroy();
+    }
+
+    #[RunInSeparateProcess]
+    public function testTemplateConfirmationRejectsChangedGroupExpiredReviewAndEditedRecipients(): void
+    {
+        $agent = $this->approvedAgent();
+        $templates = $this->app->templates();
+        [$original] = $this->taskWithAccount($agent);
+        ['task' => $task, 'credentials' => $accounts] = $templates->fromTask($agent, $original);
+        $id = $templates->save(null, $task, $accounts, 'admin');
+        $url = "/templates/$id/apply";
+        $post = fn($data) => $this->app->handle(new Request('POST', $url, https: true, post: $data + ['_csrf' => $_SESSION['csrf']]));
+        $login = 'admin';
+        $password = 'test-panel-password';
+        $this->app->users()->create($login, $password);
+        $this->app->handle(new Request('GET', '/login', https: true));
+        $this->assertSame(303, $this->app->handle(new Request('POST', '/login', https: true, post:
+            compact('login', 'password') + ['_csrf' => $_SESSION['csrf']]))->status);
+        $group = $this->app->groups()->create('Office');
+        $this->app->agents()->setGroup($agent['id'], $group);
+        $selection = ['template_revision' => '1', 'target' => 'group', 'group_id' => (string) $group];
+        $secrets = ['passwords' => [array_key_first($accounts) => 'share-password']];
+        $review = function () use ($post, $selection, $secrets) {
+            $response = $post($selection);
+            $this->assertSame(200, $response->status);
+            $this->assertSame(1, preg_match('/name="review_token" value="([a-f0-9]+)"/', $response->content(), $match));
+            return ['template_revision' => '1', 'review_token' => $match[1]] + $secrets;
+        };
+        $expired = $review();
+        $_SESSION['template_reviews'][$expired['review_token']]['expires'] = time() - 1;
+        $this->assertSame(409, $post($expired)->status);
+        $edited = $review();
+        $this->assertSame(409, $post($edited + ['target' => 'linked'])->status);
+        $this->assertSame(409, $post($edited)->status);
+        $old = $review();
+        $this->app->agents()->setGroup($agent['id'], null);
+        $this->assertSame(409, $post($old)->status);
+        $this->assertSame(303, $post($selection)->status);
+        $this->assertSame(303, $post(['target' => 'selected', 'agent_ids' => [[]], 'template_revision' => '1'])->status);
+        $this->assertSame(0, (int) $this->app->db()->value("SELECT COUNT(*) FROM commands WHERE kind = 'task.upsert'"));
+        $this->assertSame([], $templates->links($id));
+        $this->app->agents()->setGroup($agent['id'], $group);
+        $this->assertSame(303, $post($review())->status);
+        $this->assertSame(1, (int) $this->app->db()->value("SELECT COUNT(*) FROM commands WHERE kind = 'task.upsert'"));
         session_destroy();
     }
 
@@ -338,6 +544,13 @@ final class ManagementTest extends TestCase
         $this->assertTrue($payload['require_base_revision']);
         $this->assertSame(0, $payload['base_revision']);
         $this->assertNotEmpty($payload['secrets']);
+        try {
+            $this->app->taskEdits()->upsert($agent, $payload['task'], 0, [], self::USER);
+            $this->fail('an ordinary editor replaced a reviewed distribution before delivery');
+        } catch (\DomainException $e) {
+            $this->assertSame('commands.error.task_sync', $e->getMessage());
+        }
+        $this->assertSame('queued', $this->command($retry)['status']);
 
         // Simulate a change between heartbeat and execution: same reported config revision,
         // but the local task now exists. Neither the task nor credentials must be overwritten.
@@ -374,7 +587,11 @@ final class ManagementTest extends TestCase
         $foreign = $this->app->commands()->queue($agent['id'], 'task.disable', ['task_id' => $taskId], self::USER);
         $this->assertSame('templates.apply.task_conflict', $apply()['error']['key']);
         $db->exec('UPDATE template_links SET command_id = ? WHERE template_id = ?', [$foreign, $id]);
+        $db->exec("UPDATE commands SET result_message = 'Unrelated command' WHERE id = ?", [$foreign]);
         $this->assertNull($templates->links($id)[0]['command_status']);
+        $this->assertNull($templates->links($id)[0]['result_message']);
+        $this->assertNull($templates->linkOf($agent['id'], $taskId)['command_status']);
+        $this->assertSame(1, (int) $templates->all()[0]['unconfirmed']);
         $this->assertSame('templates.apply.link_conflict', $apply()['error']['key']);
         $db->exec('UPDATE template_links SET command_id = ? WHERE template_id = ?', [$first['command'], $id]);
         $this->app->commands()->cancel($agent['id'], $foreign);

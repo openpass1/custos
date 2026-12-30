@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using Custos.Core;
+using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Text;
@@ -96,6 +97,14 @@ internal static partial class Commands
                     if (details is not null)
                     {
                         Console.WriteLine(details.Text);
+                        if (task.Id.Length == 36 && Guid.TryParseExact(task.Id, "D", out var id) && id != Guid.Empty)
+                        {
+                            Console.WriteLine(LinuxStrings.Format(LinuxStrings.CliTestRestore, id));
+                        }
+                    }
+                    else if (BackupForecast.MixedCaptureWarning(task) is { } warning)
+                    {
+                        Console.WriteLine(warning);
                     }
                     return result;
                 }

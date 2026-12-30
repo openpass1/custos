@@ -10,6 +10,7 @@ on:
     paths: &panel-pins
       - '.github/dependabot.yml'
       - '.github/scripts/panel-dependencies.py'
+      - '.github/scripts/test-panel-dependencies.py'
       - '.github/workflows/panel-dependencies.yml'
       - 'server/composer.json'
       - 'server/composer.lock'
@@ -33,7 +34,10 @@ jobs:
         with:
           persist-credentials: false
 
-      # Use the runner's Composer. Do not install dependencies or execute project plugins or scripts.
+      - name: Verify the offline Panel release inventory
+        run: python3 .github/scripts/test-panel-dependencies.py
+
+      # Use the runner's Composer. Do not install dependencies or execute Composer plugins or scripts.
       - name: Validate the Composer lock file
         working-directory: server
         run: composer --no-plugins --no-scripts --no-interaction validate --no-check-publish

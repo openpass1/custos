@@ -42,8 +42,7 @@ final class RunsController extends Controller
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
              $sqlWhere
-             ORDER BY r.started_at DESC, r.id
-             LIMIT ? OFFSET ?",
+             ORDER BY " . Reports::LATEST_SQL . " LIMIT ? OFFSET ?",
             [...$params, self::PER_PAGE, ($page - 1) * self::PER_PAGE]
         );
         $day = null;
@@ -126,8 +125,7 @@ final class RunsController extends Controller
              JOIN agents a ON a.id = r.agent_id
              LEFT JOIN tasks t ON t.agent_id = r.agent_id AND t.id = r.task_id
              $sqlWhere
-             ORDER BY r.started_at DESC, r.id
-             LIMIT " . self::EXPORT_MAX,
+             ORDER BY " . Reports::LATEST_SQL . " LIMIT " . self::EXPORT_MAX,
             $params
         );
         // anomaly_text() and the other helpers speak through the current view.

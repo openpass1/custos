@@ -1,0 +1,35 @@
+name: Control Panel dependency schedule
+
+# Independent of panel-dependencies.yml (05:37 UTC). A skipped run cannot report its own absence.
+on:
+  schedule:
+    - cron: '17 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require a successful scheduled dependency check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          # A manual run before noon checks yesterday, leaving time for today's job to finish.
+          day=$(date -u --date='12 hours ago' +%F)
+          runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/panel-dependencies.yml/runs" \
+            -f event=schedule -f branch="$BRANCH" -f created="$day")
+          if ! jq -e '.workflow_runs | length > 0' <<<"$runs" > /dev/null; then
+            echo "::error::Missing scheduled Control Panel dependency check for $day UTC. Check Actions and run the dependency check manually."
+            exit 1
+          fi
+          if ! jq -e 'any(.workflow_runs[]; .conclusion == "success")' <<<"$runs" > /dev/null; then
+            echo "::error::No successful scheduled Control Panel dependency check for $day UTC. Inspect the failed, cancelled or pending run."
+            exit 1
+          fi
+          echo "Scheduled Control Panel dependency check succeeded for $day UTC."

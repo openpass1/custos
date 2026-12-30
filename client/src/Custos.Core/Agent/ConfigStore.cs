@@ -448,6 +448,8 @@ public sealed partial class ConfigStore
         lock (_lock)
         {
             CheckTransferRevision(expectedConfigRevision);
+            // Even a task-only import writes credentials. Reject a blocked store before TakeCloudApps can change it.
+            EnsureCredentialWritesAllowed();
             var stored = new List<StoredCredential>(_credentials.Credentials);
             foreach (var (credential, password) in credentials)
             {

@@ -84,11 +84,13 @@ internal sealed partial class RestoreDialog : FormDialog
         Items.Add(new NoteItem(Strings.RestorePasswordNote));
         Items.Add(_search);
         Items.Add(_found);
+        _trial = new ButtonItem("settings_backup_restore", DesktopStrings.RecoveryTrial, TrialAsync, ButtonLook.Outlined);
         _export = RecoveryButton("save", DesktopStrings.RecoveryExport, ExportReceiptAsync);
         _open = RecoveryButton("file_open", DesktopStrings.RecoveryOpen, OpenReceiptAsync);
         _remove = ButtonItem.Of(null, DesktopStrings.RecoveryRemove, RemoveReceipt, ButtonLook.Text);
         if (recovery is not null)
         {
+            Items.Add(_trial);
             Items.Add(_receiptHelp);
             Items.Add(_export);
             Items.Add(_open);
@@ -287,11 +289,17 @@ internal sealed partial class RestoreDialog : FormDialog
         ClearSets();
         int at = Items.IndexOf(_found) + 1;
         var choices = new RadioGroup();
+        bool multipleDestinations = result.Sets.Select(s => s.DestinationId).Distinct(StringComparer.OrdinalIgnoreCase).Skip(1).Any();
         foreach (var set in result.Sets)
         {
             var header = set.Header;
             string size = set.Storage == "folder" ? Sizes.Format(header.SetBytes) : Sizes.Format(set.Bytes);
             string title = Describe.Time(header.StartedAt) + " · " + Words.BackupType(header.BackupType) + " · " + header.SetName + StorageSuffix(set);
+            if (multipleDestinations)
+            {
+                // Two destinations can hold copies of the same run with identical names and dates.
+                title += Environment.NewLine + CopyLocation(set);
+            }
             var item = new RadioItem(choices, Strings.RestoreChoice(set, title),
                 Strings.Format(DesktopStrings.RestoreSetHint, Describe.Number(header.SetFileCount), size, set.Where),
                 on: _setItems.Count == 0)
@@ -307,6 +315,12 @@ internal sealed partial class RestoreDialog : FormDialog
         _found.Show(result.Problems.Count == 0 ? found : found + Environment.NewLine + string.Join(Environment.NewLine, result.Problems.Take(5)),
             result.Problems.Count == 0 ? Tone.Plain : Tone.Error);
         UpdateControls();
+    }
+
+    private static string CopyLocation(RestoreSetInfo set)
+    {
+        string label = TransferReview.Literal(set.Where);
+        return Guid.TryParse(set.DestinationId, out var id) ? "ID " + id.ToString("N")[^8..] + " · " + label : label;
     }
 
     private static string L(string label) => label.TrimEnd(':', ' ');
@@ -337,7 +351,14 @@ internal sealed partial class RestoreDialog : FormDialog
         _task.Options = [.. _tasks.Select(t => t.Name)];
         int index = _tasks.FindIndex(t => Describe.SameId(t.Id, taskId));
         _task.Load(index >= 0 ? index : 0);
-        if (_tasks.Count == 0)
+        if (taskId is not null && index < 0)
+        {
+            // The requested task may not have reached this snapshot yet. Do not automatically
+            // search the first available task just because it sorts to the top of the list.
+            _byFolder.Load();
+            _found.Show(DesktopStrings.RestoreTaskUnavailable, Tone.Caution);
+        }
+        else if (_tasks.Count == 0)
         {
             _byFolder.Load();
         }

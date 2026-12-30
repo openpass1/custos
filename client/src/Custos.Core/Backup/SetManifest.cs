@@ -84,6 +84,8 @@ public sealed class SetManifestHeader
 
     public List<ManifestSource> Sources { get; set; } = [];
 
+    internal bool HasOrdinaryFileSources => Application is null && SourceKind is null && Remote is null && Sources.Count != 0;
+
     /// <summary>The database dumps of the set (section 6.2), with the users and rights of each server.</summary>
     public List<ManifestDatabase> Databases { get; set; } = [];
 

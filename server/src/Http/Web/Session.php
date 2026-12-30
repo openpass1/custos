@@ -103,6 +103,7 @@ final class Session
     public function login(array $user): void
     {
         session_regenerate_id(true);
+        unset($_SESSION['template_reviews']);
         $_SESSION['user_id'] = (int) $user['id'];
         $_SESSION['auth_epoch'] = (int) $user['auth_epoch'];
         $_SESSION['csrf'] = bin2hex(random_bytes(32));
@@ -126,6 +127,26 @@ final class Session
     public function checkCsrf(string $token): bool
     {
         return isset($_SESSION['csrf']) && hash_equals($_SESSION['csrf'], $token);
+    }
+
+    /** Keep only the selector and digest. Passwords and task definitions never belong in the session. */
+    public function rememberTemplateReview(int $templateId, array $scope, string $fingerprint): string
+    {
+        $now = time();
+        $reviews = array_filter($_SESSION['template_reviews'] ?? [], fn($item) => $item['expires'] > $now);
+        $token = bin2hex(random_bytes(32));
+        $reviews[$token] = ['id' => $templateId, 'scope' => $scope, 'fingerprint' => $fingerprint, 'expires' => $now + 900];
+        // Several tabs may be open, but even a never-expiring login must not grow without bound.
+        $_SESSION['template_reviews'] = array_slice($reviews, -8, null, true);
+        return $token;
+    }
+
+    /** Consume under the PHP session lock, before the database transaction starts. */
+    public function takeTemplateReview(int $templateId, string $token): ?array
+    {
+        $review = $_SESSION['template_reviews'][$token] ?? null;
+        unset($_SESSION['template_reviews'][$token]);
+        return $review !== null && $review['id'] === $templateId && $review['expires'] > time() ? $review : null;
     }
 
     /** Let other tabs use this session during a long operation, then reload it before saving notices. */

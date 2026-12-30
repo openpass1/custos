@@ -2,27 +2,95 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Custos.Core.Agent;
 using Custos.Core.Ipc;
+using Custos.Core.Json;
 using Custos.Core.Model;
 using Custos.Core.Monitor;
 using Custos.Core.Tests;
 using Custos.Service;
 using Custos.Service.Agent;
+using Custos.Service.Platform;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Custos.Linux.Tests;
 
 public sealed class PanelTaskTestTests
 {
+    private static AgentService CreateAgent(FakeMonitorServer? server = null) =>
+        new(new ServiceInfo(RunMode.Console), new AgentEvents(), NullLogger<AgentService>.Instance)
+        {
+            TestMonitorClient = new MonitorClient(server ?? new FakeMonitorServer()),
+        };
+
+    [Fact]
+    public async Task Template_delivery_rechecks_the_current_cloud_account_before_saving()
+    {
+        Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_PANEL_TASK_LAB") == "1", "Requires its own service data directory.");
+        Assert.False(TestPlace.Installed);
+        var token = TestContext.Current.CancellationToken;
+        // A new installation creates the agent identity before saving credentials. Reversing
+        // the order simulates a partial restore with a missing agent.key.
+        string fingerprint;
+        using (var first = CreateAgent())
+        {
+            await first.StartAsync(token);
+            try
+            {
+                await first.Ready.WaitAsync(token);
+                fingerprint = Assert.IsType<string>(first.GetSnapshot().Server.AgentFingerprint);
+            }
+            finally
+            {
+                await first.StopAsync(token);
+            }
+        }
+        var config = new ConfigStore(DataFolders.Config, new KeyFileProtector());
+        config.Load();
+        Assert.Empty(config.Problems);
+        var drive = config.SaveCloudAccount(null, CredentialKinds.Dropbox, "alice@example.test", "old-token", "lab");
+        var task = new TaskDefinition
+        {
+            Name = "Cloud template", Enabled = false,
+            Destinations = [new TaskDestination { Kind = drive.Kind, CredentialId = drive.Id }],
+        };
+        string json = JsonSerializer.Serialize(task, ConfigJsonContext.Default.TaskDefinition);
+        string Binding(string hash) => "\"cloud_bindings\":{\"" + drive.Id + "\":\"" + hash + "\"}";
+        string old = Binding(MonitorCrypto.Sha256Hex("alice@example.test"u8));
+        config.SaveCloudAccount(drive.Id, drive.Kind, "bob@example.test", "new-token", "lab");
+        string current = Binding(MonitorCrypto.Sha256Hex("bob@example.test"u8));
+        using var agent = CreateAgent();
+        await agent.StartAsync(token);
+        try
+        {
+            await agent.Ready.WaitAsync(token);
+            var snapshot = agent.GetSnapshot();
+            Assert.Empty(snapshot.Problems);
+            Assert.Equal(fingerprint, snapshot.Server.AgentFingerprint);
+            async Task<CommandOutcome> Apply(string fields)
+            {
+                using var body = JsonDocument.Parse($$"""{"task":{{json}},"base_revision":0,"require_base_revision":true,{{fields}}}""");
+                var command = new MonitorCommand { Kind = CommandKinds.TaskUpsert, Id = Guid.NewGuid().ToString(), Payload = body.RootElement };
+                return (await ((IMonitorHost)agent).ExecuteAsync(command, token))!;
+            }
+            var conflict = CommandOutcome.Rejected(ServerTaskRevision.Conflict);
+            Assert.Equal(conflict, await Apply(old));
+            Assert.Equal(conflict, await Apply(old + "," + current));
+            Assert.DoesNotContain(agent.GetSnapshot().Tasks, item => item.Id == task.Id);
+            Assert.Equal(CommandOutcome.Done(), await Apply(current));
+            Assert.Contains(agent.GetSnapshot().Tasks, item => item.Id == task.Id);
+        }
+        finally
+        {
+            await agent.StopAsync(token);
+        }
+    }
+
     [Fact]
     public async Task Stored_commands_cannot_run_or_mutate_a_replacement_with_the_same_id()
     {
         Assert.SkipUnless(Environment.GetEnvironmentVariable("CUSTOS_PANEL_TASK_LAB") == "1", "Requires its own service data directory.");
         Assert.False(TestPlace.Installed);
         var token = TestContext.Current.CancellationToken;
-        using var agent = new AgentService(new ServiceInfo(RunMode.Console), new AgentEvents(), NullLogger<AgentService>.Instance)
-        {
-            TestMonitorClient = new MonitorClient(new FakeMonitorServer()),
-        };
+        using var agent = CreateAgent();
         await agent.StartAsync(token);
         try
         {
@@ -112,10 +180,7 @@ public sealed class PanelTaskTestTests
         File.WriteAllText(Path.Combine(source, "private.txt"), "hello");
         File.WriteAllText(Path.Combine(source, "unrelated.dat"), "ignored");
         var server = new FakeMonitorServer { Status = "approved" };
-        using var agent = new AgentService(new ServiceInfo(RunMode.Console), new AgentEvents(), NullLogger<AgentService>.Instance)
-        {
-            TestMonitorClient = new MonitorClient(server),
-        };
+        using var agent = CreateAgent(server);
         await agent.StartAsync(token);
         try
         {

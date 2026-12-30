@@ -125,6 +125,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
 <?php endif ?>
 <?php if (!$application && $templateLink !== null): ?>
     <p class="note"><?= e(t('task.template', ['name' => $templateLink['name'], 'revision' => (int) $templateLink['template_revision']])) ?>
+        <?= badge($templateLink['command_status'] ?? 'unconfirmed') ?>
         <?php if ((int) $templateLink['template_revision'] < (int) $templateLink['revision']): ?><?= badge('warning', t('task.template.outdated', ['revision' => (int) $templateLink['revision']])) ?><?php endif ?>
         <a href="<?= e(url('/templates/' . $templateLink['id'])) ?>"><?= e(t('task.template.open')) ?></a></p>
 <?php endif ?>
@@ -163,7 +164,7 @@ $command = function (string $action, string $class, string $iconName, ?string $c
                     <a href="<?= e(url('/runs/' . $task['unreported']['id'])) ?>"><?= e(fmt_time($task['unreported']['started_at'])) ?></a>
                     <?= badge('no_finish') ?>
                 <?php elseif ($task['last_run_id'] !== null): ?>
-                    <a href="<?= e(url('/runs/' . $task['last_run_id'])) ?>"><?= badge($task['last_run_status']) ?></a> <?= e(fmt_time($task['last_run_at'])) ?>
+                    <?= last_run_link($task, badge($task['last_run_status'])) ?> <?= e(fmt_time($task['last_run_at'])) ?>
                 <?php else: ?><?= e(t('tasks.never')) ?><?php endif ?></dd>
             <dt><?= e(t('tasks.col.last_success')) ?></dt>
             <dd>

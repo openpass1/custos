@@ -55,9 +55,8 @@ final class Board
         }
 
         $taskWhere = $agentId === null ? '' : ' AND t.agent_id = ?';
-        foreach ($db->all("SELECT t.*,
-                (SELECT MAX(r.finished_at) FROM runs r WHERE r.agent_id = t.agent_id AND r.task_id = t.id
-                 AND r.started_at = t.last_success_at AND r.status IN ('success', 'warning')) AS success_finished_at
+        foreach ($db->all("SELECT t.*, " . Tasks::RUN_AVAILABLE_SQL . " AS last_run_available,
+                t.last_success_finished_at AS success_finished_at
                 FROM tasks t
                 WHERE t.deleted = 0$taskWhere ORDER BY t.name", $params) as $task) {
             if (!isset($board->agents[$task['agent_id']])) {

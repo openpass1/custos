@@ -71,7 +71,7 @@ public sealed class RestoreResult
 
     public long FilesFailed { get; set; }
 
-    /// <summary>The source set reports missing data or a dump was found incomplete during recovery.</summary>
+    /// <summary>The backup reports missing data or recovery found a missing or damaged file version or dump.</summary>
     public bool SourceIncomplete { get; set; }
 
     /// <summary>Problems encountered during restore, including missing or incomplete source data.</summary>
@@ -269,6 +269,8 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         foreach (var (path, file, holder, earlier, mismatch, _) in entries.Values)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // A blocked destination must not hide a missing version already identified in the chain.
+            result.SourceIncomplete |= holder is null || earlier;
             if (!file.IsDirectory)
             {
                 layout.FilesSelected++;
@@ -304,7 +306,6 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
 
             if (holder is null)
             {
-                result.SourceIncomplete |= earlier || preview;
                 Failed(result, Messages.Format(mismatch ? Messages.RestoreWrongVersion : Messages.RestoreNotInChain, path), preview);
                 continue;
             }
@@ -450,6 +451,10 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             IncompleteSource(result, Messages.RestoreSetIncomplete);
         }
         result.Status = result.FilesFailed > 0 ? RunStatuses.Error : result.Warnings > 0 ? RunStatuses.Warning : RunStatuses.Success;
+        if (result.FilesSkipped > 0)
+        {
+            _log.Write(RunLogLevel.Info, Messages.RestoreSkippedCheck);
+        }
         _log.Write(result.FilesFailed > 0 ? RunLogLevel.Error : RunLogLevel.Info, Messages.Format(Messages.RestoreFinished,
             result.FilesRestored, Sizes.Format(result.Bytes), result.FilesSkipped, result.FilesFailed));
         return result;
@@ -737,6 +742,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             output?.Abandon(request.WriteSession);
+            result.SourceIncomplete |= readingBackup && ex is (FileNotFoundException or DirectoryNotFoundException);
             Failed(result, RestoreWriteError(planned.Destination, ex, !readingBackup && planned.CheckedRoot is not null));
         }
         catch
@@ -799,6 +805,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             else
             {
                 _progress.FilesDone++;
+                result.SourceIncomplete = true;
                 Failed(result, Messages.Format(Messages.RestoreFileFailed, planned.Destination, Messages.VerifyFileMissing));
             }
         }
@@ -834,6 +841,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
                 {
                     var planned = wanted[entry.Index];
                     _progress.FilesDone++;
+                    result.SourceIncomplete |= outcome is ExtractOutcome.Damaged or ExtractOutcome.Truncated;
                     if (!open.Remove(entry.Index, out var output))
                     {
                         return;
@@ -878,7 +886,7 @@ public sealed partial class RestoreEngine(IRunLog log, Action<RestoreProgress>? 
             || request.Set.Storage == SetStorage.Archive && planned.Database is null && planned.File.Sha256 is null);
         if (wrongSize || planned.File.Sha256 is { } expected && !string.Equals(hash, expected, StringComparison.OrdinalIgnoreCase))
         {
-            result.SourceIncomplete |= wrongSize;
+            result.SourceIncomplete = true;
             output.Abandon(request.WriteSession);
             Failed(result, Messages.Format(Messages.RestoreFileFailed, planned.Destination, Messages.VerifyContentDiffers));
             return;
