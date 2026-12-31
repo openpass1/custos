@@ -205,29 +205,12 @@ public sealed class StrictLvmSnapshotReadTests
         using var disk = new Disks.LvmVolume(320, 128);
         var origin = GetOrigin(disk);
         string? view = null;
-        // Overwrite existing, synced blocks. Allocating a new zero-filled file need not
-        // change the same set of origin blocks on every kernel and storage stack.
-        string path = Path.Combine(disk.MountPoint, "changes");
-        void Overwrite(byte value)
-        {
-            using var changed = File.OpenWrite(path);
-            byte[] block = new byte[1024 * 1024];
-            Array.Fill(block, value);
-            for (int i = 0; i < 32; i++)
-            {
-                changed.Write(block);
-            }
-            changed.Flush(flushToDisk: true);
-        }
-        Overwrite(0x33);
-        // Flush ext4 metadata too. Leave room for journal/metadata writes during mount
-        // (24 MiB on the lab VG), still less than the 32 MiB overwritten by the reader.
-        Disks.Run("sync", "-f", disk.MountPoint);
-        var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, 6, "ext4",
+        var (extents, overflow) = disk.PrepareOverflow();
+        var failure = await Assert.ThrowsAsync<IOException>(() => StrictLvmSnapshot.ReadAsync(origin, extents, "ext4",
             StrictLvmSnapshot.OriginUuid(origin), (root, _) =>
             {
                 view = root;
-                Overwrite(0x77);
+                overflow();
                 throw new IOException("An archive read failed.");
             }, TestContext.Current.CancellationToken));
         Assert.True(view is not null && StrictLvmSnapshot.FailureOf(failure) == Failure.InvalidSnapshot, failure.ToString());
