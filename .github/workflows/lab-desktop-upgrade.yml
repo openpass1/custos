@@ -49,11 +49,11 @@ jobs:
       VERSION: ${{ inputs.version }}
       STABLE: ${{ matrix.package }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         if: inputs.version != '2.0.0'
         with:
           name: lab-desktop-${{ matrix.arch }}

@@ -26,7 +26,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - &checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
@@ -73,7 +73,7 @@ jobs:
       ARTIFACT: lab-macos
     steps:
       - *checkout
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.x'
       - name: Build the universal installer and verify the macOS update ZIP
@@ -105,7 +105,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - *checkout
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lab-macos
       - name: Install, check Keychain refusal and repair with the identical package
@@ -132,7 +132,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - *checkout
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lab-macos
       - name: Verify the lab package and the pinned official installer
@@ -181,13 +181,13 @@ jobs:
       VERSION: ${{ needs.clients.outputs.version }}
     steps:
       - *checkout
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         if: matrix.method == 'panel'
         with:
           name: lab-control-panel
           path: panel
       - &download
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           name: lab-linux
           path: packages
@@ -310,7 +310,7 @@ jobs:
       - *checkout
       - *download
       - *verify
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lab-test-copies
           path: transfer
