@@ -38,7 +38,7 @@ This edition is the program for Windows 10 and 11 built for old Windows; its cha
 - After upgrading, the first incremental backup and differential backups until the next full backup may copy more files.
 - Stop publication of separate backup sets when files change during a combined database and file backup.
 - Keep local changes when a Control Panel template arrives with an outdated task revision.
-- Reject outdated Control Panel commands after a task is replaced by an import or a newer template.
+- Reject Control Panel requests to run, enable, disable or delete an outdated task revision.
 - Keep program password approvals local to the connection that supplied the password.
 - Prevent an incomplete SQL dump from replacing a usable file during recovery.
 

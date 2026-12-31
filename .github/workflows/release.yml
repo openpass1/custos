@@ -243,7 +243,6 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip" out/
           Get-ChildItem out | Format-Table Name, Length
-
       # Pull requests build 0.0.1, which cannot exercise an upgrade from a published version.
       - name: Upgrade Legacy 1.1.4 with the draft installer and restore its encrypted backup
         if: github.event_name == 'workflow_dispatch'
