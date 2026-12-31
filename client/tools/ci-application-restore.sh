@@ -12,12 +12,16 @@ cleanup() {
 trap cleanup EXIT
 target=agent
 worker=/worker.py
-if [[ ${1:-} == nextcloud && $# -le 2 ]]; then
+build_args=()
+if [[ ${1:-} == nextcloud && $# -le 3 ]]; then
     case "${2:-mariadb}" in
         mariadb) target=nextcloud ;;
         pg) target=nextcloud-pg ;;
         *) exit 2 ;;
     esac
+    version=${3-32.0.5}
+    [[ $version == 32.0.5 || $version == 32.0.15 ]] || exit 2
+    build_args+=(--build-arg "NEXTCLOUD_VERSION=$version")
     worker=/nc.py
 elif (($#)) && [[ $# != 1 || $1 != signed ]]; then
     exit 2
@@ -45,7 +49,7 @@ if [[ ${1:-} == signed ]]; then
 fi
 if [[ $target == nextcloud* ]]; then
     cp tools/ci-application-restore-nextcloud.py "$stage/nc.py"
-    options+=(-v "$stage/nc.py:/nc.py:ro")
+    options+=(-v "$stage/nc.py:/nc.py:ro" -e "CUSTOS_NEXTCLOUD_VERSION=$version")
     if [[ $target == nextcloud-pg ]]; then
         options+=(-e CUSTOS_NEXTCLOUD_PG=1)
     fi
@@ -58,8 +62,8 @@ else
     options+=(-e DOTNET_ROOT=/dotnet)
 fi
 chmod -R a+rX "$stage"
-image=custos-application-lab-$target
-docker build --target "$target" --tag "$image" - < tools/ci-application-restore.Dockerfile
+image=custos-application-lab-$target${3:+-$3}
+docker build --target "$target" "${build_args[@]}" --tag "$image" - < tools/ci-application-restore.Dockerfile
 docker run "${options[@]}" "${seed[@]}" -v "$sets:/sets" -v "$receipts:/receipts" "$image" python3 "$worker" backup
 # New server, new SQL data directory, no original application data.
 docker run "${options[@]}" -v "$sets:/sets:ro" -v "$receipts:/receipts:ro" "$image" python3 "$worker" restore

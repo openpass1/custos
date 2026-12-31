@@ -22,6 +22,7 @@ MARKER = "custos-marker.bin"
 OWNER = "editor"
 READER = "reader"
 PHP = ["php", "-d", "memory_limit=512M", "-d", "sendmail_path=/bin/true"]
+VERSION = os.environ["CUSTOS_NEXTCLOUD_VERSION"]
 PG = os.environ.get("CUSTOS_NEXTCLOUD_PG") == "1"
 PG_BIN = "/usr/lib/postgresql/15/bin"
 PORT = 15432 if PG else 14306
@@ -131,6 +132,8 @@ def seed_site():
 
 def require_status(maintenance):
     status = json.loads(occ("status", "--output=json"))
+    if status["versionstring"] != VERSION:
+        raise RuntimeError(f"Expected Nextcloud {VERSION}, got {status['versionstring']}")
     if status["maintenance"] != maintenance or not status["installed"] or status["needsDbUpgrade"]:
         raise RuntimeError("Unexpected Nextcloud state")
 
@@ -270,7 +273,7 @@ def main(phase):
         raise RuntimeError("Run as the unprivileged lab user with loopback only")
     if phase not in {"backup", "restore"}:
         raise ValueError(phase)
-    print(f"Starting Nextcloud {phase} with {ENGINE} in a clean container", flush=True)
+    print(f"Starting Nextcloud {VERSION} {phase} with {ENGINE} in a clean container", flush=True)
     os.umask(0o077)
     LAB.mkdir()
     # Take the pristine application code only. The image ships FPM-specific config

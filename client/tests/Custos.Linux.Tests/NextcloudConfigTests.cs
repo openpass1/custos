@@ -265,6 +265,37 @@ public sealed class NextcloudConfigTests
     }
 
     [Fact]
+    public void Nextcloud_32_0_15_requires_the_matching_installed_revision()
+    {
+        string version = Release.Replace("32,0,5,0", "32,0,15,1", StringComparison.Ordinal)
+            .Replace("32.0.5", "32.0.15", StringComparison.Ordinal);
+        string config = Installed.Replace("32.0.5.0", "32.0.15.1", StringComparison.Ordinal);
+        Assert.Empty(NextcloudConfig.ForBackup(Root, config, version).Issues);
+        Assert.Equal(LinuxStrings.AppNcVersion, Refused(Installed, version).Detail);
+        Assert.Equal(LinuxStrings.AppNcVersion, Refused(config, Release).Detail);
+        Assert.Equal(LinuxStrings.AppNcVersion,
+            Refused(config.Replace("32.0.15.1", "32.0.15.0", StringComparison.Ordinal), version).Detail);
+    }
+
+    [Fact]
+    public void Each_verified_release_requires_its_own_stock_apps()
+    {
+        const string occ = "5D894E9078C58C5A74A1C8EEE9DB942A45DE07EFB6F50378E641FD9BFF64D95E";
+        const string first = "353D95F3446641B1DF3141940720D8AA670DE3B168A26632E1DE46564FC45B16";
+        const string second = "98F44748ABE72413DF8AAC79D5CF807586BD94F2C73E784BC5F02DD696E61E39";
+        Assert.Equal(new NextcloudBuild("32.0.5", "998A138E38C2CFB2DE8420BE69662688F484A4CC6474BB53C80AC9D4D33F484C"),
+            NextcloudLayout.BuildFor(first, occ));
+        Assert.Equal(new NextcloudBuild("32.0.15", "853C75346DBAEF5C315562E1E7D4E6BDCF5CCEF6F4725D17D1604AF20B23458B"),
+            NextcloudLayout.BuildFor(second, occ));
+        Assert.Throws<ApplicationPlanException>(() => NextcloudLayout.BuildFor(new string('F', 64), occ));
+        foreach (string release in new[] { first, second })
+        {
+            Assert.Throws<ApplicationPlanException>(() => NextcloudLayout.BuildFor(release, null));
+            Assert.Throws<ApplicationPlanException>(() => NextcloudLayout.BuildFor(release, new string('F', 64)));
+        }
+    }
+
+    [Fact]
     public void Executable_profile_supports_a_sibling_data_directory_and_local_postgresql()
     {
         string config = Installed.Replace("'mysql'", "'pgsql'", StringComparison.Ordinal)

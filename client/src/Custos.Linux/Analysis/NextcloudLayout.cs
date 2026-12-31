@@ -7,16 +7,24 @@ using Custos.Service.Platform;
 
 namespace Custos.Linux.Analysis;
 
+internal sealed record NextcloudBuild(string Version, string StockApps);
+
 // The administrator takes the installation offline. This operation never invokes PHP,
 // writes to the site, changes maintenance mode, or accepts a command from the profile.
 internal sealed record NextcloudLayout(string Root, string Data, string SettingsDigest,
-    (ulong Inode, long Seconds, uint Nanoseconds) Stamp, bool ExtraApps)
+    (ulong Inode, long Seconds, uint Nanoseconds) Stamp, bool ExtraApps, NextcloudBuild Build)
 {
-    // Reproduce with tools/nextcloud-stock-digest.py and the clean 32.0.5 distribution
-    // pinned in ci-application-restore.Dockerfile. Require a restore test for a new build.
-    private const string Version = "353D95F3446641B1DF3141940720D8AA670DE3B168A26632E1DE46564FC45B16";
+    // Reproduce with tools/nextcloud-stock-digest.py and each clean release in the restore lab.
+    // Bind apps to its own release for both planning and the guard before publication.
     private const string Occ = "5D894E9078C58C5A74A1C8EEE9DB942A45DE07EFB6F50378E641FD9BFF64D95E";
-    private const string StockApps = "998A138E38C2CFB2DE8420BE69662688F484A4CC6474BB53C80AC9D4D33F484C";
+    internal static NextcloudBuild BuildFor(string versionDigest, string? occDigest) => (versionDigest, occDigest) switch
+    {
+        ("353D95F3446641B1DF3141940720D8AA670DE3B168A26632E1DE46564FC45B16", Occ) =>
+            new("32.0.5", "998A138E38C2CFB2DE8420BE69662688F484A4CC6474BB53C80AC9D4D33F484C"),
+        ("98F44748ABE72413DF8AAC79D5CF807586BD94F2C73E784BC5F02DD696E61E39", Occ) =>
+            new("32.0.15", "853C75346DBAEF5C315562E1E7D4E6BDCF5CCEF6F4725D17D1604AF20B23458B"),
+        _ => throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcVersion),
+    };
 
     internal static AppDefinition Read(string root, AppFiles files)
     {
@@ -34,11 +42,8 @@ internal sealed record NextcloudLayout(string Root, string Data, string Settings
         string? text = files.Read(settings, tracked: true, out var stamp);
         string? version = files.Read(Path.Combine(root, "version.php"), tracked: true, out _);
         var app = NextcloudConfig.ForBackup(root, text, version);
-        if (Digest(version!) != Version || files.Read(Path.Combine(root, "occ"), tracked: true, out _) is not { } occ
-            || Digest(occ) != Occ)
-        {
-            throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcVersion);
-        }
+        string? occ = files.Read(Path.Combine(root, "occ"), tracked: true, out _);
+        var build = BuildFor(Digest(version!), occ is null ? null : Digest(occ));
 
         string data = app.Paths.Single(p => p.Role == "data").Path;
         var storage = files.At(data);
@@ -69,7 +74,7 @@ internal sealed record NextcloudLayout(string Root, string Data, string Settings
         return app with
         {
             Paths = [.. paths],
-            Nextcloud = new(root, data, Digest(text!), stamp, custom),
+            Nextcloud = new(root, data, Digest(text!), stamp, custom, build),
         };
     }
 
@@ -77,7 +82,7 @@ internal sealed record NextcloudLayout(string Root, string Data, string Settings
 
     internal void CheckDatabase(IDbClient client, CancellationToken token)
     {
-        if (client is not ProcessDbClient process || !process.CheckNextcloudStorage(Data, token))
+        if (client is not ProcessDbClient process || !process.CheckNextcloudStorage(Data, Build.Version, token))
         {
             throw new ApplicationPlanException("unavailable", LinuxStrings.AppNcDatabaseLayout);
         }
@@ -88,7 +93,7 @@ internal sealed record NextcloudLayout(string Root, string Data, string Settings
         try
         {
             var input = new AppFiles(Root, token);
-            if (input.TreeDigest(Path.Combine(Root, "apps")) != StockApps)
+            if (input.TreeDigest(Path.Combine(Root, "apps")) != Build.StockApps)
             {
                 throw new ApplicationPlanException("storage", LinuxStrings.AppNcStock);
             }
