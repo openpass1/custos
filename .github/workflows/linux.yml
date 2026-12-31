@@ -390,7 +390,7 @@ jobs:
           CUSTOS_LINUX_TEST_DLL="$PWD/tests/Custos.Linux.Tests/bin/Release/net11.0/Custos.Linux.Tests.dll" bash tools/test-mariadb-ports.sh
 
       - name: Upload the archive
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: custos-linux-${{ matrix.arch }}
           path: client/artifacts-linux/custos-linux-${{ matrix.arch }}.tar.gz

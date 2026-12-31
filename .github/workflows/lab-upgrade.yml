@@ -51,7 +51,7 @@ jobs:
           sha256sum COMMIT.txt custos-server.zip > SHA256SUMS.txt
           echo "### Control Panel $VERSION · $SOURCE_SHA" >> "$GITHUB_STEP_SUMMARY"
           cat SHA256SUMS.txt >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: lab-control-panel
           path: panel/
@@ -86,7 +86,7 @@ jobs:
         shell: bash
         working-directory: out
         run: bash ../.github/scripts/lab-checksums.sh
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ARTIFACT }}
           path: out/
@@ -242,7 +242,7 @@ jobs:
           sudo find "$LAB/copies" -type f -name '*.zip' -exec cp --target-directory=transfer -- {} +
           sudo chown "$(id -u):$(id -g)" transfer/*.zip
           (cd transfer && sha256sum ./*.zip > SHA256SUMS.txt)
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: matrix.method == 'panel'
         with:
           name: lab-test-copies

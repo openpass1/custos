@@ -194,7 +194,7 @@ jobs:
           Copy-Item helper/custos-helper out/
           Get-ChildItem out | Format-Table Name, Length
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-client
           path: out/
@@ -242,7 +242,7 @@ jobs:
           Copy-Item "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip" out/
           Get-ChildItem out | Format-Table Name, Length
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-legacy
           path: out/
@@ -276,7 +276,7 @@ jobs:
           cp "client/artifacts-mac/Custos-$VERSION.pkg" "client/artifacts-mac/custos-macos-$VERSION.zip" out/
           ls -l out
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: out/
@@ -349,7 +349,7 @@ jobs:
           test "$(rpm -qp --qf '%{ARCH}' "$rpm")" = "$RPM_ARCH"
           cp "$deb" "$archive" out-desktop/
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: needs.check.outputs.linux_desktop == 'true'
         with:
           name: release-linux-desktop-${{ matrix.arch }}
@@ -358,7 +358,7 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
           path: client/artifacts-linux/custos-linux-${{ matrix.arch }}.tar.gz
@@ -408,7 +408,7 @@ jobs:
             "client/artifacts-linux/custos-linux-$VERSION.zip" out/
           ls -l out
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: out/
@@ -458,7 +458,7 @@ jobs:
           python3 ../.github/scripts/panel-package.py "../out/$name"
           ls -l ../out
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-server
           path: out/
