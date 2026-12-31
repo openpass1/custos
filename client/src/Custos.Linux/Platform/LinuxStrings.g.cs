@@ -935,7 +935,7 @@ static partial class LinuxStrings
     /// <summary>Discovery does not confirm backup readiness. Check the active config location, apps, external storage and e...</summary>
     public static string AppNcReview => Get(nameof(AppNcReview));
 
-    /// <summary>Check that version.php, occ and the installed version match the tested Nextcloud 32.0.5 distribution.</summary>
+    /// <summary>Check that version.php, occ and the installed version match the same release of Nextcloud (32.0.5 or 32.0.15).</summary>
     public static string AppNcVersion => Get(nameof(AppNcVersion));
 
     /// <summary>The profile cannot confirm all settings in config.php. Check for unsupported overrides.</summary>
@@ -950,13 +950,13 @@ static partial class LinuxStrings
     /// <summary>Could not confirm local Nextcloud storage in the database. Check read permissions, the data path, installed...</summary>
     public static string AppNcDatabaseLayout => Get(nameof(AppNcDatabaseLayout));
 
-    /// <summary>The apps tree differs from the clean Nextcloud 32.0.5 distribution. Back up local changes separately before...</summary>
+    /// <summary>The apps tree differs from the clean distribution for this Nextcloud version. Back up local changes separat...</summary>
     public static string AppNcStock => Get(nameof(AppNcStock));
 
     /// <summary>Confirm a single offline server, default config directory, maintenance mode and stopped writers including b...</summary>
     public static string AppNcOffline => Get(nameof(AppNcOffline));
 
-    /// <summary>The stock apps directory matches the tested Nextcloud 32.0.5 distribution. Keep this release for recovery. ...</summary>
+    /// <summary>The stock apps directory matches the installed Nextcloud release. Keep this release for recovery. Stock cod...</summary>
     public static string AppNcDistribution => Get(nameof(AppNcDistribution));
 
     /// <summary>Could not reconfirm the offline installation after copying. No set was published. Check Nextcloud before re...</summary>

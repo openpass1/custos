@@ -18,7 +18,7 @@ public sealed class NextcloudDatabaseTests
     {
         var source = Source(engine);
         var client = new ProcessDbClient(source, Reader);
-        Assert.True(client.CheckNextcloudStorage(Data + "/", TestContext.Current.CancellationToken));
+        Assert.True(client.CheckNextcloudStorage(Data + "/", "32.0.5", TestContext.Current.CancellationToken));
         string args = File.ReadAllText(Path.Combine(source.BinDir, "args"));
         Assert.Contains("--host=127.0.0.1\n--port=25431\n", args, StringComparison.Ordinal);
         Assert.DoesNotContain(Reader.Password!, args, StringComparison.Ordinal);
@@ -41,8 +41,23 @@ public sealed class NextcloudDatabaseTests
             Assert.Contains("--database=team-cloud_2\n", args, StringComparison.Ordinal);
         }
 
-        Assert.False(client.CheckNextcloudStorage(Data + "2", TestContext.Current.CancellationToken));
+        Assert.False(client.CheckNextcloudStorage(Data + "2", "32.0.5", TestContext.Current.CancellationToken));
         Assert.Equal(args + args, File.ReadAllText(Path.Combine(source.BinDir, "args")));
+    }
+
+    [Theory]
+    [InlineData(DbEngines.MariaDb, "32.0.5", "33000Date20251209123503")]
+    [InlineData(DbEngines.PostgreSql, "32.0.5", "33000Date20251209123503")]
+    [InlineData(DbEngines.MariaDb, "32.0.15", "34000Date20260318095645")]
+    [InlineData(DbEngines.PostgreSql, "32.0.15", "34000Date20260318095645")]
+    public void Storage_must_match_the_release_migration(string engine, string release, string latest)
+    {
+        var source = Source(engine, migration: latest);
+        var client = new ProcessDbClient(source, Reader);
+        var token = TestContext.Current.CancellationToken;
+        Assert.True(client.CheckNextcloudStorage(Data, release, token));
+        string other = release == "32.0.5" ? "32.0.15" : "32.0.5";
+        Assert.False(client.CheckNextcloudStorage(Data, other, token));
     }
 
     [Theory]
@@ -54,7 +69,7 @@ public sealed class NextcloudDatabaseTests
     public void Only_one_confirmed_storage_row_and_clean_exit_can_pass(string mode)
     {
         var source = Source(DbEngines.MariaDb, mode);
-        Assert.False(new ProcessDbClient(source, Reader).CheckNextcloudStorage(Data, TestContext.Current.CancellationToken));
+        Assert.False(new ProcessDbClient(source, Reader).CheckNextcloudStorage(Data, "32.0.5", TestContext.Current.CancellationToken));
         string args = File.ReadAllText(Path.Combine(source.BinDir, "args"));
         Assert.Equal(!mode.StartsWith("schema", StringComparison.Ordinal), args.Contains("FROM oc_storages", StringComparison.Ordinal));
     }
@@ -67,40 +82,41 @@ public sealed class NextcloudDatabaseTests
         var source = Source(engine);
         var client = new ProcessDbClient(source, Reader);
         var token = TestContext.Current.CancellationToken;
-        Assert.Throws<OperationCanceledException>(() => client.CheckNextcloudStorage(Data, new CancellationToken(true)));
-        Assert.False(new ProcessDbClient(source, null).CheckNextcloudStorage(Data, token));
-        Assert.False(new ProcessDbClient(source, Reader, local: new("/tmp/socket")).CheckNextcloudStorage(Data, token));
+        Assert.Throws<OperationCanceledException>(() => client.CheckNextcloudStorage(Data, "32.0.5", new CancellationToken(true)));
+        Assert.False(client.CheckNextcloudStorage(Data, "32.0.6", token));
+        Assert.False(new ProcessDbClient(source, null).CheckNextcloudStorage(Data, "32.0.5", token));
+        Assert.False(new ProcessDbClient(source, Reader, local: new("/tmp/socket")).CheckNextcloudStorage(Data, "32.0.5", token));
         foreach (string path in new[] { "", "/", "/a/../b", "/data//b", "relative", "/path\n" })
         {
-            Assert.False(client.CheckNextcloudStorage(path, token));
+            Assert.False(client.CheckNextcloudStorage(path, "32.0.5", token));
         }
 
         source.AllDatabases = true;
-        Assert.False(client.CheckNextcloudStorage(Data, token));
+        Assert.False(client.CheckNextcloudStorage(Data, "32.0.5", token));
         source.AllDatabases = false;
         source.Exclude = ["other"];
-        Assert.False(client.CheckNextcloudStorage(Data, token));
+        Assert.False(client.CheckNextcloudStorage(Data, "32.0.5", token));
         source.Exclude = [];
         source.Include = ["a", "b"];
-        Assert.False(client.CheckNextcloudStorage(Data, token));
+        Assert.False(client.CheckNextcloudStorage(Data, "32.0.5", token));
         source.Include = [];
-        Assert.False(client.CheckNextcloudStorage(Data, token));
+        Assert.False(client.CheckNextcloudStorage(Data, "32.0.5", token));
         foreach (string name in new[] { "", "--help", "-X", "dbname=wrong", "host=other", "postgresql://other/db", "a'b",
                      "a\nb", "db; SELECT 1", new string('a', 65), engine == DbEngines.PostgreSql ? "postgres" : "mysql" })
         {
             source.Include = [name];
-            Assert.False(client.CheckNextcloudStorage(Data, token));
+            Assert.False(client.CheckNextcloudStorage(Data, "32.0.5", token));
         }
         source.Include = ["team-cloud_2"];
         source.Host = "localhost";
-        Assert.False(client.CheckNextcloudStorage(Data, token));
+        Assert.False(client.CheckNextcloudStorage(Data, "32.0.5", token));
         source.Host = "127.0.0.1";
         source.CredentialId = null;
-        Assert.False(client.CheckNextcloudStorage(Data, token));
+        Assert.False(client.CheckNextcloudStorage(Data, "32.0.5", token));
         Assert.False(File.Exists(Path.Combine(source.BinDir, "args")));
     }
 
-    private static TaskDatabaseServer Source(string engine, string mode = "pass")
+    private static TaskDatabaseServer Source(string engine, string mode = "pass", string migration = "33000Date20251209123503")
     {
         string bin = TestPlace.NewFolder("cloud-probe");
         string path = Path.Combine(bin, engine switch
@@ -120,7 +136,9 @@ public sealed class NextcloudDatabaseTests
             for arg do statement=$arg; done
             case "$statement" in
               *information_schema.tables*) phase=schema; record=1 ;;
-              *"FROM oc_storages"*) phase=storage; record={{Expected}} ;;
+              *"FROM oc_storages"*"MAX(version) FROM oc_migrations WHERE app = 'core') = '{{migration}}';"*)
+                phase=storage; record={{Expected}} ;;
+              *"FROM oc_storages"*) exit 0 ;;
               *) exit 1 ;;
             esac
             test "{{mode}}" != "$phase-empty" || exit 0

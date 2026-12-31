@@ -597,8 +597,8 @@ and its immediate children. Review the installation markers, volumes, database d
 gaps before planning a backup.
 [Scope and report comparison (Russian)](../docs/application-profiles.ru.md#найти-установки-на-сервере).
 
-**Nextcloud on Linux.** The built-in `nextcloud` profile covers a single offline 32.0.5 instance with
-local storage. Stop all writers including background jobs and enable maintenance mode yourself.
+**Nextcloud on Linux.** The built-in `nextcloud` profile covers a single offline instance of Nextcloud
+32.0.5 or 32.0.15 with local storage. Stop all writers including background jobs and enable maintenance mode.
 Confirm that the site uses a single static `config/config.php`, standard apps and a local TCP database
 with an explicit port in `dbhost`. Use a saved template with exactly that database selected, a saved
 account and protected local destinations. Preview with
