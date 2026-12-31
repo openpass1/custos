@@ -132,6 +132,7 @@ public sealed partial class HelperWorkspaceTests
     [InlineData("previous")]
     [InlineData("changed-count")]
     [InlineData("run-started")]
+    [InlineData("busy")]
     public void Only_the_reviewed_choice_in_the_current_session_can_be_confirmed(string change)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows NTFS handles");
@@ -165,8 +166,15 @@ public sealed partial class HelperWorkspaceTests
             case "previous": request.RunId = copies[^2].Header.RunId; break;
             case "changed-count": request.KeepFull = 3; break;
             case "run-started": _generation++; break;
+            case "busy": _generation = -1; break;
         }
-        Assert.False(Rotate(request, session).Ok);
+        var refusal = Rotate(request, session);
+        Assert.False(refusal.Ok);
+        if (change == "busy")
+        {
+            Assert.Equal(Messages.HelperBusy, refusal.Error);
+            _generation = 0;
+        }
         if (change is not ("missing-ticket" or "another-session"))
         {
             Assert.False(Rotate(ConfirmRotation(task, plan, copies[0].Header.RunId)).Ok);
