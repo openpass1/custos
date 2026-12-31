@@ -48,7 +48,7 @@ public static class TaskExport
     /// <param name="password">The export password; null = no secrets in the file.</param>
     /// <param name="allAccounts">Also the accounts no exported task uses (<see cref="IsListed"/>): moving a whole computer
     /// takes the accounts that wait for a task, too.</param>
-    /// <exception cref="ExportException">The password is too short.</exception>
+    /// <exception cref="ExportException">The password is too short or the selection includes local permissions.</exception>
     public static ExportFile Create(
         IReadOnlyList<TaskDefinition> tasks,
         IReadOnlyList<Credential> credentials,
@@ -61,13 +61,14 @@ public static class TaskExport
     {
         ArgumentNullException.ThrowIfNull(tasks);
         ArgumentNullException.ThrowIfNull(credentials);
-        RefuseWorkspaceDatabases(tasks);
+        var used = UsedCredentialIds(tasks);
+        var selected = credentials.Where(c => used.Contains(c.Id) || (allAccounts && IsListed(c.Kind))).Select(Copy).ToList();
+        RefuseLocalReferences(tasks, selected);
         if (password is not null && password.Length < MinPasswordLength)
         {
             throw new ExportException(Messages.Format(Messages.ExportPasswordTooShort, MinPasswordLength));
         }
 
-        var used = UsedCredentialIds(tasks);
         var file = new ExportFile
         {
             Format = FormatName,
@@ -76,7 +77,7 @@ public static class TaskExport
             Computer = computer,
             ProgramVersion = CustosInfo.Version,
             Tasks = [.. tasks.Select(t => t.Clone())],
-            Credentials = [.. credentials.Where(c => used.Contains(c.Id) || (allAccounts && IsListed(c.Kind))).Select(Copy)],
+            Credentials = selected,
         };
 
         if (password is null)
@@ -102,15 +103,21 @@ public static class TaskExport
     public static byte[] Serialize(ExportFile file)
     {
         ArgumentNullException.ThrowIfNull(file);
-        RefuseWorkspaceDatabases(file.Tasks);
+        RefuseLocalReferences(file.Tasks, file.Credentials);
         return JsonSerializer.SerializeToUtf8Bytes(file, ConfigJsonContext.Default.ExportFile);
     }
 
-    private static void RefuseWorkspaceDatabases(IEnumerable<TaskDefinition> tasks)
+    // Check the selected accounts before reading any secrets. The caller can also construct
+    // or change an ExportFile directly, so repeat the check on both sides of the file format.
+    private static void RefuseLocalReferences(IReadOnlyList<TaskDefinition> tasks, IReadOnlyList<Credential> credentials)
     {
         if (tasks.Any(task => task is not null && ConfigStore.IsWorkspaceDatabaseTask(task)))
         {
             throw new ExportException(Messages.WorkspaceDbProtected);
+        }
+        if (tasks.Any(task => task is not null && ConfigStore.IsSnapshotTask(task)) || credentials.Any(ConfigStore.IsSnapshotKey))
+        {
+            throw new ExportException(Messages.HelperLocalOnly);
         }
     }
 
@@ -156,7 +163,7 @@ public static class TaskExport
             throw new ExportException(Messages.Format(Messages.ExportDamaged, Messages.TransferInvalid));
         }
 
-        RefuseWorkspaceDatabases(file.Tasks);
+        RefuseLocalReferences(file.Tasks, file.Credentials);
         var known = file.Credentials.Select(c => c.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var task in file.Tasks)
         {

@@ -1239,6 +1239,9 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SnapshotExportHelper" xml:space="preserve">
     <value>• Helper 2.0 tasks and their SSH keys · {0}</value>
   </data>
+  <data name="SnapshotLocalSetup" xml:space="preserve">
+    <value>Helper 2 tasks, permissions and SSH keys cannot be exported. On the receiving computer, create a task and choose “{0}” → “{1}”. Set up a new permission and confirm the task locally.</value>
+  </data>
   <data name="SnapshotExportDatabase" xml:space="preserve">
     <value>• Tasks created in the Control Panel database wizard · {0}</value>
   </data>

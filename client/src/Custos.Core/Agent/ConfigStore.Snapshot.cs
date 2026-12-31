@@ -50,7 +50,7 @@ public sealed partial class ConfigStore
         }
     }
 
-    private static bool IsSnapshotKey(Credential? credential) =>
+    internal static bool IsSnapshotKey(Credential? credential) =>
         credential is { Kind: CredentialKinds.SshKey, PublicKey: { } key } && key.Contains(SnapshotKeyPrefix, StringComparison.Ordinal);
 
     private bool ProtectedCredential(string id) =>

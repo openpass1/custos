@@ -1229,6 +1229,9 @@ static partial class DesktopStrings
     /// <summary>• Helper 2.0 tasks and their SSH keys · {0}</summary>
     public static string SnapshotExportHelper => Get(nameof(SnapshotExportHelper));
 
+    /// <summary>Helper 2 tasks, permissions and SSH keys cannot be exported. On the receiving computer, create a task and c...</summary>
+    public static string SnapshotLocalSetup => Get(nameof(SnapshotLocalSetup));
+
     /// <summary>• Tasks created in the Control Panel database wizard · {0}</summary>
     public static string SnapshotExportDatabase => Get(nameof(SnapshotExportDatabase));
 

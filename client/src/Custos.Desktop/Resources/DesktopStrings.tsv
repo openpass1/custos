@@ -419,6 +419,7 @@ SnapshotManage	Helper 2.0 connections…	Подключения Helper 2.0…
 SnapshotManaged	This connection is available in Sources when you create a task.	Теперь это подключение можно выбрать в разделе «Источники» нового задания.
 SnapshotExportNote	These tasks require local setup and will be skipped.	Эти задания требуют настройки на самой машине и не попадут в файл.
 SnapshotExportHelper	• Helper 2.0 tasks and their SSH keys · {0}	• Задания Helper 2.0 и их ключи SSH · {0}
+SnapshotLocalSetup	Helper 2 tasks, permissions and SSH keys cannot be exported. On the receiving computer, create a task and choose “{0}” → “{1}”. Set up a new permission and confirm the task locally.	Задания Helper 2, разрешения и ключи SSH не экспортируются. На принимающем компьютере создайте задание и выберите «{0}» → «{1}». Оформите новое разрешение и подтвердите задание на этом компьютере.
 SnapshotExportDatabase	• Tasks created in the Control Panel database wizard · {0}	• Задания мастера баз данных Панели · {0}
 SnapshotExportApplication	• Application backup tasks · {0}	• Задания копирования приложений · {0}
 SnapshotExportNone	There are no ordinary tasks to export.	Обычных заданий для экспорта нет.

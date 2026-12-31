@@ -97,6 +97,47 @@ public sealed class TaskExportTests : IDisposable
     }
 
     [Fact]
+    public void Helper_permissions_and_keys_are_refused_even_when_exporting_directly()
+    {
+        string grant = Guid.NewGuid().ToString("N");
+        var key = _old.CreateSshKey("helper@vps.example.org", "custos2-" + grant);
+        var helper = _site.Clone();
+        helper.Sources[0].SnapshotGrantId = grant;
+        helper.Sources[0].CredentialId = key.Id;
+        var credentials = _old.GetCredentials();
+        void Reject(TaskDefinition task)
+        {
+            var error = Assert.Throws<ExportException>(() => TaskExport.Create([_docs, task], credentials,
+                _ => throw new InvalidOperationException("Credentials must not be read."), null, ExportPassword, "old", Now));
+            Assert.Equal(Messages.HelperLocalOnly, error.Message);
+        }
+
+        Reject(helper);
+        helper.Sources[0].SnapshotGrantId = null;
+        Reject(helper); // A referenced Helper key still belongs to the old machine.
+        helper.Sources[0].CredentialId = _key.Id;
+        helper.Sources[0].SnapshotGrantId = "";
+        Reject(helper); // Even an empty grant is never a Bash task.
+
+        var file = TaskExport.Create([_site], credentials, null, null, null, "old", Now, allAccounts: true);
+        var bash = TaskExport.Read(TaskExport.Serialize(file));
+        Assert.Equal(_key.Id, Assert.Single(Assert.Single(bash.Tasks).Sources).CredentialId);
+        Assert.DoesNotContain(bash.Credentials, account => account.Id == key.Id);
+
+        void RejectFile()
+        {
+            Assert.Equal(Messages.HelperLocalOnly, Assert.Throws<ExportException>(() => TaskExport.Serialize(file)).Message);
+            byte[] incoming = JsonSerializer.SerializeToUtf8Bytes(file, ConfigJsonContext.Default.ExportFile);
+            Assert.Equal(Messages.HelperLocalOnly, Assert.Throws<ExportException>(() => TaskExport.Read(incoming)).Message);
+        }
+        file.Tasks[0].Sources[0].SnapshotGrantId = grant;
+        RejectFile();
+        file.Tasks[0].Sources[0].SnapshotGrantId = null;
+        file.Credentials.Add(key);
+        RejectFile();
+    }
+
+    [Fact]
     public void The_secrets_open_only_with_the_export_password()
     {
         var file = TaskExport.Read(TaskExport.Serialize(Export(ExportPassword)));

@@ -1239,6 +1239,9 @@
   <data name="SnapshotExportHelper" xml:space="preserve">
     <value>• Задания Helper 2.0 и их ключи SSH · {0}</value>
   </data>
+  <data name="SnapshotLocalSetup" xml:space="preserve">
+    <value>Задания Helper 2, разрешения и ключи SSH не экспортируются. На принимающем компьютере создайте задание и выберите «{0}» → «{1}». Оформите новое разрешение и подтвердите задание на этом компьютере.</value>
+  </data>
   <data name="SnapshotExportDatabase" xml:space="preserve">
     <value>• Задания мастера баз данных Панели · {0}</value>
   </data>
