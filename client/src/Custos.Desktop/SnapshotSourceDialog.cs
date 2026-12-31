@@ -83,6 +83,9 @@ internal static class SnapshotWorkspace
         return true;
     }
 
+    internal static string LocalSetupHint =>
+        Strings.Format(DesktopStrings.SnapshotLocalSetup, Strings.PageSources, DesktopStrings.SnapshotAdd);
+
     internal static Task<TasksExportRequest?> ExportAsync(Window window, AgentSnapshot snapshot) =>
         SelectExportAsync(snapshot,
             text => Dialogs.Ask(window, text, DesktopStrings.SnapshotExportOthers, title: Strings.ExportTitle),
@@ -137,6 +140,11 @@ internal static class SnapshotWorkspace
         if (applications > 0)
         {
             lines.Add(Strings.Format(DesktopStrings.SnapshotExportApplication, applications));
+        }
+        if (helpers > 0)
+        {
+            lines.Add(string.Empty);
+            lines.Add(LocalSetupHint);
         }
         lines.Add(string.Empty);
         if (portable.Count == 0)

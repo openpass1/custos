@@ -48,6 +48,12 @@ jobs:
         working-directory: client
         run: dotnet test --project tests/Custos.Core.Tests/Custos.Core.Tests.csproj -c Release --filter-class Custos.Core.Tests.SnapshotIsolationTests
 
+      - name: Check manual Helper retention on disposable local NTFS copies
+        working-directory: client
+        run: >-
+          dotnet tests/Custos.Core.Tests/bin/Release/net11.0/Custos.Core.Tests.dll
+          -failSkips -class Custos.Core.Tests.SnapshotRotationFileTests -class Custos.Core.Tests.HelperWorkspaceTests
+
       - name: Inspect the Windows reader imports on startup failure
         if: failure()
         shell: pwsh

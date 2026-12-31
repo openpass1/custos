@@ -13,7 +13,7 @@ namespace Custos.Core.Tests;
 
 public sealed partial class HelperWorkspaceTests : IDisposable
 {
-    private readonly TempFolder _temp = new();
+    private readonly TempFolder _temp = new(physicalRoot: true);
     private readonly ConfigStore _store;
     private readonly Endpoint _endpoint = new();
     private readonly Clock _time = new();

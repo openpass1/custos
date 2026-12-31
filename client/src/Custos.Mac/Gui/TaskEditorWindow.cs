@@ -1360,7 +1360,9 @@ internal sealed class RetentionPage : EditorPage
     {
         bool mirror = Context.BackupType == BackupTypes.Mirror;
         _mirrorNote.IsVisible = mirror || Context.HasSnapshotSource;
-        _mirrorNote.Text = Context.HasSnapshotSource ? DesktopStrings.SnapshotRules : Strings.RetentionMirrorNote;
+        _mirrorNote.Text = Context.HasSnapshotSource
+            ? Strings.Format(DesktopStrings.SnapshotRetentionLocation, DesktopStrings.SnapshotRetention)
+            : Strings.RetentionMirrorNote;
         _rules.IsVisible = !mirror;
         _rules.IsEnabled = !Context.HasSnapshotSource;
         if (Context.HasSnapshotSource)

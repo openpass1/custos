@@ -173,6 +173,8 @@ internal sealed partial class CardModel : StateItem
 
     public bool CanReviewSnapshot { get; init; }
 
+    public bool CanManageSnapshotCopies { get; init; }
+
     public required IReadOnlyList<CardRow> Rows { get; init; }
 
     public bool ShowProgress { get => _showProgress; set => Set(ref _showProgress, value); }

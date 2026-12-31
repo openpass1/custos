@@ -20,14 +20,14 @@ internal static class TemplateAuthorCheck
         using var demo = new MainViewModel(new ServiceMonitor(), demo: true);
         demo.Monitor.SimulateSnapshot(DemoData.Snapshot());
         bool access = !offline.CanAuthorTemplate && !demo.CanAuthorTemplate;
-        bool selection = FromTask();
+        bool selection = FromTask(capture);
         bool draft = FromScratch(capture);
         bool revision = NewRevision();
         Console.WriteLine($"Template author: access={access}, selected rules only={selection}, draft, consent, revocation and publication={draft}, revision={revision}.");
         return access && selection && draft && revision;
     }
 
-    private static bool FromTask()
+    private static bool FromTask(Action<Window, string> capture)
     {
         var task = new TaskDefinition
         {
@@ -50,7 +50,14 @@ internal static class TemplateAuthorCheck
             Destinations = [new TaskDestination { Path = "/private-destination" }],
         };
         task.Events.Pre.Add(new TaskEvent { Command = "private-command" });
-        var dialog = new TemplateAuthorDialog([task], task.Id, () => true, (_, _) => Task.FromResult<string?>(null));
+        var helper = new TaskDefinition
+        {
+            Name = "Snapshot",
+            Sources = [new TaskSource { Kind = SourceKinds.Ssh, SnapshotGrantId = Guid.NewGuid().ToString("N"),
+                Host = "private-host", CredentialId = "private-key" }],
+        };
+        var bash = new TaskDefinition { Name = "Bash", Sources = [new TaskSource { Kind = SourceKinds.Ssh }] };
+        var dialog = new TemplateAuthorDialog([task, helper, bash], task.Id, () => true, (_, _) => Task.FromResult<string?>(null));
         dialog.Show();
         Program.Pump();
         try
@@ -84,7 +91,26 @@ internal static class TemplateAuthorCheck
             Click(dialog.Next);
             Click(dialog.Next);
             var copied = Review(dialog);
-            return explicitChoice && selected && copied.Filters is
+            Click(dialog.Back);
+            Click(dialog.Back);
+            var basis = dialog.Items.OfType<ChoiceItem>().Single();
+            basis.Selected = 2;
+            Program.Pump();
+            capture(dialog, "template-helper-local");
+            bool blocked = !dialog.Next.IsEnabled && lists.All(list => !list.IsVisible && list.Items.Count == 0)
+                && !filters.On && !filters.IsVisible && dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible
+                    && item.Tone == Tone.Warning && item.Text == SnapshotWorkspace.LocalSetupHint
+                    && item.Text.Contains(Strings.PageSources, StringComparison.Ordinal)
+                    && item.Text.Contains(DesktopStrings.SnapshotAdd, StringComparison.Ordinal));
+            basis.Selected = 3;
+            Program.Pump();
+            blocked &= !dialog.Next.IsEnabled && dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible
+                && item.Text == DesktopStrings.TemplateUnsupported);
+            basis.Selected = 1;
+            Program.Pump();
+            blocked &= dialog.Next.IsEnabled && lists.All(list => list.Items.All(item => !item.On))
+                && !dialog.Items.OfType<NoteItem>().Any(item => item.IsVisible && item.Tone == Tone.Warning);
+            return blocked && explicitChoice && selected && copied.Filters is
                 { Include: ["*.csv"], Exclude: ["*.bak"], ExcludeDirs: ["cache"], SkipHidden: true }
                 && task.Sources.Count == 2 && task.DbServers.Count == 2 && task.Name == "private-task";
 

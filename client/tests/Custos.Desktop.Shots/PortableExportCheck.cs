@@ -52,6 +52,7 @@ internal static class PortableExportCheck
 
         static bool IncludesProtected(string message) => message.Contains(DesktopStrings.SnapshotExportNote, StringComparison.Ordinal)
             && message.Contains(Strings.Format(DesktopStrings.SnapshotExportHelper, 1), StringComparison.Ordinal)
+            && message.Contains(SnapshotWorkspace.LocalSetupHint, StringComparison.Ordinal)
             && message.Contains(Strings.Format(DesktopStrings.SnapshotExportDatabase, 1), StringComparison.Ordinal)
             && message.Contains(Strings.Format(DesktopStrings.SnapshotExportApplication, 1), StringComparison.Ordinal);
 
@@ -59,6 +60,8 @@ internal static class PortableExportCheck
         snapshot.Tasks = [helper, panel, application];
         bool blocked = Select(true) is null && prompts.Count == 0 && notices is [var notice] && IncludesProtected(notice)
             && notice.Contains(DesktopStrings.SnapshotExportNone, StringComparison.Ordinal);
+        snapshot.Tasks = [panel, application];
+        blocked &= Select(true) is null && notices is [var local] && !local.Contains(SnapshotWorkspace.LocalSetupHint, StringComparison.Ordinal);
         snapshot.Tasks = [files, database];
         var full = Select(false);
         bool reviewed = Review(snapshot, full!, capture);

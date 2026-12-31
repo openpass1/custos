@@ -243,24 +243,21 @@ public sealed class StrictLvmSnapshotTests
         Disks.Require(Disks.CanLvm, "Needs root, LVM and the kernel device mapper.");
         using var disk = new Disks.LvmVolume(320, 128);
         Directory.CreateDirectory(Path.Combine(disk.MountPoint, "mail"));
-        Disks.Run("sync", "-f", disk.MountPoint);
+        var (extents, overflow) = disk.PrepareOverflow();
         string archive = Path.Combine(TestPlace.NewFolder("strict-overflow"), "mail.tar.gz");
-        bool confirmed = false;
+        string? view = null;
 
-        await Assert.ThrowsAnyAsync<IOException>(() => StrictLvmSnapshot.CaptureAsync(GetOrigin(disk), 2,
-            "ext4", ["/mail"], archive, TestContext.Current.CancellationToken, confirmLayout: _ =>
+        var failure = await Assert.ThrowsAnyAsync<IOException>(() => StrictLvmSnapshot.CaptureAsync(GetOrigin(disk), extents,
+            "ext4", ["/mail"], archive, TestContext.Current.CancellationToken, confirmLayout: root =>
             {
-                confirmed = true;
-                using var changed = File.Create(Path.Combine(disk.MountPoint, "changes"));
-                byte[] block = new byte[1024 * 1024];
-                for (int i = 0; i < 32; i++)
-                {
-                    changed.Write(block);
-                }
-                changed.Flush(flushToDisk: true);
+                view = root;
+                overflow();
             }));
 
-        Assert.True(confirmed, "The snapshot must have been mounted before making the origin overflow its COW area.");
+        Assert.True(view is not null && StrictLvmSnapshot.FailureOf(failure) == StrictLvmSnapshot.Failure.InvalidSnapshot,
+            failure.ToString());
+        Assert.Null(MountTable.Read().At(view));
+        Assert.False(Directory.Exists(view));
         Assert.False(File.Exists(archive));
         Assert.Equal(["data"], disk.Volumes());
     }

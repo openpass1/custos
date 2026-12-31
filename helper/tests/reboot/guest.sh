@@ -57,6 +57,11 @@ check_revoked() {
     for path in "${removed[@]}"; do [[ ! -e $path && ! -L $path ]]; done
     [[ -d $revoked_home && ! -L $revoked_home ]]
 }
+scratch=/var/tmp/custos-helper-sqlite-v1
+check_sqlite_cleanup() {
+    [[ $(stat -c '%u:%a' "$scratch") == 0:700 && $(cat "$scratch/owner") == CUSTOS-HELPER-SQLITE-2.3 ]]
+    [[ ! -e $scratch/work && ! -L $scratch/work ]]
+}
 boot_id=$(cat /proc/sys/kernel/random/boot_id)
 volume_id() { lvs --noheadings -o lv_uuid "custoslab/$1" | tr -d '[:space:]'; }
 own_snapshots() {
@@ -73,9 +78,24 @@ if [[ ! -e $state/previous-boot ]]; then
     lvcreate -L 128M -n data custoslab
     mkfs.ext4 -q /dev/custoslab/data
     mount /dev/custoslab/data "$source_dir"
-    mkdir "$source_dir/site"
+    mkdir "$source_dir"/{site,shop,settings} "$source_dir/shop/cache"
     echo original >"$source_dir/site/marker"
-    truncate -s 8M "$source_dir/site/payload"
+    echo approved >"$source_dir/settings/marker"
+    echo excluded >"$source_dir/shop/cache/hidden"
+    echo excluded >"$source_dir/settings/draft.tmp"
+    echo included >"$source_dir/shop/payload"
+    python3 -I -S - "$source_dir/shop/state.db" <<'PY'
+import sqlite3, sys
+db = sqlite3.connect(sys.argv[1])
+db.execute('CREATE TABLE inventory (item TEXT, quantity INTEGER)')
+db.execute("INSERT INTO inventory VALUES ('lab', 42)")
+# The exported image cannot fit in the FIFO. Leave the actual worker's files
+# behind on the next transfer and verify their identity across the reboot.
+db.execute('CREATE TABLE payload AS SELECT zeroblob(2097152) AS content')
+db.commit()
+db.close()
+PY
+    sha256sum "$source_dir/shop/state.db" >"$state/sqlite.sha256"
     sync
     stage=INSTALL
     cd "$state"
@@ -85,6 +105,8 @@ if [[ ! -e $state/previous-boot ]]; then
     public=$(cut -d' ' -f2 receiver.pub)
     other=$(cut -d' ' -f2 other.pub)
     encoded=$(printf '%s' "$source_dir/site" | base64 -w0)
+    scope=$(printf 'CUSTOS-SCOPE-2\n2\n%s/shop\n%s/settings\n2\n%s/shop/cache\n%s/settings/*.tmp\nsqlite\n0\n%s/shop/state.db' \
+        "$source_dir" "$source_dir" "$source_dir" "$source_dir" "$source_dir" | base64 -w0)
     install_block() {
         local rc=0 reason
         # Only a known failure counts as a refusal. Never log arbitrary guest stderr.
@@ -160,7 +182,7 @@ PY
     install_block "$grant" "$public" "$pin" 2.0.0 64 >repeated
     cmp installed repeated
     stage=SECOND
-    install_block "$permission" "$other" "$pin" 2.0.0 64
+    encoded=$scope install_block "$permission" "$other" "$pin" 2.0.0 64 >second-installed
     check_access "$permission" >second.sha256
     mark INSTALLED
     stage=UPGRADE
@@ -177,6 +199,14 @@ PY
     systemctl is-enabled --quiet "$timer"
     systemctl is-active --quiet "$timer"
     mark UPDATED
+    stage=BINDING
+    # A different valid public key or selection cannot replace an existing permission.
+    install_block "$grant" "$other" "$pin" 2.0.1 64 'Account, key or policy changed' >refused
+    [[ ! -s refused ]]
+    install_block "$permission" "$other" "$pin" 2.0.1 64 'Account, key or policy changed' >refused
+    [[ ! -s refused ]]
+    sha256sum --check upgrade.sha256 first.sha256 second.sha256
+    mark BOUND
     stage=ACCESS
     # The independent recovery timer can create its own lock on slow boot.
     # Stop it before inspection and leave the enabled timer for the next boot.
@@ -235,12 +265,26 @@ PY
     mark INSPECTED
     stage=REVOKE
     "${active[@]}" snapshot-info-v2 >other.json
-    python3 -I -S - "$permission" <<'PY'
-import json, pathlib, sys
-expected = json.loads(pathlib.Path('info.json').read_bytes())
-expected['GrantId'] = sys.argv[1]
-assert json.loads(pathlib.Path('other.json').read_bytes()) == expected
+    python3 -I -S - "$permission" "$source_dir" <<'PY'
+import hashlib, json, pathlib, re, sys
+grant, mount = sys.argv[1:]
+policy = pathlib.Path('/etc/custos/helper.d', grant + '.json').read_bytes()
+pin = hashlib.sha256(policy).hexdigest().upper()
+assert pin in pathlib.Path('second-installed').read_text()
+dbid, = json.loads(policy)['DatabaseIds']
+assert re.fullmatch('[a-f0-9]{64}', dbid)
+shop, settings = mount + '/shop', mount + '/settings'
+scope = dict(Roots=[shop, settings], Excludes=[shop + '/cache', settings + '/*.tmp'],
+             Engine='sqlite', Port=0, Databases=[shop + '/state.db'])
+assert json.loads(pathlib.Path('other.json').read_bytes()) == dict(
+    Protocol=3, GrantId=grant, Root=shop, Mount=mount, FileSystem='ext4', PolicySha256=pin,
+    TimeoutSeconds=300, Extents=16, Scope=scope, DatabaseIds=[dbid])
+pathlib.Path('sqlite-id').write_text(dbid)
 PY
+    # Even the approved database cannot be read separately from the approved snapshot.
+    status=0
+    "${active[@]}" "snapshot-db-v2:$(cat sqlite-id)" >result || status=$?
+    [[ $status == 64 && ! -s result ]]
     # Follow the server-side revocation procedure, retaining the binding and home.
     check_access "$grant" | cmp first.sha256 -
     rm -- "${removed[@]}"
@@ -264,13 +308,17 @@ PY
     # Check that sudo and the forced command preserve the binary stream without a tty.
     "${active[@]}" snapshot-v2 >stream
     python3 -I -S - "$permission" <<'PY'
-import hashlib, io, pathlib, sys, tarfile
+import hashlib, io, pathlib, sqlite3, sys, tarfile
 grant = sys.argv[1]
 policy = pathlib.Path('/etc/custos/helper.d', grant + '.json').read_bytes()
-with open('stream', 'rb') as wire:
-    magic = b'CUSTOS-SNAPSHOT-2.1\n'
+magic = b'CUSTOS-SNAPSHOT-2.1\n'
+pin = hashlib.sha256(magic + grant.encode() + hashlib.sha256(policy).digest()).digest()
+sqlite = b'CUSTOS-SQLITE-2.3\n'
+dbid = bytes.fromhex(pathlib.Path('sqlite-id').read_text())
+
+def receive(wire, magic, expected):
     assert wire.read(len(magic)) == magic
-    assert wire.read(32) == hashlib.sha256(magic + grant.encode() + hashlib.sha256(policy).digest()).digest()
+    assert wire.read(32) == expected
     data = bytearray()
     while True:
         count = wire.read(4)
@@ -281,11 +329,28 @@ with open('stream', 'rb') as wire:
         assert size <= 65536 and len(data) < 10 * 1024 * 1024
         data.extend(wire.read(size))
     assert wire.read(8) == len(data).to_bytes(8, 'big')
-    assert wire.read(32) == hashlib.sha256(data).digest() and not wire.read(1)
+    assert wire.read(32) == hashlib.sha256(data).digest()
+    return data
+
+with open('stream', 'rb') as wire:
+    image = receive(wire, sqlite, hashlib.sha256(sqlite + pin + dbid).digest())
+    data = receive(wire, magic, pin)
+    assert not wire.read(1)
+db = sqlite3.connect(':memory:')
+db.deserialize(image)
+assert db.execute('PRAGMA integrity_check').fetchall() == [('ok',)]
+assert db.execute('SELECT * FROM inventory').fetchall() == [('lab', 42)]
+assert db.execute('SELECT content FROM payload').fetchone() == (bytes(2 << 20),)
+db.close()
 with tarfile.open(fileobj=io.BytesIO(data), mode='r:') as tar:
-    assert tar.extractfile('site/marker').read() == b'original\n'
+    assert sorted(tar.getnames()) == ['settings', 'settings/marker', 'shop', 'shop/payload']
+    assert tar.extractfile('settings/marker').read() == b'approved\n'
+    assert tar.extractfile('shop/payload').read() == b'included\n'
 PY
+    check_sqlite_cleanup
+    sha256sum --check sqlite.sha256
     [[ -z $(own_snapshots) ]]
+    mark SCOPED
     cd /
     stage=SETUP
     # This snapshot deliberately matches the helper's naming convention, but has a different tag.
@@ -301,7 +366,7 @@ assert json.loads(pathlib.Path(sys.argv[1]).read_bytes())['OriginUuid'] == sys.a
 PY
 
     stage=EXPORT
-    # Stop draining the stream immediately after its signature. The large member cannot fit
+    # Stop draining the stream immediately after its signature. The SQLite image cannot fit
     # in the FIFO. unshare execs the helper directly, without --fork or a shell wrapper.
     mkfifo /run/custos-lab-stream
     exec 3<>/run/custos-lab-stream
@@ -309,7 +374,7 @@ PY
         /usr/bin/unshare --mount --propagation private "$helper" "$permission" 3>&- >/run/custos-lab-stream &
     exporter=$!
     IFS= read -r -t 180 -u 3 signature
-    [[ $signature == CUSTOS-SNAPSHOT-2.1 && $(readlink "/proc/$exporter/exe") == "$helper" ]]
+    [[ $signature == CUSTOS-SQLITE-2.3 && $(readlink "/proc/$exporter/exe") == "$helper" ]]
     own=$(own_snapshots)
     [[ $own =~ ^custos-helper-snap-[0-9a-f]{32}$ && $own != "$foreign" ]]
     volume_id "$own" >"$state/orphan-uuid"
@@ -319,6 +384,9 @@ PY
     [[ $status == 137 ]]
     exec 3>&-
     [[ $(own_snapshots) == "$own" && -s $state/orphan-uuid && -s $state/control-uuid ]]
+    [[ $(stat -c '%u:%a' "$scratch/work/main") == 65534:600 ]]
+    cmp "$source_dir/shop/state.db" "$scratch/work/main"
+    sha256sum "$scratch/work/main" >"$state/scratch.sha256"
     printf '%s\n' "$boot_id" >"$state/previous-boot"
     stage=TIMER
     systemctl is-enabled --quiet "$timer"
@@ -337,6 +405,7 @@ udevadm settle --timeout=60
 systemctl is-active --quiet "$timer"
 own=$(own_snapshots)
 [[ $own =~ ^custos-helper-snap-[0-9a-f]{32}$ && $(volume_id "$own") == "$(cat "$state/orphan-uuid")" ]]
+sha256sum --check "$state/scratch.sha256"
 mark REBOOTED
 systemd-notify --ready
 stage=TIMER
@@ -356,8 +425,10 @@ mark RECOVERED
 stage=VERIFY
 sha256sum --check "$state/upgrade.sha256" "$state/second.sha256"
 check_revoked
+check_sqlite_cleanup
 mount -o ro,noload /dev/custoslab/data "$source_dir"
 mount -o ro,noload "/dev/custoslab/$foreign" "$control"
+sha256sum --check "$state/sqlite.sha256"
 [[ $(cat "$source_dir/site/marker") == live && $(cat "$control/site/marker") == original ]]
 umount "$control"
 umount "$source_dir"

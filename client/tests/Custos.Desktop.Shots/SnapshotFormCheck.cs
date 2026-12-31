@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
+using Custos.Core;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -147,10 +148,11 @@ internal static class SnapshotFormCheck
         reuse &= old is { CredentialId: "old", HostKeySha256: "old", Helper.Roots.Count: 3, Helper.Excludes.Count: 4, Databases.Include.Count: 5 };
         bool editor = dialog.Selected is { } selected && Editor(monitor, selected, capture);
         bool review = Review(connection, capture);
+        bool retention = Retention(connection, capture);
         bool sqlite = SqliteWorkflow(monitor, capture);
         Console.WriteLine($"Helper forms: scope={scopeControls}, masks={masks}, SQLite={sqlite}, old service={oldService}, key={hash}, offline={install}, trust={separateTrust}, retry={blocked}, "
-            + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}.");
-        return scopeControls && masks && sqlite && oldService && hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review;
+            + $"steps={ordered}, migrate={migrated}, reuse={reuse}, editor={editor}, review={review}, retention={retention}.");
+        return scopeControls && masks && sqlite && oldService && hash && install && separateTrust && blocked && ordered && migrated && reuse && editor && review && retention;
     }
 
     private static bool ShowsSelection(FormDialog dialog, SnapshotScope scope)
@@ -490,6 +492,119 @@ internal static class SnapshotFormCheck
         bool literal = example.ReadOnly && example.Text.Contains("projects/index.csv", StringComparison.Ordinal)
             && SnapshotWorkspace.Literal("file\n<test>\u202e.txt") == @"file\u000A<test>\u202E.txt";
         return Consent(dialog, capture, "54-helper-review") && literal;
+    }
+
+    private static bool Retention(HelperConnection connection, Action<Window, string> capture)
+    {
+        var task = connection.CreateDraft("Проекты мастерской");
+        task.Revision = 8;
+#if CUSTOS_MAC
+        task.Destinations = [new TaskDestination { Path = "/Volumes/Copies" }];
+#else
+        task.Destinations = [new TaskDestination { Path = @"D:\Copies" }];
+#endif
+        var requests = new List<HelperRequest>();
+        string first = TaskDefinition.NewId(), second = TaskDefinition.NewId();
+        var date = new DateTimeOffset(2026, 12, 12, 17, 0, 0, TimeSpan.Zero);
+        SnapshotRotationDialog Open(bool allowed = true, bool loseReply = false)
+        {
+            requests.Clear();
+            var dialog = new SnapshotRotationDialog(task, request =>
+            {
+                requests.Add(request);
+                if (request.Action != "rotation-plan")
+                {
+                    if (loseReply && request.Action == "rotation-remove")
+                    {
+                        throw new ServiceUnavailableException(Strings.ProblemNoAnswer);
+                    }
+                    return Task.FromResult(new HelperResult { Ok = true });
+                }
+                return Task.FromResult(new HelperResult
+                {
+                    Ok = true, Confirmation = allowed ? "ticket" : "",
+                    Rotation = new HelperRotation
+                    {
+                        CanRemove = allowed, KeepFull = request.KeepFull, Reason = allowed ? "" : Messages.RotationPlatform,
+                        Items =
+                        [
+                            new() { RunId = first, StartedAt = date, Candidate = true, Bytes = 1048576, Reason = Messages.RotationEligible },
+                            new() { RunId = second, StartedAt = date, Candidate = true, Bytes = 1048576, Reason = Messages.RotationEligible },
+                            new() { RunId = TaskDefinition.NewId(), StartedAt = date.AddDays(1), Bytes = 1260000, Reason = Messages.RotationProtected },
+                            new() { RunId = TaskDefinition.NewId(), StartedAt = date.AddDays(2), Bytes = 1400000, Reason = Messages.RotationLatest },
+                            new() { RunId = TaskDefinition.NewId(), StartedAt = date.AddDays(3), Bytes = 1590000, Reason = Messages.RotationLatest },
+                        ],
+                    },
+                });
+            });
+            dialog.Show();
+            Program.Pump();
+            return dialog;
+        }
+
+        static Button RemoveButton(Window window) => window.GetVisualDescendants().OfType<Button>()
+            .Single(button => Equals(button.Content, DesktopStrings.SnapshotRetentionRemove));
+
+        var view = Open(allowed: false);
+        var count = view.Items.OfType<TextItem>().Single();
+        count.Text = "2.5";
+        Press(view);
+        bool valid = count.HasError && requests.Count == 0;
+        count.Text = "2";
+        Press(view);
+        valid &= requests is [{ Action: "rotation-plan", KeepFull: 2, BaseRevision: 8, Task: null }]
+            && view.Items.OfType<NoteItem>().Any(item => item.Text == Messages.RotationPlatform)
+            && view.Items.OfType<InfoItem>().Any(item => item.Detail?.Contains(Messages.RotationProtected, StringComparison.Ordinal) == true)
+            && !view.Items.OfType<RadioItem>().Any() && !view.Items.OfType<CheckItem>().Any();
+        capture(view, "59-helper-retention-read-only");
+        view.Close();
+        valid &= view.CancelPlanAsync().IsCompletedSuccessfully && requests.Count == 1;
+
+        var cancel = Open();
+        Press(cancel);
+        var radios = cancel.Items.OfType<RadioItem>().ToArray();
+        valid &= radios.Length == 2 && radios.All(item => !item.On);
+        Press(cancel);
+        valid &= !cancel.Items.OfType<CheckItem>().Any() && requests.Count == 1;
+        radios[0].On = true;
+        radios[1].On = true;
+        valid &= !radios[0].On && radios[1].On;
+        Program.Pump();
+#if !CUSTOS_MAC
+        // Both builds exercise this simulated Windows service reply. Only the desktop can offer removal.
+        capture(cancel, "57-helper-retention");
+#endif
+        Press(cancel);
+        var remove = RemoveButton(cancel);
+        valid &= !remove.IsDefault && !remove.IsEnabled && cancel.Items.OfType<InfoItem>().Any(info => info.Detail == second);
+#if !CUSTOS_MAC
+        capture(cancel, "58-helper-confirm-removal");
+#endif
+        cancel.Close();
+        valid &= cancel.CancelPlanAsync().IsCompletedSuccessfully && cancel.CancelPlanAsync().IsCompletedSuccessfully
+            && requests is [_, { Action: "rotation-cancel", Confirmation: "ticket", Confirmed: false, RunId.Length: 0 }];
+
+        foreach (bool loseReply in new[] { false, true })
+        {
+            var dialog = Open(loseReply: loseReply);
+            Press(dialog);
+            dialog.Items.OfType<RadioItem>().Last().On = true;
+            Press(dialog);
+            dialog.Items.OfType<CheckItem>().Single().On = true;
+            var button = RemoveButton(dialog);
+            valid &= button.IsEnabled && requests.Count == 1;
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Program.Pump();
+            valid &= requests is [_, { Action: "rotation-remove", Confirmation: "ticket", Confirmed: true, Task: null }]
+                && requests[1].TaskId == task.Id && requests[1].RunId == second && dialog.IsVisible == loseReply;
+            if (dialog.IsVisible)
+            {
+                valid &= !button.IsVisible && dialog.Items.OfType<NoteItem>().Any(item => item.Text == DesktopStrings.SnapshotRetentionUnknown);
+                dialog.Close();
+            }
+            valid &= dialog.CancelPlanAsync().IsCompletedSuccessfully && requests.Count == 2;
+        }
+        return valid && task.Retention.Mode == RetentionModes.None;
     }
 
     private static bool Consent(SnapshotDecisionDialog dialog, Action<Window, string> capture, string name)

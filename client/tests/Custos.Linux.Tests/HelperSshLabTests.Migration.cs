@@ -2,6 +2,7 @@ extern alias SshHelper;
 
 using System.Formats.Tar;
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Custos.Core.Agent;
@@ -28,43 +29,54 @@ public sealed partial class HelperSshLabTests
         string helper = RequirePostgresLab();
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         limit.CancelAfter(TimeSpan.FromMinutes(5));
-        var token = limit.Token;
-        await CheckBashAsync(token);
-        string backup = PrivateFolder("migration-archives");
-        string permissions = PrivateFolder("migration-permissions");
-        using (var source = new MigrationCluster(MigrationPort))
-        using (var disk = new Disks.LvmVolume(320, 128))
-        {
-            await SqlAsync("postgres", Roles, token, MigrationPort);
-            foreach (string name in Selected.Append("unselected"))
-            {
-                await SqlAsync("postgres", $"CREATE DATABASE \"{name}\";", token, MigrationPort);
-                await SqlAsync(name, $"""
-                    CREATE TABLE public.inventory(label text);
-                    INSERT INTO public.inventory VALUES ('before-{name}');
-                    {TableRights}
-                    """, token, MigrationPort);
-            }
-            await TakeBothCopiesAsync(helper, disk, backup, DbEngines.PostgreSql, permissions, token);
-            AssertReleased(disk);
-        }
-        await RestoreBothCopiesAsync(backup, DbEngines.PostgreSql,
-            (set, old, folder) => CheckRestoredDatabasesAsync(set, old, folder, permissions, token), token);
+        await RunMigrationAsync(helper, DbEngines.PostgreSql, limit.Token);
     }
 
-    internal static async Task RunMysqlMigrationAsync(string helper, string engine, CancellationToken token)
+    internal static async Task RunMigrationAsync(string helper, string engine, CancellationToken token)
     {
-        Assert.True(engine is DbEngines.MySql or DbEngines.MariaDb);
+        Assert.True(engine is DbEngines.PostgreSql or DbEngines.MySql or DbEngines.MariaDb);
         await CheckBashAsync(token);
-        string backup = PrivateFolder("migration-archives");
+        // Two independent filesystems on different disposable loop devices. Neither is the source.
+        using var first = new Disks.LvmVolume(128, 0);
+        using var second = new Disks.LvmVolume(128, 0);
+        string[] media = [first.MountPoint, second.MountPoint];
+        foreach (string mount in media)
+        {
+            File.SetUnixFileMode(mount, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+        bool postgres = engine == DbEngines.PostgreSql;
+        string? permissions = postgres ? PrivateFolder("migration-permissions") : null;
+        Dictionary<string, MigrationVersion> versions;
+        string sourceMount;
+        using (var source = postgres ? new MigrationCluster(MigrationPort) : null)
         using (var disk = new Disks.LvmVolume(320, 128))
         {
-            await TakeBothCopiesAsync(helper, disk, backup, engine, null, token);
+            sourceMount = disk.MountPoint;
+            if (postgres)
+            {
+                await SqlAsync("postgres", Roles, token, MigrationPort);
+                foreach (string name in Selected.Append("unselected"))
+                {
+                    await SqlAsync("postgres", $"CREATE DATABASE \"{name}\";", token, MigrationPort);
+                    await SqlAsync(name, $"""
+                        CREATE TABLE public.inventory(label text);
+                        INSERT INTO public.inventory VALUES ('before-{name}');
+                        {TableRights}
+                        """, token, MigrationPort);
+                }
+            }
+            versions = await TakeBothCopiesAsync(helper, disk, media, engine, permissions, token);
             AssertReleased(disk);
         }
-        HelperMysqlMigrationTests.Phase("stop", token);
-        await RestoreBothCopiesAsync(backup, engine,
-            (set, old, folder) => HelperMysqlMigrationTests.CheckAsync(set, old, folder, engine, token), token);
+        Assert.Null(MountTable.Read().At(sourceMount));
+        if (!postgres)
+        {
+            HelperMysqlMigrationTests.Phase("stop", token);
+        }
+        for (int i = 0; i < media.Length; i++)
+        {
+            await RestoreBothCopiesAsync(media[i], i + 1, engine, versions, permissions, token);
+        }
     }
 
     private static async Task CheckBashAsync(CancellationToken token)
@@ -83,42 +95,74 @@ public sealed partial class HelperSshLabTests
         return path;
     }
 
-    private static async Task RestoreBothCopiesAsync(string backup, string engine,
-        Func<StoredSet, bool, string, Task> checkDatabases, CancellationToken token)
+    private sealed record MigrationVersion(bool Bash, DateTimeOffset Started, string[] Roots, Dictionary<string, string> Hashes);
+
+    private static string Digest(string path)
     {
-        // The source server, LVM volume and SSH keys are gone. Give each recovery only its own
-        // ZIP, a reviewed permission record, a blank folder and a freshly initialised cluster.
+        using var file = File.OpenRead(path);
+        return SetManifest.ToHex(SHA256.HashData(file));
+    }
+
+    private static async Task RestoreBothCopiesAsync(string backup, int medium, string engine,
+        Dictionary<string, MigrationVersion> versions, string? postgresPermissions, CancellationToken token)
+    {
+        // The SSH daemon and source volume are gone. Give each fresh service just one ZIP.
+        string bash = Environment.GetEnvironmentVariable("CUSTOS_HELPER_BASH_LAB")!;
+        string script = Path.GetFullPath("../client/tools/helper-migration-recover.sh", Path.GetDirectoryName(bash)!);
         var archives = Directory.GetFiles(backup, "*.zip");
         Assert.Equal(2, archives.Length);
-        var versions = new HashSet<string>(StringComparer.Ordinal);
+        var remaining = new Dictionary<string, MigrationVersion>(versions, StringComparer.Ordinal);
         foreach (string zip in archives)
         {
-            string folder = PrivateFolder("migration-recovery");
-            File.Copy(zip, Path.Combine(folder, Path.GetFileName(zip)));
+            token.ThrowIfCancellationRequested();
+            string receiver = PrivateFolder("migration-restore");
+            string folder = Directory.CreateDirectory(Path.Combine(receiver, "archive")).FullName;
+            string copy = Path.Combine(folder, Path.GetFileName(zip));
+            File.Copy(zip, copy);
+            string hash = Digest(zip);
+            Assert.Equal(hash, Digest(copy));
             var access = new ArchiveAccess(new LocalBackupPlatform().Archives, null);
-            var sets = SetCatalog.Scan(folder, null, access);
-            var set = Assert.Single(sets);
+            var set = Assert.Single(SetCatalog.Scan(folder, null, access));
             var remote = Assert.IsType<ManifestRemote>(set.Header.Remote);
-            bool old = remote.SnapshotMount is null;
+            Assert.True(remaining.Remove(set.Header.RunId, out var version));
+            Assert.Equal(version.Started.ToUnixTimeSeconds(), set.Header.StartedAt.ToUnixTimeSeconds());
+            bool old = version.Bash;
+            Assert.Equal(old, remote.SnapshotMount is null);
             Assert.Equal(old ? HelperScript.Version : "2.2", remote.HelperVersion);
-            Assert.True(versions.Add(remote.HelperVersion));
-            string restored = PrivateFolder("migration-restore");
-            Assert.Empty(Directory.GetFileSystemEntries(restored));
-            var result = new RestoreEngine(new LabLog()).Run(new RestoreRequest
-            {
-                Sets = sets, Set = set, Access = access, TargetFolder = restored,
-            }, token);
-            Assert.True(result.Status == RunStatuses.Success, result.ErrorMessage);
-            CheckRestoredFiles(remote, old, restored);
+            Assert.False(SetCatalog.IsIncomplete(set.Header));
+            Disks.Run("unshare", "--mount", "--propagation", "private", "--net", "--pid", "--fork", "--kill-child",
+                "--mount-proc", "/bin/bash", script, TestPlace.Root, receiver, AppContext.BaseDirectory, set.Header.RunId);
+            Assert.Equal(hash, Digest(copy));
+            string restored = Path.Combine(receiver, "restored");
+            CheckRestoredFiles(remote, version, SetCatalog.ReadManifest(set, access).Files, restored);
             Assert.Equal(old ? 6 : 5, Directory.GetFiles(restored, "*.sql", SearchOption.AllDirectories).Length);
             Assert.Equal(Selected.Order(StringComparer.Ordinal),
                 set.Header.Databases.Where(db => !db.IsUsers).Select(db => db.Name).Order(StringComparer.Ordinal));
             Assert.Equal(old, File.Exists(Path.Combine(restored, "db", engine, "_users.sql")));
-            await checkDatabases(set, old, restored);
+            Assert.Equal(old ? 1 : 0, set.Header.Databases.Count(db => db.IsUsers));
+            foreach (var db in set.Header.Databases)
+            {
+                Assert.True(db.Ok);
+                Assert.Equal(engine, db.Engine);
+                Assert.Equal($"db/{engine}/{db.Name ?? "_users"}.sql", db.File);
+                string path = Path.Combine(restored, db.File!);
+                Assert.True(db.Bytes > 0);
+                Assert.Equal(db.Bytes, new FileInfo(path).Length);
+                Assert.Equal(db.Sha256, Digest(path));
+            }
+            if (postgresPermissions is not null)
+            {
+                await CheckRestoredDatabasesAsync(set, old, restored, postgresPermissions, token);
+            }
+            else
+            {
+                await HelperMysqlMigrationTests.CheckAsync(set, old, restored, engine, medium, token);
+            }
         }
+        Assert.Empty(remaining);
     }
 
-    private static async Task TakeBothCopiesAsync(string helper, Disks.LvmVolume disk, string backup,
+    private static async Task<Dictionary<string, MigrationVersion>> TakeBothCopiesAsync(string helper, Disks.LvmVolume disk, string[] media,
         string databaseEngine, string? postgresPermissions, CancellationToken token)
     {
         string Folder(string path) => Directory.CreateDirectory(Path.Combine(disk.MountPoint, path)).FullName;
@@ -181,7 +225,7 @@ public sealed partial class HelperSshLabTests
         var task = config.SaveTask(new TaskDefinition
         {
             Name = "Bash", BackupType = BackupTypes.Full, Archive = new ArchiveOptions { Format = ArchiveFormats.Zip },
-            Destinations = [new TaskDestination { Path = backup }], Verify = new VerifyOptions { EveryRuns = 1 },
+            Destinations = [.. media.Select(path => new TaskDestination { Path = path })], Verify = new VerifyOptions { EveryRuns = 1 },
             Sources = [new TaskSource
             {
                 Kind = SourceKinds.Ssh, Host = target.Host, Port = target.Port, User = target.User,
@@ -191,6 +235,7 @@ public sealed partial class HelperSshLabTests
         }, null, "admin", DateTimeOffset.UtcNow).Saved;
         var platform = new LocalBackupPlatform();
         var log = new LabLog();
+        var versions = new Dictionary<string, MigrationVersion>(StringComparer.Ordinal);
         async Task BackupAsync(TaskDefinition job, bool old)
         {
             string credential = job.Sources.Single().CredentialId!;
@@ -199,8 +244,15 @@ public sealed partial class HelperSshLabTests
             var engine = new BackupEngine(platform, history, log);
             var request = new BackupRequest
             {
-                Task = job, Trigger = RunTriggers.Manual, RunId = TaskDefinition.NewId(), StartedAt = DateTimeOffset.UtcNow,
+                // Distinct catalog dates without changing the system clock of the disposable host.
+                Task = job, Trigger = RunTriggers.Manual, RunId = TaskDefinition.NewId(),
+                StartedAt = DateTimeOffset.UtcNow.AddDays(old ? -1 : 0),
             };
+            string[] included = ["site/record", "site/sub/keep.txt", "data/Проект 2/record", "configs/secret-12.ini"];
+            string prefix = old ? disk.MountPoint : "";
+            versions.Add(request.RunId, new MigrationVersion(old, request.StartedAt,
+                old ? roots : ["/site", "/data/Проект 2", "/configs"],
+                included.ToDictionary(path => prefix + "/" + path, path => Digest(Path.Combine(disk.MountPoint, path)), StringComparer.Ordinal)));
             if (postgres)
             {
                 Assert.NotNull(postgresPermissions);
@@ -215,7 +267,15 @@ public sealed partial class HelperSshLabTests
                 TaskId = job.Id, Trigger = RunTriggers.Manual, HelperPermission = (job.Revision, connection.Id),
             }, gate, token);
             Assert.True(result.Status == RunStatuses.Success, result.ErrorMessage + "\n" + string.Join('\n', log.Errors));
-            Assert.True(Assert.Single(result.Verify.Checks).Ok);
+            Assert.Equal(media.Length, result.Verify.Checks.Count);
+            Assert.Equal(media.Length, result.Destinations.Count);
+            foreach (var destination in job.Destinations)
+            {
+                var check = Assert.Single(result.Verify.Checks, item => item.DestinationId == destination.Id);
+                Assert.True(check.Ok);
+                Assert.Equal(request.RunId, check.RunId);
+                Assert.Equal(RunStatuses.Success, Assert.Single(result.Destinations, d => d.DestinationId == destination.Id).Status);
+            }
             history.SaveSetChecks(job.Id, result.Verify.Checks, DateTimeOffset.UtcNow);
             Assert.Equal(request.RunId, history.GetBackupState(job.Id).LastRunId);
         }
@@ -223,8 +283,8 @@ public sealed partial class HelperSshLabTests
         await BackupAsync(task, true);
         var state = history.GetBackupState(task.Id);
         string original = JsonSerializer.Serialize(task, ConfigJsonContext.Default.TaskDefinition);
-        string first = Assert.Single(Directory.GetFiles(backup, "*.zip"));
-        byte[] bytes = await File.ReadAllBytesAsync(first, token);
+        var originals = media.Select(path => Assert.Single(Directory.GetFiles(path, "*.zip")))
+            .ToDictionary(path => path, Digest, StringComparer.Ordinal);
         var probe = Call(new HelperRequest { Action = "probe", ConnectionId = connection.Id });
         Assert.Equal(target.HostKeySha256, probe.HostKeySha256);
         var confirmed = Call(new HelperRequest
@@ -233,13 +293,16 @@ public sealed partial class HelperSshLabTests
         }).Connection!;
         Assert.True(scope.SameAs(confirmed.Scope));
         var draft = confirmed.CreateDraft("Helper 2");
-        draft.Destinations.Add(new TaskDestination { Path = backup });
+        draft.Destinations.AddRange(media.Select(path => new TaskDestination { Path = path }));
         var plan = Call(new HelperRequest { Action = "plan", ConnectionId = connection.Id, Task = draft });
         var saved = Call(new HelperRequest { Action = "save", Confirmation = plan.Confirmation }).Task!;
         Assert.False(saved.Enabled);
         Assert.NotEqual(task.Id, saved.Id);
         Assert.NotEqual(oldKey.Id, saved.Sources.Single().CredentialId);
-        File.WriteAllText(Path.Combine(roots[0], "record"), "after");
+        string marker = Path.Combine(roots[0], "record");
+        var modified = File.GetLastWriteTimeUtc(marker);
+        File.WriteAllText(marker, "after!");
+        File.SetLastWriteTimeUtc(marker, modified);
         if (postgres)
         {
             foreach (string name in Selected)
@@ -259,22 +322,42 @@ public sealed partial class HelperSshLabTests
         Assert.True(history.GetBackupState(saved.Id).HasSnapshotHistory);
         foreach (string id in new[] { task.Id, saved.Id })
         {
-            var check = Assert.Single(history.GetSetChecks(id)).Value;
-            Assert.True(check.Ok);
-            Assert.Equal(history.GetBackupState(id).LastRunId, check.RunId);
+            var checks = history.GetSetChecks(id);
+            Assert.Equal(media.Length, checks.Count);
+            foreach (var check in checks.Values)
+            {
+                Assert.True(check.Ok);
+                Assert.Equal(history.GetBackupState(id).LastRunId, check.RunId);
+            }
         }
-        byte[] originalZip = await File.ReadAllBytesAsync(first, token);
-        Assert.True(bytes.AsSpan().SequenceEqual(originalZip), "The original Bash archive changed.");
+        foreach (var (archive, hash) in originals)
+        {
+            Assert.Equal(hash, Digest(archive));
+        }
+        return versions;
     }
 
-    private static void CheckRestoredFiles(ManifestRemote remote, bool old, string restored)
+    private static void CheckRestoredFiles(ManifestRemote remote, MigrationVersion version, List<ManifestFile> manifest, string restored)
     {
-        Assert.Equal(3, remote.Roots.Count);
+        Assert.Equal(version.Roots, remote.Roots);
         Assert.Equal(3, Directory.GetFiles(restored, "*.tar", SearchOption.AllDirectories).Length);
-        if (!old)
+        if (!version.Bash)
         {
             Assert.Equal(["site/cache", "site/*.tmp", "data/Проект 2/*/skip.log", "configs/secret-?.ini", "site/*/*.tmp"],
                 remote.SnapshotExcludes);
+            Assert.NotNull(remote.DatabaseWindow);
+            Assert.NotNull(remote.SnapshotWindow);
+            Assert.NotEqual(remote.DatabaseWindow, remote.SnapshotWindow);
+            string readme = File.ReadAllText(Path.Combine(restored, "README.txt"));
+            Assert.Contains(remote.DatabaseWindow, readme, StringComparison.Ordinal);
+            Assert.Contains(remote.SnapshotWindow, readme, StringComparison.Ordinal);
+        }
+        var filesInSet = manifest.Where(entry => entry.Posix?.Type == "f").ToDictionary(entry => entry.Path, StringComparer.Ordinal);
+        Assert.Equal(version.Hashes.Count, filesInSet.Count);
+        foreach (var (path, hash) in version.Hashes)
+        {
+            Assert.True(filesInSet[path].InSet);
+            Assert.Equal(hash, filesInSet[path].Sha256);
         }
         // Only these locally generated archives are extracted, never a user-supplied tar.
         string files = PrivateFolder("migration-files");
@@ -282,9 +365,14 @@ public sealed partial class HelperSshLabTests
         {
             TarFile.ExtractToDirectory(Path.Combine(restored, RestoreEngine.TarName(root)), files, overwriteFiles: false);
         }
-        Assert.Equal(4, Directory.GetFiles(files, "*", SearchOption.AllDirectories).Length);
+        Assert.Equal(version.Hashes.Count, Directory.GetFiles(files, "*", SearchOption.AllDirectories).Length);
+        foreach (var (path, hash) in version.Hashes)
+        {
+            Assert.Equal(hash, Digest(Path.Combine(files, path.TrimStart('/'))));
+        }
+        Assert.False(Directory.Exists(Path.Combine(files, remote.Roots[0].TrimStart('/'), "cache")));
         string Read(int root, string name) => File.ReadAllText(Path.Combine(files, remote.Roots[root].TrimStart('/'), name));
-        Assert.Equal(old ? "before" : "after", Read(0, "record"));
+        Assert.Equal(version.Bash ? "before" : "after!", Read(0, "record"));
         Assert.Equal("keep", Read(0, "sub/keep.txt"));
         Assert.Equal("second", Read(1, "record"));
         Assert.Equal("third", Read(2, "secret-12.ini"));

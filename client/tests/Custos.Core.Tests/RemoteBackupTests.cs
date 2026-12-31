@@ -121,7 +121,7 @@ public sealed class RemoteBackupTests : IDisposable
         var original = Assert.Single(Sets(task));
         string text;
         using (var reader = new ArchiveAccess(_platform.Archives, null).Open(original))
-        using (var manifest = SetCatalog.ExtractManifest(reader))
+        using (var manifest = SetCatalog.ExtractManifest(reader, TestContext.Current.CancellationToken))
         {
             Assert.NotNull(manifest);
             text = Encoding.UTF8.GetString(manifest.ToArray());

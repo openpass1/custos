@@ -230,7 +230,7 @@ internal sealed partial class AgentService
 
             lock (_restoreLock)
             {
-                if (_restore is { Running: true } || _sevenZipUpdating)
+                if (_restore is { Running: true } || _readingRecovery || _sevenZipUpdating)
                 {
                     return new HandOverProblem(Messages.MonitorUpdateRestoreRunning, BadPackage: false);
                 }

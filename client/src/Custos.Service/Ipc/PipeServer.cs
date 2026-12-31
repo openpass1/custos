@@ -408,7 +408,7 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             await agent.Ready.WaitAsync(connection.Closing).ConfigureAwait(false);
             bool forbidden = !identity.IsAdmin && (AdminOnlyMethods.Contains(method) || (AdminMethods.Contains(method) && !agent.AllUsersMayEdit));
             bool protectedMethod = !forbidden && NeedsPassword(method);
-#if !CUSTOS_MAC && !CUSTOS_LEGACY
+#if !CUSTOS_LEGACY
             long session = connection.Password.Session;
 #endif
             string? passwordHash = protectedMethod || method == PipeProtocol.Methods.PasswordState ? agent.ProgramPasswordHash : null;
@@ -456,6 +456,13 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
             {
                 response = method switch
                 {
+#if !CUSTOS_LEGACY
+                    PipeProtocol.Methods.HelperWorkspace => PipeMessage.Success(requestId,
+                        agent.HandleLocalHelper(request.GetData(IpcJsonContext.Default.HelperRequest), identity.User, identity.Sid,
+                            FormattableString.Invariant($"{connection.Id}/{session}/{identity.User}"),
+                            () => agent.ProgramPasswordHash == passwordHash && connection.Password.IsOpen(passwordHash, DateTimeOffset.UtcNow, session),
+                            connection.Closing), IpcJsonContext.Default.HelperResult),
+#endif
 #if !CUSTOS_MAC && !CUSTOS_LEGACY
                     PipeProtocol.Methods.RecoveryExport or PipeProtocol.Methods.RecoveryPreview or PipeProtocol.Methods.RecoveryStart =>
                         agent.HandleRecovery(identity.User, requestId, request,
@@ -588,10 +595,6 @@ internal sealed class PipeServer(ServiceInfo info, AgentService agent, AgentEven
                 PipeMessage.Success(id, agent.TestDatabase(request.GetData(json.DbTestRequest), identity.Sid), json.DbTestResult),
             PipeProtocol.Methods.RemoteCreateKey =>
                 PipeMessage.Success(id, new CredentialSaveResult { Credential = agent.CreateSshKey(request.GetData(json.RemoteKeyRequest), user) }, json.CredentialSaveResult),
-#if !CUSTOS_LEGACY
-            PipeProtocol.Methods.HelperWorkspace =>
-                PipeMessage.Success(id, agent.HandleLocalHelper(request.GetData(json.HelperRequest), user, identity.Sid), json.HelperResult),
-#endif
             PipeProtocol.Methods.RemoteTest =>
                 PipeMessage.Success(id, agent.TestRemote(request.GetData(json.RemoteTestRequest)), json.RemoteTestResult),
             PipeProtocol.Methods.SettingsSave =>

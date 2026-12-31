@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Custos.Core.Agent;
 using Custos.Core.Model;
 using Custos.Core.Templates;
 using Custos.Gui;
@@ -164,7 +165,7 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
         var dbLabel = new LabelItem(Strings.PageDatabases, strong: true);
         var filters = new CheckItem(DesktopStrings.TemplateCopyFilters);
         var hint = new NoteItem(DesktopStrings.TemplateSelectionHint);
-        var unsupported = new NoteItem(DesktopStrings.TemplateUnsupported, Tone.Warning);
+        var unsupported = new NoteItem(string.Empty, Tone.Warning);
         Action? resume = null;
         void Changed()
         {
@@ -181,11 +182,12 @@ internal sealed partial class TemplateAuthorDialog : FormDialog
             sources.Items.Clear();
             databases.Items.Clear();
             filters.Load(false);
-            unsupported.IsVisible = choices.Selected > 0 && !TemplateAuthor.SupportsTask(tasks[choices.Selected - 1]);
+            var task = choices.Selected > 0 ? tasks[choices.Selected - 1] : null;
+            unsupported.Show(task is null || TemplateAuthor.SupportsTask(task) ? null
+                : ConfigStore.IsSnapshotTask(task) ? SnapshotWorkspace.LocalSetupHint : DesktopStrings.TemplateUnsupported);
             AllowOk = !unsupported.IsVisible;
-            if (choices.Selected > 0 && !unsupported.IsVisible)
+            if (task is not null && !unsupported.IsVisible)
             {
-                var task = tasks[choices.Selected - 1];
                 foreach (var source in task.Sources)
                 {
                     string kind = source.Kind == SourceKinds.File ? Strings.SourceFile : Strings.SourceFolder;

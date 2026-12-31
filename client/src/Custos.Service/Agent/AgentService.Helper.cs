@@ -45,8 +45,72 @@ internal sealed partial class AgentService
         }
     }
 
-    internal HelperResult HandleLocalHelper(HelperRequest request, string user, string? sid)
+    private long _runGeneration;
+
+    private sealed class RotationLog(AgentService service, string taskId) : IRunLog
     {
+        public void Write(RunLogLevel level, string message) =>
+            service.Log(level == RunLogLevel.Info ? LogLineLevels.Info : LogLineLevels.Warning, message, taskId);
+    }
+
+    private long IdleGeneration()
+    {
+        lock (_queueGate)
+        {
+            lock (_lock)
+            {
+                return _current is null && _queue.Count == 0 ? _runGeneration : -1;
+            }
+        }
+    }
+
+    private void WhileIdle(Action action)
+    {
+        // The same gate covers the complete execution of each run, including the hand-off
+        // from the queue. Do not wait and silently act after another run has completed.
+        if (!_sevenZipGate.Wait(0))
+        {
+            throw new ConfigException(Messages.HelperBusy);
+        }
+        try
+        {
+            lock (_queueGate)
+            {
+                action();
+            }
+        }
+        finally
+        {
+            _sevenZipGate.Release();
+        }
+    }
+
+    internal HelperResult HandleLocalHelper(HelperRequest request, string user, string? sid, string session,
+        Func<bool> allowed, CancellationToken token)
+    {
+        if (request.Action is "rotation-plan" or "rotation-remove" or "rotation-cancel")
+        {
+            if (!Guid.TryParseExact(request.TaskId, "D", out _))
+            {
+                return new HelperResult { Error = Messages.NotAllowed };
+            }
+            bool removing = request.Action == "rotation-remove";
+            bool reserved = removing && TryReserveRecoveryReader(out _);
+            try
+            {
+                // Rotate consumes the confirmation before checking for a busy service.
+                // Keep the reservation until it has closed the exclusive ZIP handle.
+                return Helper.Rotate(request, session, Platform, Database, new RotationLog(this, request.TaskId),
+                    removing && !reserved ? static () => -1 : IdleGeneration, WhileIdle, allowed, token);
+            }
+            finally
+            {
+                if (reserved)
+                {
+                    ReleaseRecoveryReader();
+                }
+            }
+        }
         if (request.Task is not null)
         {
             request.Task.ProfileSid ??= sid;

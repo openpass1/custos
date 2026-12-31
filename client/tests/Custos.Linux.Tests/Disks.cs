@@ -151,6 +151,30 @@ internal static class Disks
 
         public string MountPoint { get; } = string.Empty;
 
+        /// <summary>Use the same COW pressure for the SSH reader and the installed agent tests.</summary>
+        public (int Extents, Action Overflow) PrepareOverflow()
+        {
+            // Overwrite existing, synced blocks. Allocating a new zero-filled file need not
+            // change the same set of origin blocks on every kernel and storage stack.
+            string path = Path.Combine(MountPoint, "changes");
+            void Overwrite(byte value)
+            {
+                using var changed = File.OpenWrite(path);
+                byte[] block = new byte[1024 * 1024];
+                Array.Fill(block, value);
+                for (int i = 0; i < 32; i++)
+                {
+                    changed.Write(block);
+                }
+                changed.Flush(flushToDisk: true);
+            }
+            Overwrite(0x33);
+            // Flush ext4 metadata too. Leave room for journal/metadata writes during mount
+            // (24 MiB on the lab VG), still less than the 32 MiB overwritten by the reader.
+            Run("sync", "-f", MountPoint);
+            return (6, () => Overwrite(0x77));
+        }
+
         /// <summary>The logical volumes of the group: "data", and the snapshots of CUSTOS while there are any.</summary>
         public List<string> Volumes() =>
             [.. Run("lvs", "--noheadings", "-o", "lv_name", Group).Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)];

@@ -235,6 +235,9 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         await OpenEditorAsync(editor);
     }
 
+    public Task ManageSnapshotCopiesAsync() => vm.Card is { CanManageSnapshotCopies: true } card
+        ? SnapshotRotationDialog.OpenAsync(window, Monitor, card.TaskId, vm.Snack) : Task.CompletedTask;
+
     public async Task ReviewSnapshotAsync()
     {
         if (vm.Card is not { CanReviewSnapshot: true } card || !vm.CanEditOne || !await Monitor.EnsureUnlockedAsync()

@@ -871,6 +871,7 @@ internal sealed class MainViewModel : Observable, IDisposable
             Error = _selected!.State == RowState.Running ? null : error,
             CanMigrateSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is null,
             CanReviewSnapshot = helperAdmin && task.Sources[0].SnapshotGrantId is not null && state?.LastRun?.Status == RunStatuses.Error,
+            CanManageSnapshotCopies = helperAdmin && task.Sources[0].SnapshotGrantId is not null,
             CanReviewApplication = task.Application is not null && CanEditOne,
             PathCheck = ShowsTaskTest ? state?.SourceVolume?.PathCheck : null,
             Preview = TaskPreviewCard.Create(task, state?.SourceVolume?.PathCheck, CanTest && _monitor.Status.Hello?.IsAdmin == true),

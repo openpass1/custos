@@ -182,6 +182,14 @@ jobs:
           if pgrep -fl '/Applications/Custos.app/Contents/MacOS/Custos'; then echo "CUSTOS still runs"; exit 1; fi
           if pkgutil --pkgs | grep '^org\.custos\.'; then echo "The receipt of the installer is still there"; exit 1; fi
 
+      - name: Install and upgrade a fresh file-key service and verify both isolated snapshot readers
+        run: |
+          set -euo pipefail
+          bash client/tests/check-unix-parser-upgrade.sh "$VERSION" "${{ matrix.arch }}"
+          sudo /Applications/Custos.app/Contents/Resources/uninstall.sh --all
+          test ! -e /Applications/Custos.app
+          test ! -e "/Library/Application Support/CUSTOS"
+
       - name: Upload the installer
         if: always() && matrix.files
         uses: actions/upload-artifact@v7

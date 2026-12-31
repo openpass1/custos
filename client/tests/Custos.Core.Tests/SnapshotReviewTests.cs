@@ -11,7 +11,7 @@ namespace Custos.Core.Tests;
 
 public sealed class SnapshotReviewTests : IDisposable
 {
-    private readonly TempFolder _temp = new();
+    private readonly TempFolder _temp = new(physicalRoot: true);
     private readonly TestPlatform _platform = new();
     private readonly TestLog _log = new();
     private readonly SnapshotSessionTests.Peer _peer = new();

@@ -1,3 +1,4 @@
+using Custos.Core.Archives;
 using Custos.Core.Databases;
 using Custos.Core.Model;
 using Custos.Core.Remote;
@@ -36,15 +37,7 @@ public sealed partial class BackupEngine
         {
             throw new BackupException(Messages.SnapshotMissingReceipt);
         }
-        if (run.State.LastRunId is not null)
-        {
-            var last = RemoteSetHeader(run, run.State.LastRunId);
-            if (last?.Remote is not { } previous || ReadRemoteListing(run, last) is not { } files)
-            {
-                throw new BackupException(Messages.SnapshotHistory);
-            }
-            remote.PreviousSnapshot = (previous, files, previous.HelperVersion == "2.3" ? last.Databases : null);
-        }
+        ReadSnapshotBaseline(run, remote, grant);
 
         try
         {
@@ -81,6 +74,68 @@ public sealed partial class BackupEngine
                 run.Dumps.Add(new PlannedDump(server, client, string.Empty, name, path, DbEngines.Title(scope.Engine))
                     { Address = server.Host });
             }
+        }
+    }
+
+    // Every active medium must agree with the receiver's last committed generation.
+    // Do not mix a cached header on one disk with a listing from another, or pick
+    // one of two copies of the same run ID. Uncommitted later sets never become the base.
+    private void ReadSnapshotBaseline(RunContext run, RemoteRun remote, SnapshotGrant grant)
+    {
+        var (history, _) = SnapshotHistory(run.Task.Id, run.State);
+        if (run.State.LastRunId is not { } id)
+        {
+            return;
+        }
+
+        var receipt = history[^1];
+        SetManifestHeader? reference = null;
+        foreach (var target in run.ActiveTargets)
+        {
+            run.Cancellation.ThrowIfCancellationRequested();
+            // A new approval can be for an unrelated edit. It does not establish that
+            // an empty catalog is a new drive rather than a missing or unreadable copy.
+            if (target.Sets.Where(s => string.Equals(s.Header.RunId, id, StringComparison.OrdinalIgnoreCase)).Take(2).ToList()
+                is not [var set])
+            {
+                throw new BackupException(Messages.SnapshotHistory);
+            }
+            try
+            {
+                var (header, files) = SetCatalog.ReadManifest(set, run.Access?.WithStore(target.Store), target.Store);
+                if (header.TaskId != run.Task.Id || header.RunId != id || !RunStatuses.IsSuccessful(header.Status)
+                    || header.ParentFullRunId is not null || SetCatalog.IsIncomplete(header)
+                    || header.Remote is not { } previous || previous.SnapshotTarSha256 != receipt.Tar
+                    || previous.HostKeySha256 != remote.Source.HostKeySha256 || previous.ConfigSha256 != SetManifest.ToHex(grant.Pin)
+                    || !SameSnapshotSelection(previous, grant)
+                    || header.Databases.Any(db => db.Engine != grant.Scope?.Engine)
+                    || !header.Databases.Select(db => db.Name).SequenceEqual(grant.Scope?.Databases ?? [], StringComparer.Ordinal)
+                    || SnapshotReplay.ForStored(reference ?? set.Header, header, files) is null)
+                {
+                    throw new BackupException(Messages.SnapshotHistory);
+                }
+                // Archive catalogs already check member presence. For folders only
+                // use receiver-assigned dump paths validated by ForStored above.
+                if (set.Storage == SetStorage.Folder
+                    && (!target.Store.FileExists(target.Store.Combine(set.Location, RemoteTarName))
+                        || header.Databases.Any(db => !target.Store.FileExists(target.Store.Combine(set.Location, LocalSetPath(db.File!))))))
+                {
+                    throw new BackupException(Messages.SnapshotHistory);
+                }
+                var sqlite = previous.HelperVersion == "2.3" ? header.Databases : null;
+                ReadSnapshotTree(files, receipt, run.Cancellation, sqlite);
+                reference ??= header;
+                remote.PreviousSnapshot ??= (previous, files, sqlite);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+                or ArchiveException or System.Text.Json.JsonException or FormatException or ArgumentException)
+            {
+                throw new BackupException(Messages.SnapshotHistory);
+            }
+        }
+        if (reference is null)
+        {
+            throw new BackupException(Messages.SnapshotHistory);
         }
     }
 

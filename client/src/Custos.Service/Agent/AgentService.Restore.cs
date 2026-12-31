@@ -17,7 +17,31 @@ internal sealed partial class AgentService
 {
     private readonly Lock _restoreLock = new();
     private RestoreJob? _restore;
+    // Reserve the reader before selecting a set or opening a ZIP for removal. Never
+    // hold the restore lock while scanning a destination or checking archive data.
     private bool _readingRecovery;
+
+    private bool TryReserveRecoveryReader(out bool updating)
+    {
+        lock (_restoreLock)
+        {
+            updating = _sevenZipUpdating;
+            if (_readingRecovery || _restore is { Running: true } || updating)
+            {
+                return false;
+            }
+            _readingRecovery = true;
+            return true;
+        }
+    }
+
+    private void ReleaseRecoveryReader()
+    {
+        lock (_restoreLock)
+        {
+            _readingRecovery = false;
+        }
+    }
 
     /// <summary>Loads 7z.dll at start, so that its version is in the log and a missing or broken one is known before a
     /// task needs it. Without it only the tasks with 7z fail.</summary>
@@ -171,19 +195,30 @@ internal sealed partial class AgentService
     private RestoreStartResult StartRestore(RestoreStartRequest request, string user, ManagedRestore? managed,
         RecoveryBundle? receipt = null, Func<bool>? unlocked = null, CancellationToken preparation = default)
     {
-        lock (_restoreLock)
+        // A receipt restore already owns the reservation in HandleRecovery. Other
+        // starts need it from SelectRestoreSet until the running job is registered.
+        if (receipt is null && !TryReserveRecoveryReader(out bool updating))
         {
-            if (_restore is { Running: true } || _readingRecovery && receipt is null)
+            throw updating
+                ? new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.SevenZipBusyUpdate)
+                : new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.RestoreAlreadyRunning);
+        }
+        try
+        {
+            return StartReservedRestore(request, user, managed, receipt, unlocked, preparation);
+        }
+        finally
+        {
+            if (receipt is null)
             {
-                throw new AgentRequestException(PipeProtocol.Errors.Invalid, Messages.RestoreAlreadyRunning);
-            }
-
-            if (_sevenZipUpdating)
-            {
-                throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.SevenZipBusyUpdate);
+                ReleaseRecoveryReader();
             }
         }
+    }
 
+    private RestoreStartResult StartReservedRestore(RestoreStartRequest request, string user, ManagedRestore? managed,
+        RecoveryBundle? receipt, Func<bool>? unlocked, CancellationToken preparation)
+    {
         bool applicationOnly = request.ManifestSha256 is not null;
         Action<DestinationStore>? prepare = managed?.PrepareStore;
         if (receipt is not null)
@@ -204,7 +239,7 @@ internal sealed partial class AgentService
         RestoreJob job;
         lock (_restoreLock)
         {
-            if (_restore is { Running: true } || _sevenZipUpdating || _readingRecovery && receipt is null)
+            if (_restore is { Running: true } || _sevenZipUpdating || !_readingRecovery)
             {
                 found.Dispose();
                 throw new AgentRequestException(PipeProtocol.Errors.Invalid, _sevenZipUpdating ? Messages.SevenZipBusyUpdate : Messages.RestoreAlreadyRunning);

@@ -2,7 +2,8 @@ FROM ubuntu:24.04 AS guest
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
       systemd-sysv udev linux-image-virtual initramfs-tools busybox-initramfs kmod lvm2 e2fsprogs util-linux mount tar \
-      libstdc++6 libssl3t64 zlib1g python3 openssl sudo openssh-server openssh-client iproute2 zstd \
+      libstdc++6 libssl3t64 zlib1g python3 libseccomp2 openssl sudo openssh-server openssh-client iproute2 zstd \
+    && /usr/bin/python3 -I -S -c 'import sqlite3, ctypes; ctypes.CDLL("libseccomp.so.2"); assert hasattr(sqlite3.Connection, "deserialize")' \
     && printf 'MODULES=list\nCOMPRESS=gzip\nRESUME=none\n' >/etc/initramfs-tools/conf.d/zz-custos-lab \
     && printf 'virtio_pci\nvirtio_blk\next4\ndm_mod\ndm_snapshot\n' >>/etc/initramfs-tools/modules \
     && set -- /lib/modules/* && test "$#" -eq 1 && version="${1##*/}" \
@@ -47,7 +48,7 @@ COPY --from=guest / /rootfs/
 RUN mkdir /out \
     && mv /rootfs/kernel.lab /out/kernel \
     && mv /rootfs/initrd.lab /out/initrd \
-    && truncate -s 2G /out/root.img \
+    && truncate -s 2560M /out/root.img \
     && mkfs.ext4 -q -m 0 -d /rootfs /out/root.img \
     && chmod 0644 /out/*
 

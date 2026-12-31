@@ -1589,7 +1589,9 @@ internal sealed class RetentionPage : EditorPage
         {
             _keepAll.On = true;
         }
-        _mirrorNote.Show(Context.HasSnapshotSource ? DesktopStrings.SnapshotRules : mirror ? Strings.RetentionMirrorNote : null);
+        _mirrorNote.Show(Context.HasSnapshotSource
+            ? Strings.Format(DesktopStrings.SnapshotRetentionLocation, DesktopStrings.SnapshotRetention)
+            : mirror ? Strings.RetentionMirrorNote : null);
         _sharedNote.IsVisible = shared;
         _keepAll.IsEnabled = _byCount.IsEnabled = _byAge.IsEnabled = _gfs.IsEnabled = !off;
         _keepFull.IsEnabled = _byCount.On && !off;

@@ -403,6 +403,20 @@ SnapshotPlanConsent	I checked the source, all destinations and the schedule.	Я 
 SnapshotConsent	Tick the confirmation box to continue.	Поставьте отметку для подтверждения.
 SnapshotSave	Confirm and save	Подтвердить и сохранить
 SnapshotReview	Review changes	Сверить изменения
+SnapshotRetention	Helper 2 backup retention	Хранение копий Helper 2
+SnapshotRetentionLocation	Automatic deletion is off. To review earlier copies, open the saved task card and select “{0}”.	Автоматическое удаление отключено. Для проверки прежних копий откройте карточку сохранённого задания и выберите «{0}».
+SnapshotRetentionRules	This count applies only to this review. Backups never trigger automatic deletion. Where removal is available, each copy requires separate confirmation.	Число копий действует только для этой проверки. После резервирования ничего не удаляется автоматически. Если удаление доступно, каждую копию нужно подтвердить отдельно.
+SnapshotRetentionKeep	Copies to keep (2–128)	Сколько копий оставить (2–128)
+SnapshotRetentionPlan	Check backups	Проверить копии
+SnapshotRetentionChecking	The service is checking the backups. Large archives can take a while.	Служба проверяет копии. Проверка больших архивов может занять время.
+SnapshotRetentionLimit	Keep at least {0} verified copies	Оставить не менее {0} проверенных копий
+SnapshotRetentionPick	Select one copy for removal. You will need to confirm your choice.	Выберите одну копию для удаления. Потребуется подтверждение.
+SnapshotRetentionNext	Review selection	К подтверждению
+SnapshotRetentionWarning	The service will check this copy again before permanently deleting it. You cannot undo this action.	Служба повторно проверит выбранную копию перед удалением. Восстановить удалённую копию будет нельзя.
+SnapshotRetentionConsent	I checked the date and run ID.	Я проверил дату и номер запуска.
+SnapshotRetentionRemove	Delete backup	Удалить копию
+SnapshotRetentionRemoved	Deleted the backup from {0}.	Копия от {0} удалена.
+SnapshotRetentionUnknown	Could not confirm the result. Check the task log and the destination before trying again.	Результат не подтверждён. Перед новой попыткой проверьте журнал задания и папку назначения.
 SnapshotRollback	The source appears to have reverted to an earlier version.	Есть признаки возврата источника к более ранней версии.
 SnapshotCounts	Added {0} · Changed {1} · Removed {2}	Добавлено {0} · Изменено {1} · Удалено {2}
 SnapshotBytes	Last verified copy {0} · Now {1}	В последней проверенной копии {0} · Сейчас {1}
@@ -419,6 +433,7 @@ SnapshotManage	Helper 2.0 connections…	Подключения Helper 2.0…
 SnapshotManaged	This connection is available in Sources when you create a task.	Теперь это подключение можно выбрать в разделе «Источники» нового задания.
 SnapshotExportNote	These tasks require local setup and will be skipped.	Эти задания требуют настройки на самой машине и не попадут в файл.
 SnapshotExportHelper	• Helper 2.0 tasks and their SSH keys · {0}	• Задания Helper 2.0 и их ключи SSH · {0}
+SnapshotLocalSetup	Helper 2 tasks, permissions and SSH keys cannot be exported. On the receiving computer, create a task and choose “{0}” → “{1}”. Set up a new permission and confirm the task locally.	Задания Helper 2, разрешения и ключи SSH не экспортируются. На принимающем компьютере создайте задание и выберите «{0}» → «{1}». Оформите новое разрешение и подтвердите задание на этом компьютере.
 SnapshotExportDatabase	• Tasks created in the Control Panel database wizard · {0}	• Задания мастера баз данных Панели · {0}
 SnapshotExportApplication	• Application backup tasks · {0}	• Задания копирования приложений · {0}
 SnapshotExportNone	There are no ordinary tasks to export.	Обычных заданий для экспорта нет.

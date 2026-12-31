@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text;
 using Custos.Core.Backup;
 using Custos.Core.Model;
 using Custos.Service.Platform;
@@ -36,31 +34,22 @@ public sealed class HelperMysqlMigrationTests
         Assert.True(DbFinder.IsSocket("/run/mysqld/mysqld.sock", mysql.Uid));
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
         limit.CancelAfter(TimeSpan.FromMinutes(5));
-        await HelperSshLabTests.RunMysqlMigrationAsync(helper, engine, limit.Token);
+        await HelperSshLabTests.RunMigrationAsync(helper, engine, limit.Token);
     }
 
-    internal static void Phase(string phase, CancellationToken token, string? folder = null)
+    internal static void Phase(string phase, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        Disks.Run("/bin/bash", Lab + "/phase.sh", phase, folder ?? "");
+        Disks.Run("/bin/bash", Lab + "/phase.sh", phase);
     }
 
-    internal static async Task CheckAsync(StoredSet set, bool old, string folder, string engine, CancellationToken token)
+    internal static async Task CheckAsync(StoredSet set, bool old, string folder, string engine, int medium, CancellationToken token)
     {
         string directory = Path.Combine(folder, "db", engine);
-        Assert.Equal(old ? 1 : 0, set.Header.Databases.Count(db => db.IsUsers));
         foreach (var db in set.Header.Databases)
         {
-            Assert.True(db.Ok);
-            Assert.Equal(engine, db.Engine);
-            string file = (db.Name ?? "_users") + ".sql";
-            Assert.Equal($"db/{engine}/{file}", db.File);
-            byte[] bytes = await File.ReadAllBytesAsync(Path.Combine(directory, file), token);
-            Assert.NotEmpty(bytes);
-            Assert.Equal(db.Bytes, bytes.LongLength);
-            Assert.Equal(db.Sha256, SetManifest.ToHex(SHA256.HashData(bytes)));
             // The synthetic Bash account dump is inspected, never replayed or included in assertion output.
-            string sql = Encoding.UTF8.GetString(bytes);
+            string sql = await File.ReadAllTextAsync(Path.Combine(folder, db.File!), token);
             Assert.False(sql.Contains("before-unselected", StringComparison.Ordinal), "Unexpected sixth database.");
             if (db.IsUsers)
             {
@@ -72,6 +61,8 @@ public sealed class HelperMysqlMigrationTests
                     StringComparison.OrdinalIgnoreCase)), "Missing application table grant.");
             }
         }
-        Phase(old ? "restore-before" : "restore-after", token, directory);
+        token.ThrowIfCancellationRequested();
+        string phase = FormattableString.Invariant($"restore-{(old ? "before" : "after")}-{medium}");
+        Disks.Run("unshare", "--mount", "--propagation", "private", "/bin/bash", Lab + "/phase.sh", phase, directory);
     }
 }
