@@ -48,15 +48,19 @@ public sealed partial class SnapshotSessionTests : IDisposable
     private SnapshotGrant Approve(long limit = 1_000_000, int seconds = 30) =>
         SnapshotGrant.Approve(_task, _seed, "/srv", "site", Policy, limit, TimeSpan.FromSeconds(seconds));
 
-    private BackupResult Run(SnapshotGrant? grant, CancellationToken? token = null, Action<BackupProgress>? progress = null)
+    private BackupResult Run(SnapshotGrant? grant, CancellationToken? token = null, Action<BackupProgress>? progress = null,
+        Action<BackupRequest, BackupResult>? completed = null)
     {
         using var gate = new PauseGate();
-        return new BackupEngine(_platform, _store, _log, progress).Run(new BackupRequest
+        var request = new BackupRequest
         {
             Task = _task, RunId = Guid.NewGuid().ToString(), Trigger = RunTriggers.Manual,
             StartedAt = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero).AddDays(_day++),
             Snapshot = grant, LogEveryFile = true, DebugLogging = true, RemoteRetryDelay = TimeSpan.Zero,
-        }, gate, token ?? TestContext.Current.CancellationToken);
+        };
+        var result = new BackupEngine(_platform, _store, _log, progress).Run(request, gate, token ?? TestContext.Current.CancellationToken);
+        completed?.Invoke(request, result);
+        return result;
     }
 
     private List<StoredSet> Sets() =>
