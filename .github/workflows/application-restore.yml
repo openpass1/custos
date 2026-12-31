@@ -75,10 +75,12 @@ jobs:
       - run: bash client/tools/profile-lab/refusals.sh
 
   nextcloud:
-    name: Nextcloud with ${{ matrix.engine }}, separate data directory and clean restore
+    name: Nextcloud ${{ matrix.version }} with ${{ matrix.engine }}, separate data directory and clean restore
     strategy:
       fail-fast: false
       matrix:
+        version: ['32.0.5', '32.0.15']
+        db: [mariadb, pg]
         include:
           - engine: MariaDB
             db: mariadb
@@ -93,4 +95,4 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           dotnet-version: '11.0.x'
-      - run: bash client/tools/ci-application-restore.sh nextcloud "${{ matrix.db }}"
+      - run: bash client/tools/ci-application-restore.sh nextcloud "${{ matrix.db }}" "${{ matrix.version }}"
