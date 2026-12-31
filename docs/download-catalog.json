@@ -226,25 +226,25 @@
     {
       "id": "monitor",
       "label": {
-        "ru": "CUSTOS Monitor",
-        "en": "CUSTOS Monitor"
+        "ru": "Панель управления CUSTOS",
+        "en": "CUSTOS Control Panel"
       },
       "variants": [
         {
           "id": "monitor-windows",
           "label": {
-            "ru": "Monitor для Windows",
-            "en": "Monitor for Windows"
+            "ru": "Панель управления для Windows",
+            "en": "Control Panel for Windows"
           },
-          "version": "1.5.7",
-          "tag": "server-v1.5.7",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/server-v1.5.7",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/server-v1.5.7/SHA256SUMS.txt",
-          "publishedAt": "2026-12-29T04:28:34Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/server-v1.5.7/packaging/windows-monitor/README.md",
+          "version": "2.0.2",
+          "tag": "server-v2.0.2",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/server-v2.0.2",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/server-v2.0.2/SHA256SUMS.txt",
+          "publishedAt": "2026-12-31T06:15:46Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/server-v2.0.2/packaging/windows-monitor/README.md",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/server-v1.5.7/packaging/windows-monitor/README.md#установка",
-            "en": "https://github.com/openpass1/custos/blob/server-v1.5.7/packaging/windows-monitor/README.md"
+            "ru": "https://github.com/openpass1/custos/blob/server-v2.0.2/packaging/windows-monitor/README.md#установка",
+            "en": "https://github.com/openpass1/custos/blob/server-v2.0.2/packaging/windows-monitor/README.md"
           },
           "files": [
             {
@@ -253,28 +253,28 @@
                 "ru": "Windows x64 · EXE",
                 "en": "Windows x64 · EXE"
               },
-              "name": "CUSTOS-Monitor-Setup-1.5.7-x64.exe",
-              "url": "https://github.com/openpass1/custos/releases/download/server-v1.5.7/CUSTOS-Monitor-Setup-1.5.7-x64.exe",
-              "sha256": "023ae63f3ba098ea6792749b4d78beb311138695ed17902856df6994f4e6b91e",
-              "size": 122739908
+              "name": "CUSTOS-Monitor-Setup-2.0.2-x64.exe",
+              "url": "https://github.com/openpass1/custos/releases/download/server-v2.0.2/CUSTOS-Monitor-Setup-2.0.2-x64.exe",
+              "sha256": "67351582d187fecf968ffc9d1d3eded026712961f52379bac59cadcd95477648",
+              "size": 122925564
             }
           ]
         },
         {
           "id": "monitor-linux",
           "label": {
-            "ru": "Monitor для Linux",
-            "en": "Monitor for Linux"
+            "ru": "Панель управления для Linux",
+            "en": "Control Panel for Linux"
           },
-          "version": "1.5.7",
-          "tag": "server-v1.5.7",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/server-v1.5.7",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/server-v1.5.7/SHA256SUMS.txt",
-          "publishedAt": "2026-12-29T04:28:34Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/server-v1.5.7/server/INSTALL.en.md",
+          "version": "2.0.2",
+          "tag": "server-v2.0.2",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/server-v2.0.2",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/server-v2.0.2/SHA256SUMS.txt",
+          "publishedAt": "2026-12-31T06:15:46Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/server-v2.0.2/server/INSTALL.en.md",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/server-v1.5.7/server/INSTALL.md",
-            "en": "https://github.com/openpass1/custos/blob/server-v1.5.7/server/INSTALL.en.md"
+            "ru": "https://github.com/openpass1/custos/blob/server-v2.0.2/server/INSTALL.md",
+            "en": "https://github.com/openpass1/custos/blob/server-v2.0.2/server/INSTALL.en.md"
           },
           "files": [
             {
@@ -284,9 +284,9 @@
                 "en": "Installer · SH"
               },
               "name": "install.sh",
-              "url": "https://github.com/openpass1/custos/releases/download/server-v1.5.7/install.sh",
-              "sha256": "11557412fb32d30987c459d9f3b9c40d8cc2417b4d6ca2b2a75af6ae6bde3500",
-              "size": 27276
+              "url": "https://github.com/openpass1/custos/releases/download/server-v2.0.2/install.sh",
+              "sha256": "8afcf1974335fb9c79d7d2e3259273baaf9485c079198f6340da5c17a064d285",
+              "size": 30102
             },
             {
               "id": "monitor-linux-zip",
@@ -294,10 +294,10 @@
                 "ru": "Ручная установка · ZIP",
                 "en": "Manual installation · ZIP"
               },
-              "name": "custos-server-1.5.7.zip",
-              "url": "https://github.com/openpass1/custos/releases/download/server-v1.5.7/custos-server-1.5.7.zip",
-              "sha256": "2477bba45d1d40b6de723664093b3f8f616fd8afce2735877cfd27bf867e1718",
-              "size": 1061602
+              "name": "custos-server-2.0.2.zip",
+              "url": "https://github.com/openpass1/custos/releases/download/server-v2.0.2/custos-server-2.0.2.zip",
+              "sha256": "1d33139d333d0b3467ee9912394cc1d63949a8e33b34685cc3d255328c0ca5a9",
+              "size": 1292855
             }
           ]
         }
