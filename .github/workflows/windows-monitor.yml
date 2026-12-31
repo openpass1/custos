@@ -8,6 +8,12 @@ on:
       previous_sha256:
         description: 'SHA-256 of that EXE, verified against the earlier build'
         type: string
+      release_run_id:
+        description: 'Optional. Test the existing Setup from a successful Release run on this main commit'
+        type: string
+      release_sha256:
+        description: 'SHA-256 of the candidate EXE from the draft, required with release_run_id'
+        type: string
   workflow_call:
     inputs:
       artifact_name:
@@ -39,7 +45,35 @@ jobs:
         working-directory: server
         run: composer install --no-dev --optimize-autoloader --no-interaction
       - name: Build offline installer
+        if: inputs.release_run_id == '' && inputs.release_sha256 == ''
         run: ./packaging/windows-monitor/build.ps1 -Output dist
+      - name: Use the exact Setup from the Control Panel draft
+        if: inputs.release_run_id != '' || inputs.release_sha256 != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ inputs.release_run_id }}
+          RELEASE_SHA256: ${{ inputs.release_sha256 }}
+        run: |
+          if ($env:GITHUB_EVENT_NAME -ne 'workflow_dispatch' -or $env:GITHUB_REF -ne 'refs/heads/main' -or
+              $env:RELEASE_ID -cnotmatch '^[1-9][0-9]{0,18}\z' -or $env:RELEASE_SHA256 -notmatch '^[a-f0-9]{64}\z') {
+            throw 'Select main and supply both the Release run ID and the candidate EXE digest'
+          }
+          $run = gh api "repos/$env:GITHUB_REPOSITORY/actions/runs/$env:RELEASE_ID" | ConvertFrom-Json
+          if ($LASTEXITCODE -ne 0 -or $run.conclusion -ne 'success' -or $run.event -ne 'workflow_dispatch' -or
+              $run.path -ne '.github/workflows/release.yml' -or $run.head_branch -ne 'main' -or
+              $run.head_sha -ne $env:GITHUB_SHA -or $run.head_repository.id -ne $env:GITHUB_REPOSITORY_ID) {
+            throw 'Expected a successful Release of the selected main commit in this repository'
+          }
+          gh run download $env:RELEASE_ID --repo $env:GITHUB_REPOSITORY --name release-server-windows --dir dist
+          if ($LASTEXITCODE -ne 0) { throw 'Could not download the Windows release artifact' }
+          $files = @(Get-ChildItem dist -Force)
+          if ($files.Count -ne 1 -or $files[0].PSIsContainer -or
+              $files[0].Name -cnotmatch '^CUSTOS-Monitor-Setup-[0-9]+\.[0-9]+\.[0-9]+-x64\.exe\z' -or
+              (Get-FileHash -LiteralPath $files[0].FullName -Algorithm SHA256).Hash -ne $env:RELEASE_SHA256) {
+            throw 'Unexpected release artifact or candidate SHA-256'
+          }
+          "Verified existing candidate $($files[0].Name) SHA-256 $env:RELEASE_SHA256"
       - name: Verify the previous Windows Setup from this repository
         if: github.event_name == 'workflow_dispatch' && (inputs.previous_artifact_id != '' || inputs.previous_sha256 != '')
         shell: pwsh
@@ -80,7 +114,7 @@ jobs:
           if ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash -ne $hash) { throw 'Setup changed during testing' }
           "SHA-256 $hash  $(Split-Path $exe -Leaf)" >> $env:GITHUB_STEP_SUMMARY
       - uses: actions/upload-artifact@v7
-        if: inputs.artifact_name == ''
+        if: inputs.artifact_name == '' && inputs.release_run_id == ''
         with:
           path: dist/*.exe
           archive: false

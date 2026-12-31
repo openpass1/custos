@@ -511,6 +511,19 @@ The script uses the same GitHub release channel as the site. It shows the instal
 - **Return to the previous version** (the one installed before the last update): `php8.4 bin/update.php --rollback`. If the update changed database tables, the script lists them and warns that what was written to them after the update is lost.
 - **The site keeps showing "The control panel is being updated".** Wait 2 minutes: if the update was interrupted (for example, the server was restarted), cron puts the old version back by itself. If the page stays, run `php8.4 bin/update.php --check` in the `server` folder and send what it prints.
 
+**Only for experimental 2.0.2 installations with schema 028 or 029 on Linux.** This unpublished build and the new build with schema 030 have the same version number. The panel will not offer the update automatically. From earlier versions, follow the normal upgrade procedure without `--force`.
+
+Keep the old ZIP and [back up the database, settings and keys](RECOVERY.en.md). A successful reinstall replaces the previous rollback point. Check the new ZIP's SHA-256 against the digest for the build with schema 030. Run these commands as the site user from the `server` directory.
+
+```bash
+php8.4 bin/update.php --package='../custos-server-2.0.2.zip' --force
+php8.4 bin/update.php --self-test --expect=2.0.2
+```
+
+After the self-test passes, confirm that `schema_migrations.version` contains `030_storage_report_failure.sql` and that `storage_sets` has a `report_failed` column. When upgrading from 028, the updater runs `029_task_report_summary.sql` first. If migration 029 is already recorded, the updater skips it even if the file has changed. Keep its entry and compare the latest task results with the run history.
+
+To undo the last update, run `php8.4 bin/update.php --rollback`. Restoring tables discards any changes made to them since the update.
+
 **If you already extracted the archive over an existing installation.** Update the database schema after replacing the files. As the site user, open the site's `server` directory and run:
 
 ```bash

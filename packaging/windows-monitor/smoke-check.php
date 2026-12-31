@@ -20,6 +20,15 @@ if ($argv[2] === 'version') {
     exit;
 }
 $app = App::boot($site);
+if ($argv[2] === 'experimental-schema') {
+    $last = $app->db()->value('SELECT MAX(version) FROM schema_migrations');
+    if (!in_array($last, ['028_inventory_completeness.sql', '029_task_report_summary.sql'], true)
+        || $app->db()->one("SHOW COLUMNS FROM storage_sets WHERE Field = 'report_failed'")) {
+        throw new RuntimeException('Expected an experimental 2.0.2 installation before migration 030');
+    }
+    echo "Confirmed experimental 2.0.2 with last migration $last\n";
+    exit;
+}
 if ($argv[2] === 'connection') {
     echo RegistrationKey::connection($app->config->url(), RegistrationKey::code(
         $app->settings()->get('registration_key'), $app->keys()->fingerprint()
@@ -40,7 +49,12 @@ if ($argv[2] === 'recovery-state') {
     if (count($tasks) !== 1) {
         throw new RuntimeException('Missing or duplicated test machine, task or backup history');
     }
-    echo hash('sha256', json_encode([$agents, $tasks], JSON_THROW_ON_ERROR));
+    $sets = $app->db()->all("SELECT agent_id, task_id, destination_id, name, set_type, set_time, bytes, verify_ok
+        FROM storage_sets WHERE name = 'setup-test.zip'");
+    if (count($sets) !== 1) {
+        throw new RuntimeException('Missing or duplicated test inventory');
+    }
+    echo hash('sha256', json_encode([$agents, $tasks, $sets], JSON_THROW_ON_ERROR));
     exit;
 }
 if ($argv[2] === 'pin-client-release') {
@@ -92,6 +106,9 @@ if ($argv[2] === 'analytics-fixture') {
     $db->exec("INSERT INTO runs (id,agent_id,task_id,task_revision,backup_type,started_at,finished_at,duration_s,status,received_at)
         VALUES (?,?,?,1,'full',?,?,180,'success',?)",
         [Crypto::uuid4(), $agent, $task, Time::db($now - 360), Time::db($now - 180), Time::db($now)]);
+    $db->exec("INSERT INTO storage_sets (agent_id,task_id,destination_id,name,set_type,set_time,bytes,verify_ok,updated_at)
+        VALUES (?,?,?,'setup-test.zip','full',?,8589934593,1,?)",
+        [$agent, $task, $data['destinations'][0]['id'], Time::db($now - 360), Time::db($now)]);
     echo $agent . '/' . $task;
     exit;
 }
@@ -103,6 +120,22 @@ if (!$app->siteUpdate()->installerManaged) {
 }
 // Check what Setup actually installed, including the files reused on an in-place upgrade.
 $source = __DIR__ . '/../../server/';
+$migrations = array_map('basename', glob($source . 'migrations/*.sql'));
+sort($migrations, SORT_STRING);
+if ($app->db()->column('SELECT version FROM schema_migrations ORDER BY version') !== $migrations) {
+    throw new RuntimeException('Installed migrations do not match the candidate');
+}
+$column = $app->db()->one("SHOW COLUMNS FROM storage_sets WHERE Field = 'report_failed'");
+$index = $app->db()->column("SELECT COLUMN_NAME FROM information_schema.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'storage_sets' AND INDEX_NAME = 'ix_storage_sets_report_failed'
+    ORDER BY SEQ_IN_INDEX");
+if (($column['Type'] ?? null) !== 'tinyint(1)' || $column['Null'] !== 'YES'
+    || $index !== ['report_failed', 'agent_id', 'task_id', 'destination_id', 'set_time']) {
+    throw new RuntimeException('Storage failure column or index is missing or incorrect');
+}
+if ($app->db()->value("SELECT 1 FROM storage_sets WHERE name = 'setup-test.zip' AND report_failed IS NOT NULL")) {
+    throw new RuntimeException('Setup invented a storage failure for the existing inventory');
+}
 $lock = json_decode(file_get_contents($source . 'composer.lock'), true, flags: JSON_THROW_ON_ERROR);
 $versions = array_column($lock['packages'], 'version', 'name');
 if (ltrim($versions['phpmailer/phpmailer'], 'v') !== PHPMailer\PHPMailer\PHPMailer::VERSION) {
@@ -115,7 +148,8 @@ $fonts = glob($source . 'public/assets/fonts/*.woff2');
 if (!$fonts) {
     throw new RuntimeException('Bundled fonts are missing');
 }
-$files = ['src/App.php', 'public/assets/vendor/chart.umd.min.js', 'public/assets/vendor/chart.js-LICENSE.md',
+$files = ['src/App.php', 'src/Domain/InventoryFailures.php', 'migrations/030_storage_report_failure.sql',
+    'public/assets/vendor/chart.umd.min.js', 'public/assets/vendor/chart.js-LICENSE.md',
     'public/assets/vendor/kurkle-color-LICENSE.txt',
     'vendor/composer/LICENSE', 'vendor/phpmailer/phpmailer/LICENSE', 'public/assets/icons.svg', 'public/assets/icons-LICENSE.txt',
     'public/assets/fonts/Roboto-OFL.txt', 'public/assets/fonts/RobotoMono-OFL.txt', 'THIRD-PARTY-NOTICES.txt'];
