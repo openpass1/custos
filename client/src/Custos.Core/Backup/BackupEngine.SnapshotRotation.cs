@@ -108,11 +108,21 @@ public sealed partial class BackupEngine
     }
 
     private static string[] RotationPaths(string root) => Directory.EnumerateFileSystemEntries(root)
-        .Where(p => p.EndsWith(".zip", StringComparison.OrdinalIgnoreCase) || p.EndsWith(".7z", StringComparison.OrdinalIgnoreCase)
-            || Path.GetFileName(p).Contains(".zip.", StringComparison.OrdinalIgnoreCase) || p.EndsWith(SetCatalog.PartialSuffix, StringComparison.OrdinalIgnoreCase)
-            || (File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0
-            || Directory.Exists(p) && File.Exists(Path.Combine(p, SetManifest.FileName)))
+        .Where(IsRotationEntry)
         .Take(MaxRotationSelections + 1).Order(StringComparer.Ordinal).ToArray();
+
+    // Include incomplete volume chains and a mirror's own manifest in both directory checks.
+    // Even a single orphaned part means the folder is not dedicated to standalone ZIP files.
+    private static bool IsRotationEntry(string path)
+    {
+        string name = Path.GetFileName(path);
+        const StringComparison comparison = StringComparison.OrdinalIgnoreCase;
+        return name.EndsWith(".zip", comparison) || name.EndsWith(".7z", comparison)
+            || name.Contains(".zip.", comparison) || name.Contains(".7z.", comparison)
+            || name.Equals(SetManifest.FileName, comparison) || name.EndsWith(SetCatalog.PartialSuffix, comparison)
+            || (File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0
+            || Directory.Exists(path) && File.Exists(Path.Combine(path, SetManifest.FileName));
+    }
 
     private (List<SnapshotReceipt> Receipts, string History) RotationHistory(string id, TaskBackupState state)
     {
@@ -233,7 +243,8 @@ public sealed partial class BackupEngine
         var source = task.Sources[0];
         if (header.FormatVersion != SetManifestHeader.NativePathsVersion || header.SetName + ".zip" != Path.GetFileName(path)
             || header.BackupType != BackupTypes.Full || header.ParentFullRunId is not null || header.PreviousRunId is not null
-            || header.Status != RunStatuses.Success || header.InPlace || header.Application is not null || header.Databases.Count > 0
+            || header.StartedAt == default || header.Status != RunStatuses.Success || header.InPlace
+            || header.Application is not null || header.Databases.Count > 0
             || SetCatalog.IsIncomplete(header) || header.Remote is not { } remote || remote.SnapshotMount != grant.Mount
             || remote.SnapshotMethod != grant.Method || remote.SnapshotTarSha256 != receipt.Tar
             || remote.Host != source.Host || remote.Port != source.Port || remote.User != source.User

@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Custos.Core.Backup;
 using Custos.Core.Ipc;
 using Custos.Core.Model;
@@ -86,6 +88,9 @@ public sealed partial class HelperWorkspaceTests
     [InlineData("corrupt")]
     [InlineData("missing")]
     [InlineData("partial")]
+    [InlineData("split-7z")]
+    [InlineData("root-manifest")]
+    [InlineData("missing-date")]
     public void Doubt_about_any_required_copy_disables_all_choices(string failure)
     {
         var (task, copies) = RotationFixture(3);
@@ -97,6 +102,20 @@ public sealed partial class HelperWorkspaceTests
             case "corrupt": File.WriteAllBytes(path, "corrupt"u8.ToArray()); break;
             case "missing": File.Move(path, _temp.Combine("offline")); break;
             case "partial": File.WriteAllBytes(path + ".partial", "partial"u8.ToArray()); break;
+            case "split-7z": File.WriteAllBytes(Path.Combine(Destination, "other.7Z.002"), [1]); break;
+            case "root-manifest": File.WriteAllText(Path.Combine(Destination, SetManifest.FileName), "{}"); break;
+            case "missing-date":
+            {
+                using var zip = ZipFile.Open(path, ZipArchiveMode.Update);
+                using var stream = zip.GetEntry(SetManifest.FileName)!.Open();
+                var header = JsonNode.Parse(stream)!.AsObject();
+                Assert.True(header.Remove("started_at"));
+                stream.SetLength(0);
+                stream.Position = 0;
+                using var writer = new Utf8JsonWriter(stream);
+                header.WriteTo(writer);
+                break;
+            }
         }
         var plan = Rotate(PlanRotation(task));
         Assert.True(plan.Ok, plan.Error);

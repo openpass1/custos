@@ -179,13 +179,21 @@ public sealed partial class HelperWorkspaceTests
     [InlineData("access")]
     [InlineData("expired")]
     [InlineData("partial")]
+    [InlineData("split-7z")]
+    [InlineData("root-manifest")]
     public void Changes_during_the_final_check_stop_removal_and_consume_the_ticket(string change)
     {
         Assert.SkipUnless(OperatingSystem.IsWindows(), "Windows NTFS handles");
         var (task, copies) = RotationFixture(3);
         var hashes = copies.Select(Content).ToArray();
         var request = ConfirmRotation(task, WindowsRotationPlan(task), copies[0].Header.RunId);
-        string partial = copies[0].Location + ".partial";
+        string? extra = change switch
+        {
+            "partial" => copies[0].Location + ".partial",
+            "split-7z" => Path.Combine(Destination, "other.7z.001"),
+            "root-manifest" => Path.Combine(Destination, SetManifest.FileName),
+            _ => null,
+        };
         var before = _time.Current;
         bool reachedCommit = false;
         var result = Rotate(request, commit: apply =>
@@ -195,7 +203,7 @@ public sealed partial class HelperWorkspaceTests
                 case "queue": _generation++; break;
                 case "access": _allowed = false; break;
                 case "expired": _time.Current += TimeSpan.FromMinutes(5); break;
-                case "partial": File.WriteAllBytes(partial, [1]); break;
+                default: File.WriteAllBytes(extra!, [1]); break;
             }
             reachedCommit = true;
             apply();
@@ -206,9 +214,10 @@ public sealed partial class HelperWorkspaceTests
         _generation = 0;
         _allowed = true;
         _time.Current = before;
-        if (change == "partial")
+        if (extra is not null)
         {
-            File.Delete(partial);
+            Assert.Equal(new byte[] { 1 }, File.ReadAllBytes(extra));
+            File.Delete(extra);
         }
         Assert.False(Rotate(request).Ok);
         Assert.Equal(hashes, copies.Select(Content));
