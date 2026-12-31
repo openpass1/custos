@@ -45,15 +45,15 @@
             "ru": "Windows Legacy x86",
             "en": "Windows Legacy x86"
           },
-          "version": "1.1.4",
-          "tag": "client-legacy-v1.1.4",
-          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.4",
-          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.4/SHA256SUMS.txt",
-          "publishedAt": "2026-12-14T12:42:09Z",
-          "guideUrl": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.4/client/README.md#edition-for-windows-7-and-81",
+          "version": "1.1.5",
+          "tag": "client-legacy-v1.1.5",
+          "releaseUrl": "https://github.com/openpass1/custos/releases/tag/client-legacy-v1.1.5",
+          "checksumsUrl": "https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.5/SHA256SUMS.txt",
+          "publishedAt": "2026-12-31T13:08:21Z",
+          "guideUrl": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.5/client/README.md#edition-for-windows-7-and-81",
           "guides": {
-            "ru": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.4/client/README.ru.md#версия-для-windows-7-и-81",
-            "en": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.4/client/README.md#edition-for-windows-7-and-81"
+            "ru": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.5/client/README.ru.md#версия-для-windows-7-и-81",
+            "en": "https://github.com/openpass1/custos/blob/client-legacy-v1.1.5/client/README.md#edition-for-windows-7-and-81"
           },
           "files": [
             {
@@ -62,10 +62,10 @@
                 "ru": "Windows 7 SP1 / 8.1 · EXE",
                 "en": "Windows 7 SP1 / 8.1 · EXE"
               },
-              "name": "CUSTOS-Legacy-Setup-1.1.4.exe",
-              "url": "https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.4/CUSTOS-Legacy-Setup-1.1.4.exe",
-              "sha256": "d1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d",
-              "size": 60498290
+              "name": "CUSTOS-Legacy-Setup-1.1.5.exe",
+              "url": "https://github.com/openpass1/custos/releases/download/client-legacy-v1.1.5/CUSTOS-Legacy-Setup-1.1.5.exe",
+              "sha256": "1c9ac6feb7980fb4e6c3b7e85e089715e1b3e912f61d7075050f67d49bd1952d",
+              "size": 60884517
             }
           ]
         }
