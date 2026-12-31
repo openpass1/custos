@@ -14,6 +14,11 @@ field() { grep -o "\"$1\": *\"[^\"]*\"" "$here/sqlite-source.json" | sed -E 's/.
 url=$(field sourceUrl)
 want=$(field sourceSha3_256)
 version=$(field version)
+package=$(sed -nE '/<PackageVersion .*Include="SQLite"/s/.* Version="([^"]+)".*/\1/p' "$here/../Directory.Packages.props")
+if [ -z "$version" ] || [ "$version" != "$package" ]; then
+  echo "SQLite versions differ in linux/sqlite-source.json ($version) and Directory.Packages.props ($package). Update both together." >&2
+  exit 1
+fi
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -27,6 +32,11 @@ fi
 (cd "$work" && unzip -q sqlite.zip)
 source=$(find "$work" -name sqlite3.c | head -n 1)
 [ -n "$source" ] || { echo "No sqlite3.c in $url" >&2; exit 1; }
+actual=$(sed -nE 's/^#define[[:space:]]+SQLITE_VERSION[[:space:]]+"([^"]+)".*/\1/p' "$source")
+if [ "$actual" != "$version" ]; then
+  echo "The source at $url declares SQLite $actual. Expected $version from linux/sqlite-source.json." >&2
+  exit 1
+fi
 
 # The options e_sqlite3 is built with (PRAGMA compile_options of the library in the package).
 gcc -O2 -fPIC -shared -s -o "$out/libe_sqlite3.so" "$source" \
