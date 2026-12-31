@@ -31,10 +31,13 @@ case "$1" in
         mount -t tmpfs -o nodev,nosuid,noexec,size=1G,mode=0755 tmpfs /var/lib/mysql
         [[ ! -e /var/lib/mysql/source ]] || fail 'source still visible'
         ;;
-    restore-before|restore-after)
-        [[ ! -e /var/lib/mysql/source && $2 == /tmp/clt-*/migration-restore-*/db/"$engine" ]] || exit 2
+    restore-before-[12]|restore-after-[12])
+        [[ ! -e /var/lib/mysql/source && $2 == /tmp/clt-*/migration-restore-*/restored/db/"$engine" && ! -e $lab/$1.ok ]] || exit 2
+        # A fresh data volume for every date and medium, scoped to this child mount namespace.
+        mount -t tmpfs -o nodev,nosuid,noexec,size=1G,mode=0755 tmpfs /var/lib/mysql
         start "$1"
-        restore_tables "${1#restore-}" "$2"
+        phase=${1#restore-}
+        restore_tables "${phase%-*}" "$2"
         stop
         touch "$lab/$1.ok"
         ;;

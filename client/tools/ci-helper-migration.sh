@@ -58,8 +58,8 @@ touch ready
 # Separate the test and all restoration mounts from the namespace of PID 1.
 unshare --mount --propagation private dotnet "$tests" -noColor -failSkips \
     -class Custos.Linux.Tests.HelperMysqlMigrationTests </dev/null
-for phase in before after; do
+for phase in {before,after}-{1,2}; do
     [[ -f $lab/restore-$phase.ok ]] || fail "did not restore $phase"
-    echo "PASS $engine SSH $phase: 3 roots, 5 databases, verified ZIP, restricted import, application grants and denials"
+    echo "PASS $engine SSH $phase: clean service, 3 roots, 5 databases, SHA-256, restricted import, application grants and denials"
 done
 wait "$server_pid"

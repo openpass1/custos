@@ -52,7 +52,7 @@ jobs:
         working-directory: client
         run: |
           set -euo pipefail
-          shellcheck -x -P tools tools/ci-helper-migration.sh tools/helper-migration-phase.sh
+          shellcheck -x -P tools tools/ci-helper-migration.sh tools/helper-migration-phase.sh tools/helper-migration-recover.sh
           dotnet build tests/Custos.Linux.Tests -c Release
           dotnet publish src/Custos.Helper -r linux-${{ matrix.arch }} --self-contained -c Release \
             -o "$RUNNER_TEMP/migration" -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true -p:DebugType=None
@@ -77,7 +77,7 @@ jobs:
           sudo mkdir -m 0755 /var/cache/apt/custos-migration
           sudo apt-get "${sources[@]}" -o Dir::Cache::archives=/var/cache/apt/custos-migration \
             install --no-install-recommends --reinstall --download-only -y "${packages[@]}"
-      - name: Back up two dates over loopback SSH and restore on two fresh database servers
+      - name: Restore two dates from both media with four clean agents and database servers
         working-directory: client
         run: |
           set -euo pipefail
