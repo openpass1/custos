@@ -974,3 +974,20 @@ RecoveryGuidePostgres	PostgreSQL · Prepare the required owners and roles. Creat
 RecoveryGuideMysql	MySQL / MariaDB · Check which database the SQL script selects. Create an empty database, verify its character set and load the file using mysql or mariadb.	MySQL / MariaDB · Проверьте, какую базу выбирает SQL-сценарий. Создайте пустую базу, сверьте кодировку и загрузите файл через mysql или mariadb.
 RecoveryGuideUnknownDb	Unknown database format. Identify the engine and compatible restore tools before using this file.	Неизвестный формат базы. До работы с файлом определите СУБД и подходящие утилиты восстановления.
 RecoveryGuideValidate	Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent records and access rights. Test the application read-only against the restored data. Check that files and databases agree before switching over.	Изучите журнал импорта и выполните проверку целостности средствами СУБД. Сверьте схемы, количество строк, последние записи и права доступа. Проверьте приложение на восстановленных данных в режиме чтения. До переключения убедитесь, что файлы и базы согласованы.
+
+# Manual Helper 2 retention
+RotationUnsupported	Review requires one local destination and single unencrypted ZIP archives without databases.	Для просмотра нужны одно локальное назначение и одиночные незашифрованные ZIP без баз данных.
+RotationPlatform	Review only. Removal by open file handle requires a fixed local NTFS volume on Windows.	Доступен только просмотр. Удаление по открытому дескриптору поддерживается на локальном несъёмном томе NTFS в Windows.
+RotationLimit	Cannot review more than 128 archives in one folder.	Нельзя проверить больше 128 архивов в одной папке.
+RotationUncertain	Removal blocked. Check the folder, archive integrity and local history.	Удаление заблокировано. Проверьте папку, целостность архивов и локальную историю.
+RotationRetained	Kept by the selected count	Входит в выбранное число последних копий
+RotationLatest	One of the two latest verified copies	Одна из двух последних проверенных копий
+RotationProtected	Protected copy	Защищённая копия
+RotationOther	No matching local receipt for this task and permission	Нет подтверждения для этого задания и разрешения в локальной истории
+RotationDuplicate	Duplicate run identifier	Повторяется идентификатор запуска
+RotationEligible	Verified copy outside the retention count	Проверенная копия сверх выбранного количества
+RotationEmpty	No eligible copies.	Нет доступных для удаления копий.
+RotationExpired	The operation could not be confirmed. Check the task log and the destination, then review the copies again.	Не удалось подтвердить операцию. Проверьте журнал задания и папку назначения, затем повторите просмотр.
+RotationReviewed	Helper 2 retention reviewed. Keep {0}. Eligible copies {1}. {2}	Хранение копий Helper 2 проверено. Оставить {0}. Кандидатов на удаление {1}. {2}
+RotationCanceled	Helper 2 retention canceled. No files removed.	Управление хранением Helper 2 отменено. Файлы сохранены.
+RotationRemoved	Helper 2 copy removed after confirmation. Run {0}. Keep {1}.	Копия Helper 2 удалена после подтверждения. Запуск {0}. Оставить {1}.

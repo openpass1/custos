@@ -2866,4 +2866,49 @@ is missing on the new server gets the number of the old one. To see what a tar h
   <data name="RecoveryGuideValidate" xml:space="preserve">
     <value>Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent records and access rights. Test the application read-only against the restored data. Check that files and databases agree before switching over.</value>
   </data>
+  <data name="RotationUnsupported" xml:space="preserve">
+    <value>Review requires one local destination and single unencrypted ZIP archives without databases.</value>
+  </data>
+  <data name="RotationPlatform" xml:space="preserve">
+    <value>Review only. Removal by open file handle requires a fixed local NTFS volume on Windows.</value>
+  </data>
+  <data name="RotationLimit" xml:space="preserve">
+    <value>Cannot review more than 128 archives in one folder.</value>
+  </data>
+  <data name="RotationUncertain" xml:space="preserve">
+    <value>Removal blocked. Check the folder, archive integrity and local history.</value>
+  </data>
+  <data name="RotationRetained" xml:space="preserve">
+    <value>Kept by the selected count</value>
+  </data>
+  <data name="RotationLatest" xml:space="preserve">
+    <value>One of the two latest verified copies</value>
+  </data>
+  <data name="RotationProtected" xml:space="preserve">
+    <value>Protected copy</value>
+  </data>
+  <data name="RotationOther" xml:space="preserve">
+    <value>No matching local receipt for this task and permission</value>
+  </data>
+  <data name="RotationDuplicate" xml:space="preserve">
+    <value>Duplicate run identifier</value>
+  </data>
+  <data name="RotationEligible" xml:space="preserve">
+    <value>Verified copy outside the retention count</value>
+  </data>
+  <data name="RotationEmpty" xml:space="preserve">
+    <value>No eligible copies.</value>
+  </data>
+  <data name="RotationExpired" xml:space="preserve">
+    <value>The operation could not be confirmed. Check the task log and the destination, then review the copies again.</value>
+  </data>
+  <data name="RotationReviewed" xml:space="preserve">
+    <value>Helper 2 retention reviewed. Keep {0}. Eligible copies {1}. {2}</value>
+  </data>
+  <data name="RotationCanceled" xml:space="preserve">
+    <value>Helper 2 retention canceled. No files removed.</value>
+  </data>
+  <data name="RotationRemoved" xml:space="preserve">
+    <value>Helper 2 copy removed after confirmation. Run {0}. Keep {1}.</value>
+  </data>
 </root>

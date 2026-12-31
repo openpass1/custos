@@ -2866,4 +2866,49 @@
   <data name="RecoveryGuideValidate" xml:space="preserve">
     <value>Изучите журнал импорта и выполните проверку целостности средствами СУБД. Сверьте схемы, количество строк, последние записи и права доступа. Проверьте приложение на восстановленных данных в режиме чтения. До переключения убедитесь, что файлы и базы согласованы.</value>
   </data>
+  <data name="RotationUnsupported" xml:space="preserve">
+    <value>Для просмотра нужны одно локальное назначение и одиночные незашифрованные ZIP без баз данных.</value>
+  </data>
+  <data name="RotationPlatform" xml:space="preserve">
+    <value>Доступен только просмотр. Удаление по открытому дескриптору поддерживается на локальном несъёмном томе NTFS в Windows.</value>
+  </data>
+  <data name="RotationLimit" xml:space="preserve">
+    <value>Нельзя проверить больше 128 архивов в одной папке.</value>
+  </data>
+  <data name="RotationUncertain" xml:space="preserve">
+    <value>Удаление заблокировано. Проверьте папку, целостность архивов и локальную историю.</value>
+  </data>
+  <data name="RotationRetained" xml:space="preserve">
+    <value>Входит в выбранное число последних копий</value>
+  </data>
+  <data name="RotationLatest" xml:space="preserve">
+    <value>Одна из двух последних проверенных копий</value>
+  </data>
+  <data name="RotationProtected" xml:space="preserve">
+    <value>Защищённая копия</value>
+  </data>
+  <data name="RotationOther" xml:space="preserve">
+    <value>Нет подтверждения для этого задания и разрешения в локальной истории</value>
+  </data>
+  <data name="RotationDuplicate" xml:space="preserve">
+    <value>Повторяется идентификатор запуска</value>
+  </data>
+  <data name="RotationEligible" xml:space="preserve">
+    <value>Проверенная копия сверх выбранного количества</value>
+  </data>
+  <data name="RotationEmpty" xml:space="preserve">
+    <value>Нет доступных для удаления копий.</value>
+  </data>
+  <data name="RotationExpired" xml:space="preserve">
+    <value>Не удалось подтвердить операцию. Проверьте журнал задания и папку назначения, затем повторите просмотр.</value>
+  </data>
+  <data name="RotationReviewed" xml:space="preserve">
+    <value>Хранение копий Helper 2 проверено. Оставить {0}. Кандидатов на удаление {1}. {2}</value>
+  </data>
+  <data name="RotationCanceled" xml:space="preserve">
+    <value>Управление хранением Helper 2 отменено. Файлы сохранены.</value>
+  </data>
+  <data name="RotationRemoved" xml:space="preserve">
+    <value>Копия Helper 2 удалена после подтверждения. Запуск {0}. Оставить {1}.</value>
+  </data>
 </root>

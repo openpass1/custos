@@ -1,7 +1,6 @@
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using Custos.Core.Archives;
 using Custos.Core.Model;
 using Custos.Core.Remote;
 
@@ -299,102 +298,5 @@ public sealed partial class BackupEngine
         }
         changes.Sort((a, b) => string.CompareOrdinal(a.PathKey, b.PathKey));
         return new SnapshotReview(binding, changes, rollback, previousBytes, currentBytes);
-    }
-
-    internal sealed record SnapshotRotationCandidate(string RunId, string TreeSha256);
-
-    /// <summary>A read-only local decision aid. Never called by a run. Return IDs, never paths or
-    /// permission to delete. An eventual remover must revalidate the evidence on an open file handle.</summary>
-    internal IReadOnlyList<SnapshotRotationCandidate> PlanSnapshotRotation(TaskDefinition task, SnapshotGrant grant,
-        IReadOnlyCollection<string> selected, IReadOnlyCollection<string> preserved, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        task = grant.Verify(task);
-        grant.CheckKey(_platform.GetSshKey(task.Sources[0].CredentialId!));
-        if (selected.Count is 0 or > MaxRotationSelections
-            || task.Destinations is not [{ Kind: DestinationKinds.Local, PartMb: 0, CredentialId: null, ProtectsFiles: false } destination]
-            || !Path.IsPathFullyQualified(destination.Path) || IsNetworkPath(destination.Path)
-            || task.Archive is not { Format: ArchiveFormats.Zip, Encrypt: false, EncryptNames: false, SplitMb: 0 }
-            || task.Retention.Mode != RetentionModes.Count)
-        {
-            return [];
-        }
-
-        var state = _store.GetBackupState(task.Id);
-        var (history, _) = SnapshotHistory(task.Id, state);
-        var requested = selected.Select(RunHash).ToHashSet(StringComparer.Ordinal);
-        requested.ExceptWith(preserved.Select(RunHash));
-        // Local commit order wins even when the clock went backwards. Never trim either of the
-        // last two verified generations, nor anything still within the configured retention.
-        var candidates = history.Take(Math.Max(0, history.Count - Math.Max(2, task.Retention.KeepFull)))
-            .Where(item => requested.Contains(item.Run)).ToList();
-        if (candidates.Count == 0)
-        {
-            return [];
-        }
-        var required = candidates.Concat(history.TakeLast(2)).ToDictionary(item => item.Run, StringComparer.Ordinal);
-        var found = new Dictionary<string, string>(StringComparer.Ordinal);
-        try
-        {
-            string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination.Path));
-            if ((File.GetAttributes(root) & FileAttributes.ReparsePoint) != 0)
-            {
-                return [];
-            }
-            using var pause = new PauseGate();
-            var request = new BackupRequest
-            {
-                Task = task, RunId = state.LastRunId!, Trigger = RunTriggers.Manual, StartedAt = DateTimeOffset.UnixEpoch,
-            };
-            var check = new RunContext(request, pause, token) { Access = new ArchiveAccess(_platform.Archives, null) };
-            var target = new Target(destination, root) { Root = root };
-            bool unreadable = false;
-            var sets = SetCatalog.Scan(root, task.Id, check.Access, (_, _) => unreadable = true);
-            if (unreadable)
-            {
-                return [];
-            }
-            foreach (var set in sets)
-            {
-                token.ThrowIfCancellationRequested();
-                string key = RunHash(set.Header.RunId);
-                if (!required.TryGetValue(key, out var receipt))
-                {
-                    continue;
-                }
-                if (!found.TryAdd(key, set.Header.RunId) || receipt.Scope != grant.ReviewScope
-                    || set.Storage != SetStorage.Archive || set.Format != ArchiveFormats.Zip || set.Parts is not [var file]
-                    || Path.GetDirectoryName(file) != root || !file.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
-                    || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0)
-                {
-                    return [];
-                }
-                var (header, files) = SetCatalog.ReadManifest(set, check.Access);
-                if (header.TaskId != task.Id || header.BackupType != BackupTypes.Full || header.ParentFullRunId is not null
-                    || header.Status != RunStatuses.Success || header.InPlace || header.Databases.Count > 0
-                    || header.Remote is not { } remote || remote.SnapshotMount != grant.Mount
-                    || remote.SnapshotMethod != grant.Method || remote.SnapshotTarSha256 != receipt.Tar
-                    || remote.HostKeySha256 != task.Sources[0].HostKeySha256 || remote.ConfigSha256 != SetManifest.ToHex(grant.Pin)
-                    || !SameSnapshotSelection(remote, grant))
-                {
-                    return [];
-                }
-                ReadSnapshotTree(files, receipt, token);
-                if (CheckSet(check, target, set) is not null)
-                {
-                    return [];
-                }
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or ArchiveException
-            or BackupException or System.Text.Json.JsonException or FormatException or ArgumentException)
-        {
-            return [];
-        }
-        if (found.Count != required.Count || state.LastRunId != _store.GetBackupState(task.Id).LastRunId)
-        {
-            return [];
-        }
-        return candidates.Select(item => new SnapshotRotationCandidate(found[item.Run], item.Tree)).ToList().AsReadOnly();
     }
 }

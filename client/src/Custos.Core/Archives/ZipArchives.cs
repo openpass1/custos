@@ -130,14 +130,16 @@ public sealed class ZipReader : IArchiveReader
     /// <summary>Opens an archive; the stream must be able to seek and is disposed with the reader (or at once if the
     /// archive cannot be opened).</summary>
     /// <exception cref="ArchiveException">Not a ZIP archive or damaged.</exception>
-    public static ZipReader Open(Stream stream, string? password)
+    public static ZipReader Open(Stream stream, string? password) => Open(stream, password, leaveOpen: false);
+
+    internal static ZipReader Open(Stream stream, string? password, bool leaveOpen)
     {
         ArgumentNullException.ThrowIfNull(stream);
         ZipFile? zip = null;
         bool done = false;
         try
         {
-            zip = new ZipFile(stream, leaveOpen: false) { Password = password };
+            zip = new ZipFile(stream, leaveOpen) { Password = password };
             var entries = new List<ArchiveEntry>();
             for (int i = 0; i < zip.Count; i++)
             {
@@ -170,7 +172,7 @@ public sealed class ZipReader : IArchiveReader
                 {
                     ((IDisposable)zip).Dispose();
                 }
-                else
+                else if (!leaveOpen)
                 {
                     stream.Dispose();
                 }
@@ -211,6 +213,11 @@ public sealed class ZipReader : IArchiveReader
                         break;
                     }
 
+                    // Enforce the advertised size before a sink allocates or consumes extra bytes.
+                    if (total > zipEntry.Size - read)
+                    {
+                        throw new InvalidDataException();
+                    }
                     crc.Update(new ArraySegment<byte>(buffer, 0, read));
                     output.Write(buffer, 0, read);
                     total += read;

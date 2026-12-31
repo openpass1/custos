@@ -2845,4 +2845,49 @@ static partial class Messages
 
     /// <summary>Review the import log and run the database engine's integrity checks. Compare schemas, row counts, recent r...</summary>
     public static string RecoveryGuideValidate => Get(nameof(RecoveryGuideValidate));
+
+    /// <summary>Review requires one local destination and single unencrypted ZIP archives without databases.</summary>
+    public static string RotationUnsupported => Get(nameof(RotationUnsupported));
+
+    /// <summary>Review only. Removal by open file handle requires a fixed local NTFS volume on Windows.</summary>
+    public static string RotationPlatform => Get(nameof(RotationPlatform));
+
+    /// <summary>Cannot review more than 128 archives in one folder.</summary>
+    public static string RotationLimit => Get(nameof(RotationLimit));
+
+    /// <summary>Removal blocked. Check the folder, archive integrity and local history.</summary>
+    public static string RotationUncertain => Get(nameof(RotationUncertain));
+
+    /// <summary>Kept by the selected count</summary>
+    public static string RotationRetained => Get(nameof(RotationRetained));
+
+    /// <summary>One of the two latest verified copies</summary>
+    public static string RotationLatest => Get(nameof(RotationLatest));
+
+    /// <summary>Protected copy</summary>
+    public static string RotationProtected => Get(nameof(RotationProtected));
+
+    /// <summary>No matching local receipt for this task and permission</summary>
+    public static string RotationOther => Get(nameof(RotationOther));
+
+    /// <summary>Duplicate run identifier</summary>
+    public static string RotationDuplicate => Get(nameof(RotationDuplicate));
+
+    /// <summary>Verified copy outside the retention count</summary>
+    public static string RotationEligible => Get(nameof(RotationEligible));
+
+    /// <summary>No eligible copies.</summary>
+    public static string RotationEmpty => Get(nameof(RotationEmpty));
+
+    /// <summary>The operation could not be confirmed. Check the task log and the destination, then review the copies again.</summary>
+    public static string RotationExpired => Get(nameof(RotationExpired));
+
+    /// <summary>Helper 2 retention reviewed. Keep {0}. Eligible copies {1}. {2}</summary>
+    public static string RotationReviewed => Get(nameof(RotationReviewed));
+
+    /// <summary>Helper 2 retention canceled. No files removed.</summary>
+    public static string RotationCanceled => Get(nameof(RotationCanceled));
+
+    /// <summary>Helper 2 copy removed after confirmation. Run {0}. Keep {1}.</summary>
+    public static string RotationRemoved => Get(nameof(RotationRemoved));
 }

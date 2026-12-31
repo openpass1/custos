@@ -306,7 +306,7 @@ public static partial class SetCatalog
     /// <exception cref="ArchiveException">The manifest cannot be unpacked (wrong password, damage).</exception>
     public static MemoryStream? ExtractManifest(IArchiveReader reader) => ExtractManifest(reader, CancellationToken.None);
 
-    private static MemoryStream? ExtractManifest(IArchiveReader reader, CancellationToken cancellation)
+    internal static MemoryStream? ExtractManifest(IArchiveReader reader, CancellationToken cancellation)
     {
         ArgumentNullException.ThrowIfNull(reader);
         if (ManifestEntry(reader) is not { } entry)

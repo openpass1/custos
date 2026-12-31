@@ -179,6 +179,12 @@ internal sealed partial class AgentService
                 }
                 return true;
             });
+#if !CUSTOS_LEGACY
+            if (accepted)
+            {
+                _runGeneration++;
+            }
+#endif
             if (accepted && !recovered && entry.PendingSlot is { } scheduled)
             {
                 lock (_lock)

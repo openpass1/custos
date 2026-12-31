@@ -24,6 +24,9 @@ public sealed class HelperRequest
     public int? BaseRevision { get; set; }
     public string Confirmation { get; set; } = "";
     public string TaskId { get; set; } = "";
+    public int KeepFull { get; set; }
+    public string RunId { get; set; } = "";
+    public bool Confirmed { get; set; }
 }
 
 public sealed class HelperResult
@@ -37,6 +40,8 @@ public sealed class HelperResult
     public string Confirmation { get; set; } = "";
     public TaskDefinition? Task { get; set; }
     public HelperReview? Review { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public HelperRotation? Rotation { get; set; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public HelperApplication[]? Applications { get; set; }
 }
@@ -95,4 +100,22 @@ public sealed class HelperReview
     public long PreviousBytes { get; set; }
     public long CurrentBytes { get; set; }
     public List<string> Examples { get; set; } = [];
+}
+
+/// <summary>Local review only. No path, authority, or file identity is sent to the client.</summary>
+public sealed class HelperRotation
+{
+    public List<HelperRotationItem> Items { get; set; } = [];
+    public string Reason { get; set; } = "";
+    public int KeepFull { get; set; }
+    public bool CanRemove { get; set; }
+}
+
+public sealed class HelperRotationItem
+{
+    public string RunId { get; set; } = "";
+    public DateTimeOffset StartedAt { get; set; }
+    public long Bytes { get; set; }
+    public string Reason { get; set; } = "";
+    public bool Candidate { get; set; }
 }
