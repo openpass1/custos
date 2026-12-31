@@ -4,6 +4,8 @@ using Custos.Core.Model;
 
 namespace Custos.Linux.Tests;
 
+// A concurrent fork can inherit the fixture's write descriptor and make its first exec fail with ETXTBSY.
+[Collection("Application planner")]
 public sealed class NextcloudDatabaseTests
 {
     private const string Data = "/srv/Данные cloud";
