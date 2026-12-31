@@ -26,12 +26,12 @@ jobs:
       ARTIFACT: lab-windows
     steps:
       - &checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
       - &dotnet
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@v6
         with:
           dotnet-version: '11.0.x'
 
@@ -111,7 +111,7 @@ jobs:
       INSTALLER_SHA256: ${{ matrix.sha256 }}
     steps:
       - *checkout
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lab-windows
           path: packages
@@ -142,7 +142,7 @@ jobs:
       # Pinned from docs/download-catalog.json at abc7456.
       INSTALLER_SHA256: d1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.SOURCE_SHA }}
           persist-credentials: false
@@ -150,7 +150,7 @@ jobs:
           sparse-checkout: |
             .github/scripts
             packaging/windows-monitor
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: lab-control-panel
           path: panel
@@ -287,7 +287,7 @@ jobs:
       ARTIFACT: lab-linux
     steps:
       - *checkout
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           pattern: lab-desktop-*
           path: builds
