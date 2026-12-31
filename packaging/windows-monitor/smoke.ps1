@@ -10,12 +10,15 @@ function Get-SetupVersion([string]$path) {
     }
     return [version]$Matches[1]
 }
+$currentVersion = Get-SetupVersion $Installer
+$testSchema029 = $false
 if ($PreviousInstaller) {
     # CI verifies the previous artifact's provenance and SHA-256 before invoking this script.
     $previousVersion = Get-SetupVersion $PreviousInstaller
-    $currentVersion = Get-SetupVersion $Installer
-    if ($previousVersion -lt [version]'2.0.1' -or $previousVersion -ge $currentVersion) {
-        throw 'The previous Setup must be at least 2.0.1 and strictly older than the current Setup'
+    # The experimental 029 build and the 030 candidate both identify themselves as 2.0.2.
+    $testSchema029 = $previousVersion -eq [version]'2.0.2' -and $currentVersion -eq $previousVersion
+    if ($previousVersion -lt [version]'2.0.1' -or ($previousVersion -ge $currentVersion -and !$testSchema029)) {
+        throw 'Expected an older test Setup (2.0.1 or later) or the experimental 2.0.2 with schema 029'
     }
 }
 $app = "$env:ProgramFiles\CUSTOS Monitor"
@@ -302,6 +305,14 @@ try {
     # Exercise the other first-install choice on the same disposable runner.
     # Keep the protected ACLs on the same volume and isolate generated files from the LAN install.
     Rename-Item -LiteralPath $app -NewName ("CUSTOS Monitor-local-{0}" -f [guid]::NewGuid())
+    # Exercise the published preview with the exact EXE that Release will put in the draft.
+    if (!$PreviousInstaller -and $currentVersion -eq [version]'2.0.2') {
+        $PreviousInstaller = Join-Path $env:RUNNER_TEMP 'CUSTOS-Monitor-Setup-2.0.0-x64.exe'
+        curl.exe --fail --silent --show-error --location --retry 3 'https://github.com/openpass1/custos/releases/download/server-v2.0.0/CUSTOS-Monitor-Setup-2.0.0-x64.exe' -o $PreviousInstaller
+        if ($LASTEXITCODE -ne 0 -or (Get-FileHash -LiteralPath $PreviousInstaller -Algorithm SHA256).Hash -ne 'ee44fd71051b8dfde6877fdae9ef5eea0b9290ea5aa9bbba7fbc698e6a9d82e4') {
+            throw 'Unexpected Windows Setup for the published Control Panel 2.0.0'
+        }
+    }
     $lanInstaller = if ($PreviousInstaller) { $PreviousInstaller } else { $Installer }
     Write-Host "Testing LAN installation of $(Split-Path $lanInstaller -Leaf) and upgrade to $(Split-Path $Installer -Leaf)"
     $env:CUSTOS_ADMIN_PASSWORD = $env:SMOKE_ADMIN_PASSWORD
@@ -310,6 +321,7 @@ try {
     Wait-Health
     $address = "http://" + $env:COMPUTERNAME + ":8088"
     Check-MonitorIcons $address $lanInstaller
+    if ($testSchema029) { Check schema-029 }
     if (!(Check connection).StartsWith("$address#")) { throw 'Incorrect LAN connection string' }
     $health = Invoke-RestMethod "$address/api/health" -NoProxy
     $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate'
@@ -323,6 +335,7 @@ try {
     Check runtime
     Check-MonitorIcons $address
     Assert-MonitorState $lanBeforeUpgrade
+    Write-Host 'LAN upgrade preserved identity, task, run and inventory. Installed migrations verified.'
     if ((Get-NetFirewallRule -Name 'CustosMonitorPrivate').DisplayName -ne 'CUSTOS Control Panel') {
         throw 'Upgrade did not rename the LAN firewall rule'
     }
