@@ -37,8 +37,8 @@
   -->
   <ItemGroup Condition="'$(CustosLegacy)' != 'true'">
     <!-- Match the native SQLite already built for Linux (linux/sqlite-source.json). -->
-    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.0" />
-    <PackageVersion Include="SQLite" Version="3.54.1" />
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageVersion Include="SQLite" Version="3.55.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting.WindowsServices" Version="11.0.0" />
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="11.0.0" />
