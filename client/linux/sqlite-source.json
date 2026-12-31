@@ -1,6 +1,7 @@
 {
   "about": "The SQLite amalgamation from which linux/build-sqlite.sh builds libe_sqlite3.so for CUSTOS for Linux (the one in the SQLitePCLRaw package needs glibc 2.34; this one is built for 2.28). The checksum is the SHA3-256 shown for the file on https://www.sqlite.org/download.html.",
   "version": "3.55.0",
+  "sourceId": "2026-12-07 14:18:39 c63252be05c68d554991a6c822b67595ea358916c16f2c27d1c611000e56a985",
   "sourceUrl": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
   "sourceSha3_256": "d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214"
 }
