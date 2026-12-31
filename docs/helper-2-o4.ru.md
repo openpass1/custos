@@ -14,3 +14,9 @@
 [PR №187](https://github.com/openpass1/custos/pull/187) · [a9e8d2d](https://github.com/openpass1/custos/commit/a9e8d2daf4c467d4ff2a6ebbd6fc39dafa98304e). Вторая учётная запись ограничена двумя корнями, двумя исключениями и SQLite. Стенд отклоняет смену состава и ключа, сверяет данные и очистку рабочего каталога после прерывания. Обязательные отметки BOUND и SCOPED.
 
 Пройдены `bash -n helper/tests/reboot/guest.sh`, 8 проверок `python3 -I -S helper/tests/test_signed_package.py`, проверка синтетического потока и отказов на повреждённой сигнатуре, усечении и лишних данных. Дальше проверить [QEMU x64 и ARM64](https://github.com/openpass1/custos/actions/workflows/helper-reboot.yml) и [Bash](https://github.com/openpass1/custos/actions/workflows/helper.yml) в Actions, затем повторить на итоговом SHA. Проверка QEMU не заменяет физические машины.
+
+## 31.12.2026 09:47 · Обновление служб получателя
+
+[e4d3406](https://github.com/openpass1/custos/commit/e4d3406b4b31123844500978cb4c8c9427bbcf57) · PR №187. Для systemd и launchd добавлена установка двух разных тестовых версий из одной ревизии со сверкой идентичности службы, бинарника и подтверждения запуска изолированного обработчика. Для macOS это стенд с одноразовым файловым ключом. Уже существующая проверка переустановки с System Keychain остаётся отдельной. Для Windows сохранена проверка под LocalSystem.
+
+Прошли `bash -n` и ShellCheck 0.12.0 для `client/tests/check-unix-parser-upgrade.sh` и скриптов перезагрузки. Вне GitHub скрипт установки отказывает. Установка на локальной машине не запускалась. На 960a516 [Bash прошёл](https://github.com/openpass1/custos/actions/runs/52917890287), [QEMU в работе](https://github.com/openpass1/custos/actions/runs/52917890298). Промежуточные записи журнала пропускают CI, чтобы не перезапускать эти задачи. Дальше сверить результаты миграции и повторить платформенные сборки на итоговой ревизии.
