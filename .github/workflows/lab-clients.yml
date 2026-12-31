@@ -83,7 +83,7 @@ jobs:
         working-directory: out
         run: bash ../.github/scripts/lab-checksums.sh
       - &upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: ${{ env.ARTIFACT }}
           path: out/

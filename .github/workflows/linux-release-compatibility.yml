@@ -48,13 +48,13 @@ jobs:
                 (cd "$arch" && sha256sum --strict --check)
             done
           done
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-linux-release-x64
           path: release/x64/
           compression-level: 0
           retention-days: 2
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: verified-linux-release-arm64
           path: release/arm64/
@@ -157,7 +157,7 @@ jobs:
           RELEASE: ${{ runner.temp }}/linux-compat-release
           REPORT: ${{ runner.temp }}/linux-compat-report
         run: bash .github/scripts/linux-compat-run.sh
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: compatibility-${{ matrix.id }}

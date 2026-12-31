@@ -71,7 +71,7 @@ jobs:
           -p:Version=0.6.${{ github.run_number }} -o "$GITHUB_WORKSPACE/out/custos-window"
 
       - name: Upload the window
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: custos-window
           path: out/custos-window
@@ -79,7 +79,7 @@ jobs:
           retention-days: 30
 
       - name: Upload the pictures
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: custos-window-screenshots
           path: out/screenshots
@@ -236,7 +236,7 @@ jobs:
 
       - name: Upload the pictures
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: custos-window-on-windows
           path: shots/*.png
