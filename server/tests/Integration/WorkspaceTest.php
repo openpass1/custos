@@ -788,6 +788,61 @@ final class WorkspaceTest extends TestCase
         $this->assertSame([], $this->heartbeat());
     }
 
+    public function testHelperPartialPublicationKeepsLastSuccessUntilRetry(): void
+    {
+        $task = Crypto::uuid4();
+        $this->config(2, [['id' => $task, 'name' => 'Helper 2', 'enabled' => true, 'revision' => 1,
+            'workspace_helper' => true, 'backup_type' => 'full', 'schedule' => ['type' => 'manual']]]);
+        $db = $this->app->db();
+        $at = time() - 300;
+        $lastSuccess = null;
+        // RunReports.FinishHelper counts distinct set names. One verified set can mean one or both destinations.
+        $full = 'One of the backup destinations has insufficient space. Check its free space before the next run.';
+        foreach ([
+            ['error', 1, 'run.verify.partial', $full],
+            ['success', 1, 'run.verify.ok', null],
+            ['error', 0, 'run.verify.none', 'SSH transfer ended without confirmation. Snapshot cleanup is unknown.'],
+            ['error', 1, 'run.verify.partial', $full],
+            ['success', 1, 'run.verify.ok', null],
+        ] as [$status, $checked, $label, $reason]) {
+            $id = Crypto::uuid4();
+            $run = ['run_id' => $id, 'task_id' => $task];
+            $start = $this->client->call('POST', 'agent/runs/start', $run + [
+                'task_revision' => 1, 'backup_type' => 'full', 'trigger' => 'manual', 'started_at' => gmdate('c', $at),
+            ]);
+            $this->assertTrue($start->ok(), $start->describe());
+            $finish = $this->client->call('POST', 'agent/runs/finish', $run + [
+                'status' => $status, 'finished_at' => gmdate('c', $at + 10), 'destinations' => [],
+                'errors' => $status === 'error' ? 1 : 0, 'error_message' => $reason,
+                'verify' => ['performed' => $checked > 0, 'ok' => $checked ? true : null, 'scope' => $checked ? 'new' : null,
+                    'sets_checked' => $checked, 'failed_sets' => []],
+                'retention' => ['deleted_sets' => 0],
+            ]);
+            $this->assertTrue($finish->ok(), $finish->describe());
+            $at += 60;
+            if ($status === 'success') {
+                $lastSuccess = $id;
+            }
+            $cache = $this->app->tasks()->find($this->client->agentId, $task);
+            $this->assertSame($id, $cache['last_result_run_id']);
+            $this->assertSame($status, $cache['last_result']);
+            $this->assertSame($lastSuccess, $cache['last_success_run_id']);
+            $row = $db->one('SELECT status, error_message, log_tail FROM runs WHERE id = ?', [$id]);
+            $this->assertSame($status, $row['status']);
+            $this->assertNull($row['error_message']);
+            $this->assertNull($row['log_tail']);
+            $this->assertSame(0, (int) $db->value('SELECT COUNT(*) FROM run_logs WHERE run_id = ?', [$id]));
+            $this->assertSame(0, (int) $db->value('SELECT COUNT(*) FROM run_destinations WHERE run_id = ?', [$id]));
+            $page = $this->get("/runs/$id")->body;
+            $this->assertStringContainsString(badge($status), $page);
+            $this->assertStringContainsString(t($label), $page);
+            if ($status === 'error') {
+                $this->assertStringNotContainsString(badge('success', t('run.verify.ok')), $page);
+                $this->assertStringNotContainsString($reason, $page);
+            }
+        }
+    }
+
     public function testRunReportsLeadOnlyToCurrentLocalInstructionsForBothRoles(): void
     {
         $base = '/agents/' . $this->client->agentId . '/tasks';
