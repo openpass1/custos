@@ -94,8 +94,22 @@ internal sealed partial class AgentService
             {
                 return new HelperResult { Error = Messages.NotAllowed };
             }
-            return Helper.Rotate(request, session, Platform, Database, new RotationLog(this, request.TaskId),
-                IdleGeneration, WhileIdle, allowed, token);
+            bool removing = request.Action == "rotation-remove";
+            bool reserved = removing && TryReserveRecoveryReader(out _);
+            try
+            {
+                // Rotate consumes the confirmation before checking for a busy service.
+                // Keep the reservation until it has closed the exclusive ZIP handle.
+                return Helper.Rotate(request, session, Platform, Database, new RotationLog(this, request.TaskId),
+                    removing && !reserved ? static () => -1 : IdleGeneration, WhileIdle, allowed, token);
+            }
+            finally
+            {
+                if (reserved)
+                {
+                    ReleaseRecoveryReader();
+                }
+            }
         }
         if (request.Task is not null)
         {

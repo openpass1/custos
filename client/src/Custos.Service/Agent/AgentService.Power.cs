@@ -128,7 +128,7 @@ internal sealed partial class AgentService
         // Not in the middle of a restore or of an update of 7z.dll: it happens right after.
         lock (_restoreLock)
         {
-            if (_restore is { Running: true } || _sevenZipUpdating)
+            if (_restore is { Running: true } || _readingRecovery || _sevenZipUpdating)
             {
                 return;
             }

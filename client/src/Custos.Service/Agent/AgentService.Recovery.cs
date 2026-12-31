@@ -62,13 +62,9 @@ internal sealed partial class AgentService
             }
 
             // Reserve the reader, without holding the scheduler or the restore lock during network I/O.
-            lock (_restoreLock)
+            if (!TryReserveRecoveryReader(out _))
             {
-                if (_readingRecovery || _restore is { Running: true } || _sevenZipUpdating)
-                {
-                    throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.RecoveryPreviewBusy);
-                }
-                _readingRecovery = true;
+                throw new AgentRequestException(PipeProtocol.Errors.Conflict, Messages.RecoveryPreviewBusy);
             }
             try
             {
@@ -87,10 +83,7 @@ internal sealed partial class AgentService
             }
             finally
             {
-                lock (_restoreLock)
-                {
-                    _readingRecovery = false;
-                }
+                ReleaseRecoveryReader();
             }
         }
         catch (InvalidDataException ex) when (ex.Message == Messages.RecoveryTarget)
