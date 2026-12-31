@@ -11,14 +11,14 @@ function Get-SetupVersion([string]$path) {
     return [version]$Matches[1]
 }
 $currentVersion = Get-SetupVersion $Installer
-$testSchema029 = $false
+$sameVersionUpgrade = $false
 if ($PreviousInstaller) {
     # CI verifies the previous artifact's provenance and SHA-256 before invoking this script.
     $previousVersion = Get-SetupVersion $PreviousInstaller
-    # The experimental 029 build and the 030 candidate both identify themselves as 2.0.2.
-    $testSchema029 = $previousVersion -eq [version]'2.0.2' -and $currentVersion -eq $previousVersion
-    if ($previousVersion -lt [version]'2.0.1' -or ($previousVersion -ge $currentVersion -and !$testSchema029)) {
-        throw 'Expected an older test Setup (2.0.1 or later) or the experimental 2.0.2 with schema 029'
+    # The experimental builds with schemas 028 and 029 also identify themselves as 2.0.2.
+    $sameVersionUpgrade = $previousVersion -eq [version]'2.0.2' -and $currentVersion -eq $previousVersion
+    if ($previousVersion -lt [version]'2.0.1' -or ($previousVersion -ge $currentVersion -and !$sameVersionUpgrade)) {
+        throw 'Expected an older test Setup (2.0.1 or later) or experimental 2.0.2 with schema 028 or 029'
     }
 }
 $app = "$env:ProgramFiles\CUSTOS Monitor"
@@ -321,7 +321,7 @@ try {
     Wait-Health
     $address = "http://" + $env:COMPUTERNAME + ":8088"
     Check-MonitorIcons $address $lanInstaller
-    if ($testSchema029) { Check schema-029 }
+    if ($sameVersionUpgrade) { Check experimental-schema }
     if (!(Check connection).StartsWith("$address#")) { throw 'Incorrect LAN connection string' }
     $health = Invoke-RestMethod "$address/api/health" -NoProxy
     $rule = Get-NetFirewallRule -Name 'CustosMonitorPrivate'

@@ -20,12 +20,13 @@ if ($argv[2] === 'version') {
     exit;
 }
 $app = App::boot($site);
-if ($argv[2] === 'schema-029') {
+if ($argv[2] === 'experimental-schema') {
     $last = $app->db()->value('SELECT MAX(version) FROM schema_migrations');
-    if ($last !== '029_task_report_summary.sql' || $app->db()->one("SHOW COLUMNS FROM storage_sets WHERE Field = 'report_failed'")) {
+    if (!in_array($last, ['028_inventory_completeness.sql', '029_task_report_summary.sql'], true)
+        || $app->db()->one("SHOW COLUMNS FROM storage_sets WHERE Field = 'report_failed'")) {
         throw new RuntimeException('Expected an experimental 2.0.2 installation before migration 030');
     }
-    echo "Confirmed experimental 2.0.2 with schema 029\n";
+    echo "Confirmed experimental 2.0.2 with last migration $last\n";
     exit;
 }
 if ($argv[2] === 'connection') {
