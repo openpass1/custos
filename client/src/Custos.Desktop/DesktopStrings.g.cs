@@ -1181,6 +1181,48 @@ static partial class DesktopStrings
     /// <summary>Review changes</summary>
     public static string SnapshotReview => Get(nameof(SnapshotReview));
 
+    /// <summary>Helper 2 backup retention</summary>
+    public static string SnapshotRetention => Get(nameof(SnapshotRetention));
+
+    /// <summary>Automatic deletion is off. To review earlier copies, open the saved task card and select “{0}”.</summary>
+    public static string SnapshotRetentionLocation => Get(nameof(SnapshotRetentionLocation));
+
+    /// <summary>This count applies only to this review. Backups never trigger automatic deletion. Where removal is availabl...</summary>
+    public static string SnapshotRetentionRules => Get(nameof(SnapshotRetentionRules));
+
+    /// <summary>Copies to keep (2–128)</summary>
+    public static string SnapshotRetentionKeep => Get(nameof(SnapshotRetentionKeep));
+
+    /// <summary>Check backups</summary>
+    public static string SnapshotRetentionPlan => Get(nameof(SnapshotRetentionPlan));
+
+    /// <summary>The service is checking the backups. Large archives can take a while.</summary>
+    public static string SnapshotRetentionChecking => Get(nameof(SnapshotRetentionChecking));
+
+    /// <summary>Keep at least {0} verified copies</summary>
+    public static string SnapshotRetentionLimit => Get(nameof(SnapshotRetentionLimit));
+
+    /// <summary>Select one copy for removal. You will need to confirm your choice.</summary>
+    public static string SnapshotRetentionPick => Get(nameof(SnapshotRetentionPick));
+
+    /// <summary>Review selection</summary>
+    public static string SnapshotRetentionNext => Get(nameof(SnapshotRetentionNext));
+
+    /// <summary>The service will check this copy again before permanently deleting it. You cannot undo this action.</summary>
+    public static string SnapshotRetentionWarning => Get(nameof(SnapshotRetentionWarning));
+
+    /// <summary>I checked the date and run ID.</summary>
+    public static string SnapshotRetentionConsent => Get(nameof(SnapshotRetentionConsent));
+
+    /// <summary>Delete backup</summary>
+    public static string SnapshotRetentionRemove => Get(nameof(SnapshotRetentionRemove));
+
+    /// <summary>Deleted the backup from {0}.</summary>
+    public static string SnapshotRetentionRemoved => Get(nameof(SnapshotRetentionRemoved));
+
+    /// <summary>Could not confirm the result. Check the task log and the destination before trying again.</summary>
+    public static string SnapshotRetentionUnknown => Get(nameof(SnapshotRetentionUnknown));
+
     /// <summary>The source appears to have reverted to an earlier version.</summary>
     public static string SnapshotRollback => Get(nameof(SnapshotRollback));
 

@@ -1191,6 +1191,48 @@ Off: the contents of /srv/data go straight into &lt;backup&gt;/…</value>
   <data name="SnapshotReview" xml:space="preserve">
     <value>Review changes</value>
   </data>
+  <data name="SnapshotRetention" xml:space="preserve">
+    <value>Helper 2 backup retention</value>
+  </data>
+  <data name="SnapshotRetentionLocation" xml:space="preserve">
+    <value>Automatic deletion is off. To review earlier copies, open the saved task card and select “{0}”.</value>
+  </data>
+  <data name="SnapshotRetentionRules" xml:space="preserve">
+    <value>This count applies only to this review. Backups never trigger automatic deletion. Where removal is available, each copy requires separate confirmation.</value>
+  </data>
+  <data name="SnapshotRetentionKeep" xml:space="preserve">
+    <value>Copies to keep (2–128)</value>
+  </data>
+  <data name="SnapshotRetentionPlan" xml:space="preserve">
+    <value>Check backups</value>
+  </data>
+  <data name="SnapshotRetentionChecking" xml:space="preserve">
+    <value>The service is checking the backups. Large archives can take a while.</value>
+  </data>
+  <data name="SnapshotRetentionLimit" xml:space="preserve">
+    <value>Keep at least {0} verified copies</value>
+  </data>
+  <data name="SnapshotRetentionPick" xml:space="preserve">
+    <value>Select one copy for removal. You will need to confirm your choice.</value>
+  </data>
+  <data name="SnapshotRetentionNext" xml:space="preserve">
+    <value>Review selection</value>
+  </data>
+  <data name="SnapshotRetentionWarning" xml:space="preserve">
+    <value>The service will check this copy again before permanently deleting it. You cannot undo this action.</value>
+  </data>
+  <data name="SnapshotRetentionConsent" xml:space="preserve">
+    <value>I checked the date and run ID.</value>
+  </data>
+  <data name="SnapshotRetentionRemove" xml:space="preserve">
+    <value>Delete backup</value>
+  </data>
+  <data name="SnapshotRetentionRemoved" xml:space="preserve">
+    <value>Deleted the backup from {0}.</value>
+  </data>
+  <data name="SnapshotRetentionUnknown" xml:space="preserve">
+    <value>Could not confirm the result. Check the task log and the destination before trying again.</value>
+  </data>
   <data name="SnapshotRollback" xml:space="preserve">
     <value>The source appears to have reverted to an earlier version.</value>
   </data>

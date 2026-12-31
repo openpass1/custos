@@ -184,6 +184,8 @@ internal sealed partial class CardModel : StateItem
 
     public bool CanReviewSnapshot { get; init; }
 
+    public bool CanManageSnapshotCopies { get; init; }
+
     public bool CanReviewApplication { get; init; }
 
     public required IReadOnlyList<CardRow> Rows { get; init; }

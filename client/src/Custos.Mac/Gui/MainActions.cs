@@ -51,6 +51,9 @@ internal sealed class MainActions(MainWindow window, MainViewModel vm)
         }
     }
 
+    public Task ManageSnapshotCopiesAsync() => vm.Card is { CanManageSnapshotCopies: true } card
+        ? SnapshotRotationDialog.OpenAsync(window, Monitor, card.TaskId, vm.Snack) : Task.CompletedTask;
+
     public async Task ReviewSnapshotAsync()
     {
         if (vm.Card is { CanReviewSnapshot: true } card && await Monitor.EnsureUnlockedAsync()

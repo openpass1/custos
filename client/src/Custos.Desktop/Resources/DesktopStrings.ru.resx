@@ -1191,6 +1191,48 @@
   <data name="SnapshotReview" xml:space="preserve">
     <value>Сверить изменения</value>
   </data>
+  <data name="SnapshotRetention" xml:space="preserve">
+    <value>Хранение копий Helper 2</value>
+  </data>
+  <data name="SnapshotRetentionLocation" xml:space="preserve">
+    <value>Автоматическое удаление отключено. Для проверки прежних копий откройте карточку сохранённого задания и выберите «{0}».</value>
+  </data>
+  <data name="SnapshotRetentionRules" xml:space="preserve">
+    <value>Число копий действует только для этой проверки. После резервирования ничего не удаляется автоматически. Если удаление доступно, каждую копию нужно подтвердить отдельно.</value>
+  </data>
+  <data name="SnapshotRetentionKeep" xml:space="preserve">
+    <value>Сколько копий оставить (2–128)</value>
+  </data>
+  <data name="SnapshotRetentionPlan" xml:space="preserve">
+    <value>Проверить копии</value>
+  </data>
+  <data name="SnapshotRetentionChecking" xml:space="preserve">
+    <value>Служба проверяет копии. Проверка больших архивов может занять время.</value>
+  </data>
+  <data name="SnapshotRetentionLimit" xml:space="preserve">
+    <value>Оставить не менее {0} проверенных копий</value>
+  </data>
+  <data name="SnapshotRetentionPick" xml:space="preserve">
+    <value>Выберите одну копию для удаления. Потребуется подтверждение.</value>
+  </data>
+  <data name="SnapshotRetentionNext" xml:space="preserve">
+    <value>К подтверждению</value>
+  </data>
+  <data name="SnapshotRetentionWarning" xml:space="preserve">
+    <value>Служба повторно проверит выбранную копию перед удалением. Восстановить удалённую копию будет нельзя.</value>
+  </data>
+  <data name="SnapshotRetentionConsent" xml:space="preserve">
+    <value>Я проверил дату и номер запуска.</value>
+  </data>
+  <data name="SnapshotRetentionRemove" xml:space="preserve">
+    <value>Удалить копию</value>
+  </data>
+  <data name="SnapshotRetentionRemoved" xml:space="preserve">
+    <value>Копия от {0} удалена.</value>
+  </data>
+  <data name="SnapshotRetentionUnknown" xml:space="preserve">
+    <value>Результат не подтверждён. Перед новой попыткой проверьте журнал задания и папку назначения.</value>
+  </data>
   <data name="SnapshotRollback" xml:space="preserve">
     <value>Есть признаки возврата источника к более ранней версии.</value>
   </data>

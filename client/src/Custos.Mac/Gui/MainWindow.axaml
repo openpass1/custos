@@ -248,6 +248,8 @@
                           IsVisible="{Binding CanMigrateSnapshot}" Click="OnMigrateSnapshot" />
                   <Button Theme="{StaticResource TextButton}" Content="{x:Static d:DesktopStrings.SnapshotReview}"
                           IsVisible="{Binding CanReviewSnapshot}" Click="OnReviewSnapshot" />
+                  <Button Theme="{StaticResource TextButton}" Content="{x:Static d:DesktopStrings.SnapshotRetention}"
+                          IsVisible="{Binding CanManageSnapshotCopies}" Click="OnManageSnapshotCopies" />
                   <StackPanel IsVisible="{Binding HasPreview}" Spacing="4" Margin="0,6,0,0">
                     <Button Name="TaskPreviewButton" Theme="{StaticResource TextButton}" Content="{x:Static g:Strings.TaskPreviewOpen}"
                             HorizontalAlignment="Left" Click="OnTaskPreview" />
