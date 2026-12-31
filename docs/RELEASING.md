@@ -23,6 +23,7 @@ Each part has its own version and draft. The platform checkboxes apply only to `
   Leave selected only the platforms you are releasing. To publish several at once, select them in the same run.
   One published tag is used for that release. A later platform release takes the next available version.
 - Legacy has [its own changelog](../client/CHANGELOG-legacy.md) and `client-legacy-v<version>` tags.
+  Keep Windows 7 SP1 and 8.1 maintenance releases on 1.1.x independently of the standard client version.
 - For the control panel, the [changelog](../server/CHANGELOG.md) and `VERSION` in
   [`server/src/App.php`](../server/src/App.php) must agree. The tag is `server-v<version>`.
 - Use three numbers, such as `1.5.6`. If the top changelog entry is still unreleased, update it in place.
