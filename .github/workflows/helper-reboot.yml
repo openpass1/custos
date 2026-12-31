@@ -40,7 +40,7 @@ jobs:
     # The two ARM64 TCG boots alone can take over 16 min, before counting package and image builds.
     timeout-minutes: ${{ matrix.arch == 'arm64' && 35 || 25 }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
 
