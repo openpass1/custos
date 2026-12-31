@@ -89,7 +89,7 @@ jobs:
             "$package" "$archive" "$version" "$package_version" >> "$GITHUB_ENV"
 
       - name: Upload the GUI archive
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: custos-linux-desktop-preview-${{ matrix.arch }}
           path: ${{ env.GUI_ARCHIVE }}
@@ -174,7 +174,7 @@ jobs:
           sudo systemctl disable --now custos.service
 
       - name: Upload the Debian installer
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: custos-linux-desktop-preview-deb-${{ matrix.deb_arch }}
           path: ${{ env.DEB_PACKAGE }}
@@ -209,7 +209,7 @@ jobs:
             '
 
       - name: Upload the Fedora package
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: custos-linux-desktop-preview-rpm-${{ matrix.rpm_arch }}
           path: ${{ runner.temp }}/custos-desktop/rpm/custos-desktop-*-1.${{ matrix.rpm_arch }}.rpm

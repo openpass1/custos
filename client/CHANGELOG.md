@@ -20,6 +20,7 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 
 ### Added
 - Linux: Save a separate receipt for each application backup and verify the selected date before restoring files and SQL.
+- Linux: Use the built-in profile to back up Nextcloud 32.0.15 or 32.0.5 and restore it to a clean installation of the same version.
 
 ### Improved
 - Windows and Linux desktop users can try a restore to an empty folder with a receipt from the service history.

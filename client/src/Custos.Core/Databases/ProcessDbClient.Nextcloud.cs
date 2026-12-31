@@ -7,14 +7,21 @@ namespace Custos.Core.Databases;
 public sealed partial class ProcessDbClient
 {
     /// <summary>
-    /// Check the narrow Nextcloud 32.0.5 layout against a single saved TCP source.
+    /// Check the selected Nextcloud release and its storage layout against a single saved TCP source.
     /// Neither the site path nor a value from config.php is ever part of a SQL statement.
     /// No client output (including connection diagnostics) is returned to the caller.
     /// </summary>
-    public bool CheckNextcloudStorage(string dataDirectory, CancellationToken token)
+    public bool CheckNextcloudStorage(string dataDirectory, string release, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        if (!DbEngines.IsSqlDump(_server.Engine) || _server.AllDatabases || _server.Exclude is not { Count: 0 }
+        // Bind the schema to the verified distribution. Only fixed SQL fragments enter the query.
+        string? migration = release switch
+        {
+            "32.0.5" => " AND (SELECT MAX(version) FROM oc_migrations WHERE app = 'core') = '33000Date20251209123503';",
+            "32.0.15" => " AND (SELECT MAX(version) FROM oc_migrations WHERE app = 'core') = '34000Date20260318095645';",
+            _ => null,
+        };
+        if (migration is null || !DbEngines.IsSqlDump(_server.Engine) || _server.AllDatabases || _server.Exclude is not { Count: 0 }
             || _server.Include is not [{ Length: > 0 and <= 64 } name] || IsPostgres && name.Length > 63
             || name.StartsWith('-')
             || !name.All(c => char.IsAsciiLetterOrDigit(c) || c is '_' or '-')
@@ -42,7 +49,7 @@ public sealed partial class ProcessDbClient
 
             string expected = "local::" + dataDirectory.TrimEnd('/') + "/";
             string hex = Convert.ToHexString(Encoding.UTF8.GetBytes(expected));
-            return Matches(IsPostgres ? NextcloudPgStorage : NextcloudMySqlStorage, hex);
+            return Matches((IsPostgres ? NextcloudPgStorage : NextcloudMySqlStorage) + migration, hex);
 
             bool Matches(string query, string expectedRow)
             {
@@ -101,7 +108,7 @@ public sealed partial class ProcessDbClient
         FROM oc_storages s
         WHERE s.id LIKE 'local::/%'
           AND (SELECT COUNT(*) FROM oc_storages WHERE id LIKE 'local::/%') = 1
-          AND (SELECT MAX(version) FROM oc_migrations WHERE app = 'core') = '33000Date20251209123503'
+          AND EXISTS (SELECT 1 FROM oc_migrations WHERE app = 'core' AND version = '33000Date20251209123503')
           AND EXISTS (SELECT 1 FROM oc_migrations WHERE app = 'core' AND version = '32000Date20250806110519')
           AND EXISTS (SELECT 1 FROM oc_appconfig WHERE appid = 'files' AND configkey = 'enabled' AND configvalue = 'yes')
           AND NOT EXISTS (SELECT 1 FROM oc_appconfig WHERE appid = 'core' AND configkey = 'encryption_enabled'
@@ -129,7 +136,7 @@ public sealed partial class ProcessDbClient
           AND EXISTS (SELECT 1 FROM oc_filecache)
           AND NOT EXISTS (SELECT 1 FROM oc_filecache f LEFT JOIN oc_storages st ON st.numeric_id = f.storage
                           WHERE st.numeric_id IS NULL OR f.encrypted IS NULL OR f.encrypted <> 0
-                             OR f.unencrypted_size IS NULL OR f.unencrypted_size <> 0);
+                             OR f.unencrypted_size IS NULL OR f.unencrypted_size <> 0)
         """;
     private const string NextcloudPgStorage = $"""
         {NextcloudPgBegin}

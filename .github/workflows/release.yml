@@ -194,7 +194,7 @@ jobs:
           Copy-Item helper/custos-helper out/
           Get-ChildItem out | Format-Table Name, Length
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-client
           path: out/
@@ -202,7 +202,7 @@ jobs:
           retention-days: 7
 
   # The edition for Windows 7 SP1 and 8.1: the same code built for .NET 6, 32-bit, with its own names. No cloud drive
-  # applications: that edition has no cloud drives. The tests run on the standard edition only.
+  # applications: that edition has no cloud drives. Exercise the exact installer before creating a draft.
   legacy:
     needs: check
     if: needs.check.outputs.legacy == 'true'
@@ -210,6 +210,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v6
         with:
@@ -241,8 +243,30 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "client/artifacts-legacy/update/custos-legacy-$env:VERSION.zip" out/
           Get-ChildItem out | Format-Table Name, Length
+      # Pull requests build 0.0.1, which cannot exercise an upgrade from a published version.
+      - name: Upgrade Legacy 1.1.4 with the draft installer and restore its encrypted backup
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        timeout-minutes: 10
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          STABLE: '1.1.4'
+          INSTALLER_SHA256: d1c1144d2c38c9d5d8fb305dcffcf72159db1d71eaaddaf99a55b81f6c02399d
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ([version]$env:VERSION -le [version]$env:STABLE) { throw 'Expected a newer Legacy installer.' }
+          New-Item -ItemType Directory -Path packages | Out-Null
+          $installer = "CUSTOS-Legacy-Setup-$env:STABLE.exe"
+          $url = "https://github.com/openpass1/custos/releases/download/client-legacy-v$env:STABLE/$installer"
+          Invoke-WebRequest -Uri $url -OutFile "packages/$installer" -MaximumRetryCount 3 -RetryIntervalSec 5
+          if ((Get-FileHash "packages/$installer" -Algorithm SHA256).Hash -ne $env:INSTALLER_SHA256) {
+            throw 'Unexpected Legacy baseline installer digest.'
+          }
+          Copy-Item -LiteralPath "out/CUSTOS-Legacy-Setup-$env:VERSION.exe" -Destination packages
+          . ./.github/scripts/lab-windows-upgrade.ps1
+          Test-WindowsUpgrade -Legacy
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-legacy
           path: out/
@@ -276,7 +300,7 @@ jobs:
           cp "client/artifacts-mac/Custos-$VERSION.pkg" "client/artifacts-mac/custos-macos-$VERSION.zip" out/
           ls -l out
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-macos
           path: out/
@@ -349,7 +373,7 @@ jobs:
           test "$(rpm -qp --qf '%{ARCH}' "$rpm")" = "$RPM_ARCH"
           cp "$deb" "$archive" out-desktop/
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         if: needs.check.outputs.linux_desktop == 'true'
         with:
           name: release-linux-desktop-${{ matrix.arch }}
@@ -358,7 +382,7 @@ jobs:
           compression-level: 0
           retention-days: 7
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: linux-${{ matrix.arch }}
           path: client/artifacts-linux/custos-linux-${{ matrix.arch }}.tar.gz
@@ -408,7 +432,7 @@ jobs:
             "client/artifacts-linux/custos-linux-$VERSION.zip" out/
           ls -l out
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-linux
           path: out/
@@ -458,7 +482,7 @@ jobs:
           python3 ../.github/scripts/panel-package.py "../out/$name"
           ls -l ../out
 
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: release-server
           path: out/

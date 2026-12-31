@@ -138,6 +138,7 @@ cp -R "$work/publish/." "$program/"
 install -m 755 "$work/parser/custos-snapshot-parser" "$program/custos-snapshot-parser"
 # The SQLite of the package needs glibc 2.34: the one built for 2.28 takes its place.
 cp "$native/7z.so" "$native/libe_sqlite3.so" "$program/"
+bash "$here/build-sqlite.sh" --check "$program/libe_sqlite3.so"
 cp "$here/custos.service" "$here/install.sh" "$here/uninstall.sh" "$program/"
 cp "$repo/LICENSE" "$program/LICENSE.txt"
 cp "$client/THIRD-PARTY-NOTICES.txt" "$program/THIRD-PARTY-NOTICES.txt"

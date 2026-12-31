@@ -15,21 +15,30 @@ How to write it:
 This edition is the program for Windows 10 and 11 built for old Windows; its changes usually repeat
 [CHANGELOG.md](CHANGELOG.md), less what this edition does not have.
 
-## 2.0.0
+## 1.1.5
 
 ### Improved
+- Administrators can preview what a saved task will back up after checking its paths.
 - The task preview now reminds you to pause application writes when backing up files and databases together.
+- Review task settings before exporting them.
 - Review local account mappings and open settings before importing tasks. Imported tasks start disabled by default.
+- Keep accepted scheduled backups in the queue across service restarts.
 - Identify incomplete backups before recovery and see a warning after files have been restored.
 - See when files and databases may reflect different times and how to repeat a restore that skipped files.
+- See where database dumps will be restored or whether they will be skipped.
 - Apply the selected overwrite policy when recovering database dumps and instructions.
 
 ### Fixed
+- Restore reports now mark the backup as incomplete when a file version required for the selected date is missing or damaged.
+- Restore SSH backups only to a separate folder.
+- Preserve long retention periods, unlimited mirror trash retention and filters containing semicolons when editing a task.
 - Keep queued backups after a clock correction and wait until their scheduled time before starting them.
 - Keep expired backups from starting after a clock correction and restart if the queue could not remove them.
 - Detect file changes that preserve both size and modification time when selecting local and network files.
+- After upgrading, the first incremental backup and differential backups until the next full backup may copy more files.
 - Stop publication of separate backup sets when files change during a combined database and file backup.
 - Keep local changes when a Control Panel template arrives with an outdated task revision.
+- Reject Control Panel requests to run, enable, disable or delete an outdated task revision.
 - Keep program password approvals local to the connection that supplied the password.
 - Prevent an incomplete SQL dump from replacing a usable file during recovery.
 
