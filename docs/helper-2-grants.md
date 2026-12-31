@@ -187,7 +187,7 @@ This test runs locally without SSH or filesystem snapshots.
 
 A [separate test](../client/tests/Custos.Linux.Tests/HelperMysqlMigrationTests.cs) creates a ZIP with Bash,
 changes the files and rows, and creates a second ZIP with Helper 2 using an LVM snapshot. It checks that the first archive is unchanged.
-After shutting down the source, the test restores each date independently and checks three folders, exclusions and five of six databases.
+Each of two independent volumes holds both dates. After the source shuts down, an [isolated recovery service](../client/tools/helper-migration-recover.sh) reads one ZIP at a time without network access. Each of the four restores uses a clean directory and a fresh database import. Checks cover three folders, exclusions, SHA-256 digests and five of six databases. PostgreSQL uses the same [migration scenario](../client/tests/Custos.Linux.Tests/HelperSshLabTests.Migration.cs). The lab isolates processes on a single VM. Repeat the test on separate computers before switching.
 It checks the application account and its grant in the old `_users.sql`. The [lab](../client/tools/helper-migration-tables.sh)
 uses only predefined rules to create the account and grant access on each clean server.
 The filesystem snapshot and SQL dumps are taken separately. The lab makes no changes to the source data during each backup.
