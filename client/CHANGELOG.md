@@ -21,8 +21,11 @@ The edition for Windows 7 and 8.1 has its own file, [CHANGELOG-legacy.md](CHANGE
 ### Added
 - Linux: Save a separate receipt for each application backup and verify the selected date before restoring files and SQL.
 - Linux: Use the built-in profile to back up Nextcloud 32.0.15 or 32.0.5 and restore it to a clean installation of the same version.
+- Review Helper 2 backup retention on the desktop and see which copies must be kept.
+- Windows x64: Manually remove one eligible Helper 2 ZIP on a fixed NTFS disk after review. The two latest copies are always kept.
 
 ### Improved
+- Stop a Helper 2 backup if a destination lacks its last confirmed copy or the approved database selection has changed.
 - Windows and Linux desktop users can try a restore to an empty folder with a receipt from the service history.
 - The task preview now reminds you to pause application writes when backing up files and databases together.
 - Review local account mappings and open settings before importing tasks. Imported tasks start disabled by default.
