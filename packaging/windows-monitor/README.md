@@ -27,7 +27,11 @@ Component licenses are included with their distributions. [MariaDB 11.8.10 sourc
 
 The Windows CI test simulates a busy database port in both local and LAN modes. It checks recovery with the same EXE before migrations. An older EXE cannot be assumed to support an upgraded database. If the migration state is unknown or a downgrade is needed, restore the complete pre-upgrade system image in isolation and verify it before reconnecting clients.
 
-For an upgrade from an earlier test build, run **Windows Control Panel installer** manually on the candidate branch. Supply the previous standalone EXE's artifact ID and SHA-256 from a successful manual run in this repository. The test checks the source, digest and version before using it as the LAN installation. Leave both inputs empty for the standard smoke test.
+**Experimental 2.0.2 with schema 029.** This unpublished build and the build with schema 030 have the same version and EXE name. Make the cold backup and system image described above. Verify the SHA-256 of the new `CUSTOS-Monitor-Setup-2.0.2-x64.exe` and rerun Setup in place as an administrator.
+
+Confirm that `schema_migrations.version` contains `030_storage_report_failure.sql` and that `storage_sets` has a `report_failed` column. Setup skips the recorded 029 migration even if the file has changed. Keep its entry and compare the latest task results with the run history. To return to the previous build, restore the pre-upgrade system image.
+
+**Windows CI for 2.0.2.** By default the LAN upgrade test starts with the official 2.0.0 EXE. To start with 2.0.1 or experimental 2.0.2 with schema 029 instead, run **Windows Control Panel installer** manually on the candidate branch. Supply the standalone EXE's artifact ID and SHA-256 from a successful manual run of this workflow in the same repository. Leave both inputs empty to test the upgrade from 2.0.0.
 
 ## Установка
 
@@ -52,4 +56,8 @@ For an upgrade from an earlier test build, run **Windows Control Panel installer
 
 Автоматический тест Windows моделирует занятый порт базы до миграций на локальной и сетевой установках. Он проверяет восстановление с тем же EXE. Совместимость старого EXE с обновлённой базой не гарантирована. Если ход миграций неизвестен или нужна прежняя версия, восстановите полный образ системы до обновления в изолированной среде и проверьте его перед подключением клиентов.
 
-Для проверки перехода с прежней тестовой сборки вручную запустите **Windows Control Panel installer** в ветке кандидата. Укажите ID артефакта и SHA-256 отдельного EXE из успешного ручного запуска этого процесса в том же репозитории. Тест сверит источник, сумму и версию перед установкой в режиме локальной сети. Для обычной проверки оставьте оба поля пустыми.
+**Экспериментальная 2.0.2 со схемой 029.** У этой непубличной сборки и сборки со схемой 030 совпадают номер версии и имя EXE. Сделайте копию данных при остановленных службах и полный образ системы по инструкции выше. Сверьте SHA-256 нового `CUSTOS-Monitor-Setup-2.0.2-x64.exe` и запустите его от имени администратора поверх прежней установки.
+
+Убедитесь, что в `schema_migrations.version` есть `030_storage_report_failure.sql`, а в таблице `storage_sets` появился столбец `report_failed`. Установщик пропустит уже применённую миграцию 029 даже при изменении файла. Не удаляйте её запись. Сверьте последние результаты заданий с историей запусков. Для возврата к прежней сборке восстановите образ системы, созданный до обновления.
+
+**Автотест Windows для 2.0.2.** По умолчанию тест обновления в локальной сети сначала устанавливает Панель из официального EXE 2.0.0. Чтобы проверить переход с 2.0.1 или экспериментальной 2.0.2 со схемой 029, вручную запустите **Windows Control Panel installer** в ветке кандидата. Укажите ID артефакта и SHA-256 отдельного EXE из успешного ручного запуска этого процесса в том же репозитории. Для проверки перехода с 2.0.0 оставьте оба поля пустыми.
