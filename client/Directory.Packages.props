@@ -43,7 +43,7 @@
     <PackageVersion Include="Serilog.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Serilog.Sinks.EventLog" Version="5.0.0" />
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
-    <PackageVersion Include="System.ServiceProcess.ServiceController" Version="11.0.0" />
+    <PackageVersion Include="System.ServiceProcess.ServiceController" Version="11.0.1" />
   </ItemGroup>
 
   <Import Project="legacy/Directory.Packages.props" Condition="'$(CustosLegacy)' == 'true'" />
